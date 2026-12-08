@@ -7,7 +7,12 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
-  experimental: { turbopackPluginRuntimeStrategy: "forceWorkerThreads", proxyTimeout: 310_000 },
+  experimental: {
+    turbopackPluginRuntimeStrategy: "forceWorkerThreads",
+    proxyTimeout: 310_000,
+    // The API accepts media files up to 50 MiB, plus multipart fields and headers.
+    proxyClientMaxBodySize: 52 * 1024 * 1024,
+  },
   turbopack: {
     rules: {
       "*.css": {

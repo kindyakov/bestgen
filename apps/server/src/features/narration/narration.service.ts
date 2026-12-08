@@ -138,13 +138,15 @@ export async function createNarration(folder: string, requestedDuration?: number
   const cues = narrationCues(source);
   const mp3 = await synthesizeSpeech(initial.text);
   const { bytes, duration } = await prepareNarrationWave(mp3, requestedDuration);
-  const filename = await writeAudio(folder, bytes, "wav");
   const cueStarts = cues.length
     ? resolveSpeechCues(cues, await speechWords(bytes), duration)
     : new Map<string, number>();
   if ((await readBriefField(folder, "narration")).version !== initial.version)
     throw new Error("Текст диктора изменился во время синтеза. Повторите операцию.");
+  if ((await readFile(join(folder, "index.html"), "utf8")) !== source)
+    throw new Error("Композиция изменилась во время синтеза. Повторите операцию.");
 
+  const filename = await writeAudio(folder, bytes, "wav");
   const updated = withNarration(source, filename, duration, { cueStarts });
   if (cues.length) {
     const timing = { duration, cues: [...cueStarts].map(([phrase, start]) => ({ phrase, start })) };

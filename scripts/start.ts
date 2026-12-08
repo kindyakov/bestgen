@@ -88,7 +88,9 @@ async function checkPackage() {
         throw new Error("Студия Bestgen не открылась.");
       }
       await checkPreview();
-      process.stdout.write("Студия, API и превью доступны из распакованной сборки.\n");
+      process.stdout.write(
+        "Студия, превью и загрузка файлов через API доступны из распакованной сборки.\n",
+      );
       return;
     }
     await Bun.sleep(250);
@@ -105,10 +107,24 @@ async function checkPreview() {
       body: JSON.stringify({ folder }),
     });
     if (!result.ok) throw new Error("Проект не открылся. HTTP " + result.status + ".");
-    const { previewUrl } = await result.json();
+    const { previewUrl, projectId } = await result.json();
     const preview = await fetch(new URL(previewUrl, origin));
     if (!preview.ok || !(await preview.text()).includes("Начальная композиция")) {
       throw new Error("Превью начальной композиции недоступно.");
+    }
+
+    const bytes = new Uint8Array(11 * 1024 * 1024);
+    const form = new FormData();
+    form.set("file", new File([bytes], "proxy-smoke.png", { type: "image/png" }));
+    const uploaded = await fetch(origin + "/api/bestgen/projects/" + projectId + "/images", {
+      method: "POST",
+      headers: { Origin: origin },
+      body: form,
+      signal: AbortSignal.timeout(15_000),
+    });
+    const saved = Bun.file(join(folder, "assets", "proxy-smoke.png"));
+    if (!uploaded.ok || !(await saved.exists()) || saved.size !== bytes.byteLength) {
+      throw new Error("Загрузка 11 МиБ через студию не прошла. HTTP " + uploaded.status + ".");
     }
   } finally {
     await rm(folder, { recursive: true, force: true });

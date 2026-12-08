@@ -16,7 +16,7 @@ bun scripts/start.ts
 Откройте [Bestgen](http://127.0.0.1:3000/). API работает на `127.0.0.1:4310`.
 Для экспорта MP4 добавьте FFmpeg в PATH или укажите папку с ним в
 `BESTGEN_FFMPEG_DIR`. Для чата нужна локальная авторизация в выбранном CLI.
-Настройки озвучки можно указать в `apps/server/.env.local`.
+Настройки озвучки можно указать в `apps/server/.env.local`. См. [настройку RouterAI и PolzaAI](apps/studio/README.md#экспорт-и-озвучка).
 
 ## Сборка и выпуск
 
