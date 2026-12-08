@@ -1,0 +1,9 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Орбита</title><style>
+* {box-sizing:border-box} body{margin:0;background:#102625;color:#e7f2dd;font:clamp(15px,3vw,33px)/1.2 system-ui}
+main{width:100vw;height:100vh;display:grid;align-content:center;overflow:hidden;padding:7vw;position:relative}
+h1,p{position:relative;z-index:1;max-width:62%;margin:0}h1{font-size:clamp(28px,6.8vw,82px);letter-spacing:-.04em}p{margin-top:3vh;color:#c3d6c9}
+.orbit{position:absolute;border:2px solid #95d7b8;border-radius:50%;width:36vw;aspect-ratio:1;right:-5vw;top:15%}
+.orbit::before{content:"";position:absolute;background:#dcca82;width:14%;aspect-ratio:1;border-radius:50%;left:10%;top:9%}
+</style><main id="scene" data-composition-id="orbit" data-start="0" data-duration="5" data-width="1280" data-height="720" data-fps="30" data-no-timeline>
+<div class="orbit"></div><h1>Один оборот вокруг звезды</h1><p>Планета движется по орбите.</p></main>
+<script>window.__hyperframes?.registerFrameSource?.({element:document.querySelector("main"),render(time){document.querySelector(".orbit").style.transform="rotate("+time*30+"deg)"}})</script></html>
