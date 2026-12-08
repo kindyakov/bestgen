@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { agentWorkspace, stateDirectory, workerDeck } from "@bestgen/workerdeck";
+import {
+  agentWorkspace,
+  prepareCodexWorkspace,
+  stateDirectory,
+  workerDeck,
+} from "@bestgen/workerdeck";
 import type { ChatOperation, ChatState } from "@bestgen/workerdeck/chat";
 import { chatFileKind, chatFileTypes } from "@bestgen/workerdeck/attachments";
 import { errorKind, logger } from "@bestgen/logging";
@@ -118,6 +123,7 @@ async function runAgent(
   const before = await collectFiles(folder);
   if ((await prepareAgentWorkspace(workspace, before)).length)
     throw new Error("Рабочая папка агента изменилась во время подготовки.");
+  if (engine === "codex") await prepareCodexWorkspace(workspace);
   const client = await workerDeck();
   const sessions = await client.listSessions();
   const previous = sessions.find(

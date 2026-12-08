@@ -10,7 +10,7 @@ export async function collectFiles(folder: string) {
   async function visit(prefix: string) {
     const items = await readdir(join(folder, prefix), { withFileTypes: true });
     for (const entry of items) {
-      if (!isProjectInput(entry.name)) continue;
+      if (!isProjectInput(entry.name) || entry.name.toLowerCase() === ".codex") continue;
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) await visit(path);
       else if (entry.isFile()) {

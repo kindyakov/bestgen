@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostAuth, WorkerDeckClient } from "@workerdeck/client";
+import { configureWindowsCodexWorkspace } from "./codex-sandbox";
 
 export const stateDirectory = resolve(
   process.env.BESTGEN_STATE_DIR ?? join(process.env.LOCALAPPDATA ?? homedir(), "Bestgen"),
@@ -34,6 +35,10 @@ function codexBinary() {
   } catch {
     return undefined;
   }
+}
+
+export async function prepareCodexWorkspace(workspace: string) {
+  await configureWindowsCodexWorkspace(workspace, codexBinary());
 }
 
 async function connect() {

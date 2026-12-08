@@ -108,3 +108,15 @@ test("a second synthesis cannot start for the same project until the first finis
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("Codex settings stay outside the agent turn's project files", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-agent-settings-"));
+  try {
+    await mkdir(join(folder, ".codex"));
+    await writeFile(join(folder, ".codex", "config.toml"), '[windows]\nsandbox = "mxc"\n');
+    await writeFile(join(folder, "index.html"), "<main></main>");
+    expect([...(await collectFiles(folder)).keys()]).toEqual(["index.html"]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
