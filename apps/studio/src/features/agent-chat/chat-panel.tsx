@@ -221,7 +221,7 @@ function Conversation({
         </p>
       )}
       {result?.downloadUrl && (
-        <a className="font-medium text-focus underline" href={result.downloadUrl}>
+        <a className="font-medium text-focus underline" href={result.downloadUrl} download>
           Скачать MP4
         </a>
       )}
