@@ -2,12 +2,31 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseEditableTimeline, updateElementInHtml } from "@bestgen/hyperframes/editing";
 import { api } from "../src/api";
 
 const json = (method: string, value: object) => ({
   method,
   headers: { "content-type": "application/json" },
   body: JSON.stringify(value),
+});
+
+test("trimming the start of a media clip writes its new source offset in the authored attribute", () => {
+  for (const offsetAttribute of ["data-media-start", "data-playback-start"]) {
+    const source = `<!doctype html><html><head><title>Trim</title></head><body><main data-composition-id="main" data-start="0" data-duration="8" data-width="1280" data-height="720" data-no-timeline><audio src="audio.wav" data-start="1" data-duration="4" ${offsetAttribute}="2"></audio></main></body></html>`;
+    const clip = parseEditableTimeline(source).elements.find(({ type }) => type === "audio");
+    if (!clip) throw new Error("Audio clip not found");
+    expect(clip.playbackStart).toBe(2);
+    const edited = updateElementInHtml(source, clip.id, {
+      startTime: 2,
+      duration: 3,
+      playbackStart: 3,
+    });
+    expect(edited).toContain(`${offsetAttribute}="3"`);
+    expect(
+      parseEditableTimeline(edited).elements.find(({ type }) => type === "audio")?.playbackStart,
+    ).toBe(3);
+  }
 });
 
 test("the public timeline persists changes to a parsed clip with a generated HyperFrames ID", async () => {
@@ -68,6 +87,45 @@ test("the three documents save independently and stale text cannot overwrite an 
         await api.request("/exports", json("POST", { projectId, revision: "unknown" }))
       ).status,
     ).toBe(404);
+  } finally {
+    await rm(folder, { force: true, recursive: true });
+  }
+});
+
+test("the timeline addresses unnamed clips and writes a lane move together with the other timing changes", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-timeline-lanes-"));
+  try {
+    const file = join(folder, "index.html");
+    await writeFile(
+      file,
+      `<!doctype html><html><head><title>Tracks</title></head><body><main data-composition-id="main" data-start="0" data-duration="4" data-width="1280" data-height="720" data-no-timeline><p class="clip" data-start="0" data-duration="2" data-track-index="1">Первый</p><p class="clip" data-start="0" data-duration="2" data-track-index="90">Второй</p></main></body></html>`,
+    );
+    const project = await (await api.request("/projects/open", json("POST", { folder }))).json();
+    const path = `/projects/${project.projectId}/timeline`;
+    const { elements } = await (await api.request(`${path}/${project.revision}`)).json();
+    const first = elements.find((entry: { zIndex: number }) => entry.zIndex === 1);
+    const second = elements.find((entry: { zIndex: number }) => entry.zIndex === 90);
+    expect(first.id).not.toBe(second.id);
+    const changes = [
+      { id: first.id, startTime: 0.5, duration: 2, trackIndex: 4 },
+      { id: second.id, startTime: 0.5, duration: 2 },
+    ];
+    const result = await api.request(path, json("PUT", { revision: project.revision, changes }));
+    expect(result.status).toBe(200);
+    const current = await result.json();
+    const actual = await (await api.request(`${path}/${current.revision}`)).json();
+    expect(
+      actual.elements.map((entry: { startTime: number; zIndex: number }) => [
+        entry.startTime,
+        entry.zIndex,
+      ]),
+    ).toEqual([
+      [0.5, 4],
+      [0.5, 90],
+    ]);
+    expect(
+      (await api.request(path, json("PUT", { revision: project.revision, changes }))).status,
+    ).toBe(409);
   } finally {
     await rm(folder, { force: true, recursive: true });
   }

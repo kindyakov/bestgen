@@ -2,7 +2,11 @@
   "name": "@bestgen/workerdeck",
   "private": true,
   "type": "module",
-  "exports": "./src/gateway.ts",
+  "exports": {
+    ".": "./src/gateway.ts",
+    "./chat": "./src/chat.ts",
+    "./attachments": "./src/attachments.ts"
+  },
   "dependencies": {
     "@bestgen/logging": "workspace:*",
     "@workerdeck/client": "4.8.0",

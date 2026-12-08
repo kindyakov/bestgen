@@ -67,7 +67,11 @@ export async function publishComposition(projectId: string, root: string) {
         retained = true;
       }
     }
-    return { revision, previewUrl: `/api/bestgen/preview/${identity}/index.html` };
+    return {
+      files: [...files],
+      revision,
+      previewUrl: `/api/bestgen/preview/${identity}/index.html`,
+    };
   } finally {
     if (!retained) await rm(folder, { force: true, recursive: true, maxRetries: 2 });
   }
@@ -102,8 +106,4 @@ export function readPreview(projectId: string, revision: string, file: string) {
 
 export function compositionSnapshot(projectId: string, revision: string) {
   return revisions.get(`${projectId}/${revision}`)?.folder;
-}
-
-export function compositionFiles(projectId: string, revision: string) {
-  return revisions.get(`${projectId}/${revision}`)?.files;
 }

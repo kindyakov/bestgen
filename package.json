@@ -4,6 +4,7 @@
   "type": "module",
   "packageManager": "bun@1.4.5",
   "scripts": {
+    "api:types": "bun apps/server/src/emit-openapi.ts",
     "format": "bun fmt package.json tsconfig*.json bunfig.toml \"{src,scripts,tests}/**/*\" \"{apps,packages}/*/{package.json,tsconfig.json}\" \"{apps,packages}/*/{src,test}/**/*\"",
     "format:check": "bun fmt --check package.json tsconfig*.json bunfig.toml \"{src,scripts,tests}/**/*\" \"{apps,packages}/*/{package.json,tsconfig.json}\" \"{apps,packages}/*/{src,test}/**/*\"",
     "lint": "bun x --package bun@1.4.5-canary.20261207.1 bun lint --no-script --max-warnings 0 apps/server/src apps/server/test apps/studio/src packages scripts tests",

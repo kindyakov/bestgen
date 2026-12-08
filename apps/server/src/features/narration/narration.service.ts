@@ -7,6 +7,7 @@ import createClient from "openapi-fetch";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField } from "../video-brief/brief.service";
 import { prepareNarrationWave } from "./narration-wave";
+import { speechProvider } from "./speech-provider";
 import { resolveSpeechCues, speechWords } from "./speech-timing";
 
 const log = logger("narration");
@@ -33,17 +34,11 @@ type SpeechApi = {
 };
 
 export async function synthesizeSpeech(text: string, fetcher: typeof fetch = fetch) {
-  const provider = process.env.BESTGEN_TTS_PROVIDER === "polza" ? "polza" : "routerai";
-  const token = provider === "polza" ? process.env.POLZA_API_KEY : process.env.ROUTERAI_API_KEY;
-  const model =
-    process.env.BESTGEN_TTS_MODEL ??
-    (provider === "polza" ? "openai/gpt-4o-mini-tts" : "x-ai/grok-voice-tts-1.0");
-  if (!token)
-    throw new Error(
-      `Укажите ${provider === "polza" ? "POLZA_API_KEY" : "ROUTERAI_API_KEY"} в окружении сервера.`,
-    );
+  const { name: provider, baseUrl, token, tokenName, defaultVoiceModel } = speechProvider();
+  const model = process.env.BESTGEN_TTS_MODEL ?? defaultVoiceModel;
+  if (!token) throw new Error(`Укажите ${tokenName} в окружении сервера.`);
   const client = createClient<SpeechApi>({
-    baseUrl: provider === "polza" ? "https://polza.ai/api/v1" : "https://routerai.ru/api/v1",
+    baseUrl,
     headers: { Authorization: `Bearer ${token}` },
     fetch: fetcher,
   });
@@ -128,28 +123,15 @@ export async function attachNarration(
   bytes: Uint8Array,
   extension: "wav" | "mp3",
   requestedDuration?: number,
-  narration?: string,
 ) {
   const source = await readFile(join(folder, "index.html"), "utf8");
   const filename = await writeAudio(folder, bytes, extension);
   const recordedDuration = await audioDuration(projectPath(folder, filename));
   const duration = requestedDuration ?? recordedDuration;
-  await saveComposition(folder, source, withNarration(source, filename, duration, { narration }));
+  await saveComposition(folder, source, withNarration(source, filename, duration));
 }
 
 export async function createNarration(folder: string, requestedDuration?: number) {
-  const initial = await readBriefField(folder, "narration");
-  if (!initial.text.trim()) throw new Error("Сначала сохраните текст диктора.");
-  const bytes = await synthesizeSpeech(initial.text);
-  if ((await readBriefField(folder, "narration")).version !== initial.version)
-    throw new Error("Текст диктора изменился во время синтеза. Повторите операцию.");
-  await attachNarration(folder, bytes, "mp3", requestedDuration, initial.text);
-}
-
-export async function createNarratedComposition(folder: string, requestedDuration?: number) {
-  if (process.env.BESTGEN_TTS_PROVIDER === "polza")
-    return createNarration(folder, requestedDuration);
-
   const initial = await readBriefField(folder, "narration");
   if (!initial.text.trim()) throw new Error("Сначала сохраните текст диктора.");
   const source = await readFile(join(folder, "index.html"), "utf8");

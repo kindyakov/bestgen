@@ -4,30 +4,82 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   extractCompositionMetadata,
+  parseEditableTimeline,
   parseHtml,
   updateElementInHtml,
 } from "@bestgen/hyperframes/editing";
 import { allowsLocalRequest } from "../../infrastructure/local-origin";
+import { jsonBody, jsonResponse, problem } from "../../infrastructure/openapi";
+import { openProjectSchema } from "../projects/project.contract";
 import { writeProjectFile } from "../projects/project-files";
 import { findProject, openProject } from "../projects/project.service";
 import { compositionSnapshot } from "./composition-revisions";
 
 const edit = z.object({
   id: z.string().min(1),
-  revision: z.string(),
   startTime: z.number().min(0).finite(),
   duration: z.number().positive().finite(),
   content: z.string().max(8000).optional(),
+  trackIndex: z.number().int().optional(),
+  playbackStart: z.number().nonnegative().finite().optional(),
+});
+const revision = z.object({ revision: z.string() });
+const editInput = z.union([
+  revision.extend({ changes: z.array(edit).min(1) }),
+  revision.extend(edit.shape),
+]);
+const editRequest = editInput.transform((value) => {
+  if ("changes" in value) return value;
+  const { revision, ...change } = value;
+  return { revision, changes: [change] };
+});
+
+const element = z.looseObject({
+  id: z.string(),
+  type: z.string(),
+  name: z.string(),
+  startTime: z.number(),
+  duration: z.number(),
+  zIndex: z.number(),
+  playbackStart: z.number().optional(),
+  playbackRate: z.number().optional(),
+  content: z.string().optional(),
 });
 
 export function registerTimelineRoutes(api: OpenAPIHono) {
+  api.openAPIRegistry.registerPath({
+    method: "get",
+    path: "/projects/{id}/timeline/{revision}",
+    request: { params: revision.extend({ id: z.string() }) },
+    responses: {
+      200: jsonResponse(
+        z.object({ elements: z.array(element), duration: z.number() }),
+        "Таймлайн ревизии",
+      ),
+      404: problem("Ревизия не найдена"),
+      422: problem("Таймлайн недоступен"),
+    },
+  });
+  api.openAPIRegistry.registerPath({
+    method: "put",
+    path: "/projects/{id}/timeline",
+    request: { params: z.object({ id: z.string() }), body: jsonBody(editInput) },
+    responses: {
+      200: jsonResponse(openProjectSchema, "Проект после монтажа"),
+      400: problem("Недопустимая правка"),
+      403: problem("Запрос не из локальной студии"),
+      404: problem("Проект или клип не найден"),
+      409: problem("Конфликт редакций"),
+      422: problem("Правка не применена"),
+    },
+  });
   api.get("/projects/:id/timeline/:revision", async (c) => {
     const snapshot = compositionSnapshot(c.req.param("id"), c.req.param("revision"));
     if (!snapshot) return c.json({ message: "Обновите превью проекта." }, 404);
     try {
       const source = await readFile(join(snapshot, "index.html"), "utf8");
       return c.json({
-        elements: parseHtml(source).elements,
+        elements: parseEditableTimeline(source).elements,
         duration: extractCompositionMetadata(source).compositionDuration ?? 0,
       });
     } catch {
@@ -40,24 +92,33 @@ export function registerTimelineRoutes(api: OpenAPIHono) {
       return c.json({ message: "Откройте монтаж в Bestgen." }, 403);
     const project = findProject(c.req.param("id"));
     if (!project) return c.json({ message: "Откройте проект заново." }, 404);
-    const change = edit.safeParse(await c.req.json().catch(() => undefined));
+    const change = editRequest.safeParse(await c.req.json().catch(() => undefined));
     if (!change.success) return c.json({ message: "Проверьте начало и длительность клипа." }, 400);
     try {
-      const { id, revision, startTime, duration, content } = change.data;
+      const { revision, changes } = change.data;
       const current = await openProject(project.folder);
       if (current.revision !== revision)
         return c.json({ message: "Композиция уже изменилась. Обновите превью." }, 409);
       const source = await readFile(join(project.folder, "index.html"), "utf8");
-      const original = parseHtml(source).elements.find((item) => item.id === id);
-      if (!original) return c.json({ message: "Элемент недоступен для редактирования." }, 404);
+      const editable = parseEditableTimeline(source).elements;
+      const legacy = parseHtml(source).elements;
+      const originals = new Map(editable.map((element) => [element.id, element]));
       const limit = extractCompositionMetadata(source).compositionDuration;
-      if (limit && startTime + duration > limit + 0.001)
-        return c.json({ message: "Клип должен находиться внутри длительности композиции." }, 400);
-      const updated = updateElementInHtml(source, id, {
-        startTime,
-        duration,
-        ...(original.type === "text" && content !== undefined && { content }),
-      });
+      let updated = source;
+      for (const { id, startTime, duration, content, trackIndex, playbackStart } of changes) {
+        const original =
+          originals.get(id) ?? editable[legacy.findIndex((element) => element.id === id)];
+        if (!original) return c.json({ message: "Элемент недоступен для редактирования." }, 404);
+        if (limit && startTime + duration > limit + 0.001)
+          return c.json({ message: "Клип должен находиться внутри длительности композиции." }, 400);
+        updated = updateElementInHtml(updated, original.id, {
+          startTime,
+          duration,
+          trackIndex,
+          ...((original.type === "audio" || original.type === "video") && { playbackStart }),
+          ...(original.type === "text" && content !== undefined && { content }),
+        });
+      }
       if (!(await writeProjectFile(project.folder, "index.html", updated, source)))
         return c.json({ message: "Файл композиции изменился во время сохранения." }, 409);
       return c.json(await openProject(project.folder));

@@ -1,5 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { allowsLocalRequest } from "../../infrastructure/local-origin";
+import { binary } from "../../infrastructure/openapi";
 import { compositionSnapshot } from "../compositions/composition-revisions";
 import { findProject } from "../projects/project.service";
 import { describeExport, findExport, startExport } from "./export.service";
@@ -56,6 +57,15 @@ export function registerExportRoutes(api: OpenAPIHono) {
     if (!job) return c.json({ message: "Экспорт не найден. Запустите его заново." }, 404);
     c.header("Cache-Control", "no-store");
     return c.json(describeExport(job), 200);
+  });
+  api.openAPIRegistry.registerPath({
+    method: "get",
+    path: "/exports/{id}/download",
+    request: { params: z.object({ id: z.string() }) },
+    responses: {
+      200: { description: "Готовый MP4", content: { "video/mp4": { schema: binary } } },
+      404: { description: "Готовый экспорт отсутствует" },
+    },
   });
   api.get("/exports/:id/download", (c) => {
     const job = findExport(c.req.param("id"));

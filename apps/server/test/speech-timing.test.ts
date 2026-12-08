@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { narrationCues, withNarration } from "@bestgen/hyperframes/editing";
 import { resolveSpeechCues, speechWords } from "../src/features/narration/speech-timing";
+import { synthesizeSpeech } from "../src/features/narration/narration.service";
 
 test("RouterAI receives a WAV and returns word timestamps through the transcription endpoint", async () => {
   const previous = process.env.ROUTERAI_API_KEY;
@@ -48,4 +49,42 @@ test("a timed cut uses the context of the spoken phrase and closes the preceding
   expect(updated).toContain('data-start="0" data-duration="6" data-track-index="2"');
   expect(() => resolveSpeechCues(["зелёный"], words, 6)).toThrow("повторяется");
   expect(() => resolveSpeechCues(["красный"], words, 6)).toThrow("не найдена");
+});
+
+test("PolzaAI uses the selected provider for both speech and timestamps", async () => {
+  const saved = { provider: process.env.BESTGEN_TTS_PROVIDER, key: process.env.POLZA_API_KEY };
+  process.env.BESTGEN_TTS_PROVIDER = "polza";
+  process.env.POLZA_API_KEY = "test-polza";
+  try {
+    const audio = new Uint8Array([1, 2, 3]);
+    const words = [{ word: "Фигура", start: 1.25, end: 1.75 }];
+    const transport = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        expect(request.headers.get("authorization")).toBe("Bearer test-polza");
+        expect(request.headers.get("content-type")).toContain("application/json");
+        const payload = await request.json();
+        if (request.url === "https://polza.ai/api/v1/audio/speech") {
+          expect(payload.input).toBe("Фигура");
+          expect(payload.response_format).toBe("mp3");
+          return new Response(audio);
+        }
+        expect(request.url).toBe("https://polza.ai/api/v1/audio/transcriptions");
+        expect(payload).toMatchObject({
+          file: "data:audio/wav;base64,AQID",
+          response_format: "verbose_json",
+          timestamp_granularities: ["word"],
+        });
+        return Response.json({ words });
+      },
+      { preconnect: fetch.preconnect },
+    );
+    expect(await synthesizeSpeech("Фигура", transport)).toEqual(audio);
+    expect(await speechWords(audio, transport)).toEqual(words);
+  } finally {
+    if (saved.provider === undefined) delete process.env.BESTGEN_TTS_PROVIDER;
+    else process.env.BESTGEN_TTS_PROVIDER = saved.provider;
+    if (saved.key === undefined) delete process.env.POLZA_API_KEY;
+    else process.env.POLZA_API_KEY = saved.key;
+  }
 });

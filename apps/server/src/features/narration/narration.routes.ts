@@ -1,22 +1,48 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
 import { allowsLocalRequest } from "../../infrastructure/local-origin";
+import { binary, jsonResponse, problem } from "../../infrastructure/openapi";
+import { openProjectSchema } from "../projects/project.contract";
 import { findProject, openProject } from "../projects/project.service";
 import { attachNarration, createNarration } from "./narration.service";
 
+const duration = z.coerce.number().finite().positive().max(7200).optional();
+const request = { params: z.object({ id: z.string() }), query: z.object({ duration }) };
+const responses = {
+  200: jsonResponse(openProjectSchema, "Проект с озвучкой"),
+  400: problem("Недопустимый хронометраж или аудиофайл"),
+  403: problem("Запрос не из локальной студии"),
+  404: problem("Проект не найден"),
+  422: problem("Озвучка не подключена"),
+};
+
 export function registerNarrationRoutes(api: OpenAPIHono) {
+  api.openAPIRegistry.registerPath({
+    method: "post",
+    path: "/projects/{id}/narration/synthesize",
+    request,
+    responses,
+  });
+  api.openAPIRegistry.registerPath({
+    method: "post",
+    path: "/projects/{id}/narration/import",
+    request: {
+      ...request,
+      body: {
+        required: true,
+        content: {
+          "multipart/form-data": { schema: z.object({ file: binary }) },
+        },
+      },
+    },
+    responses: { ...responses, 413: problem("Запись превышает 50 МБ") },
+  });
   api.post("/projects/:id/narration/:operation", async (c) => {
     if (!allowsLocalRequest(c.req.header("Origin")))
       return c.json({ message: "Откройте озвучку в Bestgen." }, 403);
     const project = findProject(c.req.param("id"));
     if (!project) return c.json({ message: "Откройте проект заново." }, 404);
-    const target = z.coerce
-      .number()
-      .finite()
-      .positive()
-      .max(7200)
-      .optional()
-      .safeParse(c.req.query("duration"));
+    const target = duration.safeParse(c.req.query("duration"));
     if (!target.success)
       return c.json({ message: "Укажите положительный хронометраж в секундах." }, 400);
     try {

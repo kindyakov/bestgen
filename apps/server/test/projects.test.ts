@@ -69,6 +69,37 @@ test("changing a dependency publishes a new immutable preview revision", async (
   }
 });
 
+test("project documents are real files and repeated image imports preserve both copies", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-files-"));
+  try {
+    const project = await (await open(folder)).json();
+    for (const name of ["scenario.md", "design.md", "narration.md"]) {
+      expect(project.files).toContain(name);
+      expect(await readFile(join(folder, name), "utf8")).toBe("");
+    }
+    await writeFile(join(folder, "scenario.md"), "Мой сценарий");
+    for (const [text, name] of [
+      ["first", "assets/кадр.png"],
+      ["second", "assets/кадр (2).png"],
+    ] as const) {
+      const form = new FormData();
+      form.set("file", new File([text], "кадр.png", { type: "image/png" }));
+      const response = await api.request(`/projects/${project.projectId}/images`, {
+        method: "POST",
+        headers: { origin: "http://localhost:3000" },
+        body: form,
+      });
+      expect(await response.json()).toEqual({ path: name });
+    }
+    const reopened = await (await open(folder)).json();
+    expect(reopened.files).toContain("assets/кадр (2).png");
+    expect(await readFile(join(folder, "assets/кадр.png"), "utf8")).toBe("first");
+    expect(await readFile(join(folder, "scenario.md"), "utf8")).toBe("Мой сценарий");
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 test("canvas persists text and styles on a heading without an authored ID", async () => {
   const folder = await mkdtemp(join(tmpdir(), "bestgen-canvas-"));
   try {

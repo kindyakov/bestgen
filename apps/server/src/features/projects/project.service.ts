@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, realpath, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, parse } from "node:path";
 import { publishComposition } from "../compositions/composition-revisions";
+import { briefFiles } from "../video-brief/brief.service";
 import { starterComposition } from "./starter-composition";
 
 const composeError = "Не удалось подготовить композицию HyperFrames";
@@ -54,6 +55,15 @@ export async function openProject(input: string) {
   }
   const projectId = createHash("sha256").update(root).digest("hex");
   try {
+    await Promise.all(
+      Object.values(briefFiles).map(async (name) => {
+        try {
+          await writeFile(join(root, name), "", { flag: "wx" });
+        } catch (error) {
+          if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+        }
+      }),
+    );
     const composition = await publishComposition(projectId, root);
     const project = { name: basename(root), folder: root };
     openedProjects.set(projectId, project);

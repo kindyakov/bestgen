@@ -7,6 +7,25 @@ test("the published API describes the local health endpoint", async () => {
   const document = await spec.json();
   expect(document.openapi).toBe("3.1.0");
   expect(document.paths["/health"].get.responses["200"]).toBeDefined();
+  for (const [path, method] of [
+    ["/preview/{projectId}/{revision}/{file}", "get"],
+    ["/projects/{id}/timeline/{revision}", "get"],
+    ["/projects/{id}/timeline", "put"],
+    ["/projects/{id}/narration/import", "post"],
+    ["/projects/{id}/narration/synthesize", "post"],
+    ["/projects/{id}/chat/{engine}", "get"],
+    ["/projects/{id}/chat/{engine}/options", "get"],
+    ["/projects/{id}/chat/{engine}/send", "post"],
+    ["/projects/{id}/chat/{engine}/interrupt", "post"],
+    ["/projects/{id}/chat/{engine}/permission", "post"],
+    ["/projects/{id}/chat/{engine}/undo", "post"],
+    ["/library/open", "post"],
+    ["/library/create", "post"],
+    ["/library/upload", "post"],
+    ["/library/apply", "post"],
+    ["/exports/{id}/download", "get"],
+  ] as const)
+    expect(document.paths[path]?.[method]).toBeDefined();
   const response = await api.request("/health");
   expect(await response.json()).toEqual({ status: "ok" });
 });

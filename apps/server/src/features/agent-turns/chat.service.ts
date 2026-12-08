@@ -2,13 +2,16 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { agentWorkspace, stateDirectory, workerDeck } from "@bestgen/workerdeck";
+import type { ChatOperation, ChatState } from "@bestgen/workerdeck/chat";
+import { chatFileKind, chatFileTypes } from "@bestgen/workerdeck/attachments";
 import { errorKind, logger } from "@bestgen/logging";
-import { describeExport, startExport } from "../exports/export.service";
-import { compositionSnapshot } from "../compositions/composition-revisions";
+import { describeExport, findExport, startExport } from "../exports/export.service";
+import { compositionSnapshot, publishComposition } from "../compositions/composition-revisions";
 import { kind, libraryFolder, putMaterial } from "../library/library.service";
-import { createNarratedComposition } from "../narration/narration.service";
+import { createNarration } from "../narration/narration.service";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { findProject, openProject } from "../projects/project.service";
+import { assistantStream } from "./assistant-stream";
 import {
   applyFiles,
   changedFiles,
@@ -18,18 +21,9 @@ import {
 } from "./turn-files";
 
 export type Engine = "codex" | "claude";
-type Message = { id: string; role: "author" | "agent"; text: string; turn?: string };
 type Client = Awaited<ReturnType<typeof workerDeck>>;
 type AgentHandle = ReturnType<Client["attach"]>;
-interface Chat {
-  messages: Message[];
-  running: boolean;
-  issue?: string;
-  reload?: string;
-  exportId?: string;
-  permission?: { id: string; name: string; description?: string };
-  undo?: string;
-}
+type Chat = ChatState;
 type Publish = {
   folder: string;
   collectionId: string;
@@ -37,13 +31,40 @@ type Publish = {
   kind: string;
   replaceId?: string;
 };
-export type SendOptions = { render?: boolean; duration?: number; publish?: Publish };
+export type SendOptions = {
+  operation?: ChatOperation;
+  render?: boolean;
+  duration?: number;
+  publish?: Publish;
+  model?: string;
+  files?: File[];
+};
 
 const chats = new Map<string, Chat>();
 const projectLocks = new Set<string>();
 const handles = new Map<string, AgentHandle>();
+const interruptions = new Set<string>();
 const log = logger("agent-turns");
 const key = (id: string, engine: Engine) => `${id}-${engine}`;
+
+export async function chatAgentOptions(id: string, engine: Engine) {
+  const client = await workerDeck();
+  const workspace = agentWorkspace(id, engine).toLowerCase();
+  const [{ profile }, sessions] = await Promise.all([
+    client.getProfile(engine),
+    client.listSessions(),
+  ]);
+  const session = sessions.find(
+    (row) => row.profile === engine && row.cwd.toLowerCase() === workspace,
+  );
+  return {
+    models: (profile.models ?? []).map(({ value, displayName }) => ({ value, displayName })),
+    model: session?.model ?? profile.defaultModel,
+    accepts: chatFileTypes.filter((type) =>
+      profile.capabilities?.attachments.includes(chatFileKind(type)),
+    ),
+  };
+}
 
 function conversationDirectory(id: string, engine: Engine) {
   return join(stateDirectory, "chats", key(id, engine));
@@ -77,7 +98,7 @@ export async function readChat(id: string, engine: Engine): Promise<Chat> {
   return {
     messages: stored.messages ?? [],
     undo: stored.undo,
-    exportId: stored.exportId,
+    exportId: stored.exportId && findExport(stored.exportId) ? stored.exportId : undefined,
     running: false,
   };
 }
@@ -91,6 +112,9 @@ async function runAgent(
   options: SendOptions,
 ) {
   const workspace = agentWorkspace(id, engine);
+  const operation = options.operation ?? (options.render ? "narrate-and-export" : "edit");
+  const narrate = operation === "narrate" || operation === "narrate-and-export";
+  const exportVideo = operation === "export" || operation === "narrate-and-export";
   const before = await collectFiles(folder);
   if ((await prepareAgentWorkspace(workspace, before)).length)
     throw new Error("Рабочая папка агента изменилась во время подготовки.");
@@ -100,15 +124,48 @@ async function runAgent(
     (session) =>
       session.profile === engine && session.cwd.toLowerCase() === workspace.toLowerCase(),
   );
-  const session = previous ?? (await client.createSession({ cwd: workspace, profile: engine }));
+  const settings =
+    options.model || options.files?.length ? (await client.getProfile(engine)).profile : undefined;
+  if (options.model) {
+    if (!settings?.models?.some(({ value }) => value === options.model))
+      throw new Error("Выбранная модель недоступна для этого агента.");
+    if (previous && options.model !== previous.model)
+      await client.updateSessionSettings(previous.id, { model: options.model });
+  }
+  if (
+    options.files?.some(
+      (file) => !settings?.capabilities?.attachments.includes(chatFileKind(file.type)),
+    )
+  )
+    throw new Error("Этот агент не поддерживает один из форматов вложений.");
+  const session =
+    previous ??
+    (await client.createSession({
+      cwd: workspace,
+      profile: engine,
+      model: options.model,
+      includePartialMessages: true,
+    }));
+  const attachmentIds: string[] = [];
+  for (const file of options.files ?? []) {
+    const attachment = await client.uploadAttachment(session.id, {
+      name: file.name,
+      mediaType: file.type,
+      data: file,
+    });
+    attachmentIds.push(attachment.id);
+  }
   const turn = randomUUID();
   log.info({ projectId: id, engine, turnId: turn, resumed: Boolean(previous) }, "turn.attached");
   // A restored WorkerDeck runner can reuse sequence numbers from the previous process.
   const handle = client.attach(session.id, { afterSeq: 0, reconnect: true });
-  handles.set(key(id, engine), handle);
+  const identity = key(id, engine);
+  handles.set(identity, handle);
 
   await new Promise<void>((resolve, reject) => {
     let sentAt: number | undefined;
+    let completed = false;
+    const stream = assistantStream();
     const timeout = setTimeout(
       () => {
         handle.interrupt();
@@ -117,14 +174,19 @@ async function runAgent(
       12 * 60 * 1000,
     );
     const finish = (error?: Error) => {
+      if (completed) return;
+      completed = true;
       clearTimeout(timeout);
       if (error) reject(error);
       else resolve();
     };
     const prompt = [
       "Ты работаешь в отдельной копии проекта Bestgen. Меняй файлы только в рабочей папке. index.html — композиция HyperFrames, scenario.md — сценарий, design.md — дизайн, narration.md — текст диктора. Сохраняй текущую структуру и относительные пути. Отвечай по-русски.",
-      options.render
-        ? `Подготовь готовую композицию, а в narration.md запиши только текст диктора. На ключевых клипах в index.html задай числовой data-start и data-bestgen-cue с уникальной фразой целиком из текста диктора в том же порядке. Ставь метку на начало фразы. Для смены сцен размести соседние клипы вплотную на одной дорожке. Bestgen синтезирует запись, расставит события и экспортирует видео.${options.duration ? ` Автор задал хронометраж ${options.duration} с. Напиши текст, который можно естественно произнести за это время.` : ""}`
+      narrate
+        ? `Подготовь композицию по просьбе автора. В narration.md должен быть только текст диктора. На ключевых клипах в index.html задай числовой data-start и data-bestgen-cue с уникальной фразой целиком из текста диктора в том же порядке. Для смены сцен размести соседние клипы вплотную на одной дорожке. Bestgen озвучит итоговый текст и синхронизирует события.${exportVideo ? " Затем Bestgen экспортирует MP4." : ""}${options.duration ? ` Хронометраж ${options.duration} с.` : ""}`
+        : null,
+      operation === "export"
+        ? "Bestgen экспортирует итоговую композицию в MP4 с уже подключённым звуком. Сохрани существующую озвучку. Если автор просит только экспорт, оставь файлы без изменений."
         : null,
       options.publish
         ? `Подготовь материал для библиотеки в файле ${JSON.stringify(options.publish.file)}. Bestgen опубликует материал по явной команде автора после ответа.`
@@ -138,8 +200,12 @@ async function runAgent(
       finish(new Error("WorkerDeck не подтвердил отправку сообщения.")),
     );
     handle.on("event", (event) => {
-      if (sentAt === undefined || event.ts < sentAt) return;
+      if (completed || sentAt === undefined || event.ts < sentAt) return;
+      if (event.type === "stream_delta" && !event.parentToolUseId)
+        chat.streamingText = stream.push(event.seq, event.event) || undefined;
       if (event.type === "assistant_message" && !event.parentToolUseId && !event.replay) {
+        stream.clear();
+        chat.streamingText = undefined;
         const content = event.message.content;
         const message =
           typeof content === "string"
@@ -147,6 +213,26 @@ async function runAgent(
             : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
         if (message.trim() && !chat.messages.some(({ id: messageId }) => messageId === event.uuid))
           chat.messages.push({ id: event.uuid, role: "agent", text: message, turn });
+        if (Array.isArray(content)) {
+          for (const part of content) {
+            if (
+              part.type !== "tool_use" ||
+              typeof part.id !== "string" ||
+              typeof part.name !== "string" ||
+              chat.messages.some((entry) => entry.id === part.id)
+            )
+              continue;
+            chat.messages.push({ id: part.id, kind: "tool", name: part.name, status: "running" });
+          }
+        }
+      }
+      if (event.type === "user_message" && !event.replay && Array.isArray(event.message.content)) {
+        for (const part of event.message.content) {
+          if (part.type !== "tool_result") continue;
+          const tool = chat.messages.find((entry) => entry.id === part.tool_use_id);
+          if (tool && "kind" in tool && tool.kind === "tool")
+            tool.status = part.is_error ? "failed" : "settled";
+        }
       }
       if (event.type === "permission_requested")
         chat.permission = {
@@ -158,13 +244,27 @@ async function runAgent(
       if (event.type === "session_error") finish(new Error(event.message));
       if (event.type === "session_closed") finish(new Error("WorkerDeck завершил сеанс."));
       if (event.type === "turn_result") {
-        const result = event.result?.trim();
+        const result = (event.result || chat.streamingText)?.trim();
         if (
           !event.isError &&
           result &&
-          !chat.messages.some((message) => message.turn === turn && message.text.trim() === result)
+          !chat.messages.some(
+            (message) =>
+              "role" in message && message.turn === turn && message.text.trim() === result,
+          )
         ) {
           chat.messages.push({ id: `${turn}:result`, role: "agent", text: result, turn });
+        }
+        chat.messages.push({
+          id: `${turn}:summary`,
+          kind: "result",
+          failed: event.isError || interruptions.has(identity),
+          durationMs: event.durationMs,
+          totalCostUsd: event.totalCostUsd,
+        });
+        if (interruptions.has(identity)) {
+          finish(new Error("Запрос остановлен. Правки в проект не применены."));
+          return;
         }
         finish(
           event.isError
@@ -179,21 +279,35 @@ async function runAgent(
       // A restored WorkerDeck session can open its socket before it accepts commands.
       if (sentAt !== undefined) return;
       sentAt = Date.now();
-      handle.send(prompt);
+      handle.send(prompt, attachmentIds);
+      chat.canInterrupt = true;
     });
+  }).finally(() => {
+    chat.canInterrupt = false;
+    chat.streamingText = undefined;
+    for (const entry of chat.messages) {
+      if ("kind" in entry && entry.kind === "tool" && entry.status === "running")
+        entry.status = "failed";
+    }
   });
 
-  if (options.render) await createNarratedComposition(workspace, options.duration);
+  if (narrate) await createNarration(workspace, options.duration);
   const changes = changedFiles(before, await collectFiles(workspace));
+  if (changes.length) {
+    if (changes.some((entry) => entry.path === "index.html" && entry.after === null))
+      throw new Error("Агент удалил index.html. Правки в проект не применены.");
+    await publishComposition(id, workspace);
+    const directory = conversationDirectory(id, engine);
+    await mkdir(join(directory, "turns"), { recursive: true });
+    if (!(await writeProjectFile(directory, `turns/${turn}.json`, JSON.stringify(changes))))
+      throw new Error("Не удалось подготовить отмену правки.");
+  }
   const conflicts = await applyFiles(folder, changes, "apply");
   if (conflicts.length)
     throw new Error(
       `Проект менялся во время запроса: ${conflicts.join(", ")}. Повторите команду, чтобы агент увидел актуальные файлы.`,
     );
   if (changes.length) {
-    const directory = conversationDirectory(id, engine);
-    await mkdir(join(directory, "turns"), { recursive: true });
-    await writeProjectFile(directory, `turns/${turn}.json`, JSON.stringify(changes));
     chat.undo = turn;
     chat.reload = turn;
   }
@@ -219,7 +333,7 @@ async function runAgent(
       turn,
     });
   }
-  if (options.render) {
+  if (exportVideo) {
     const source = compositionSnapshot(id, project.revision);
     if (!source) throw new Error("Не удалось зафиксировать входы для экспорта.");
     chat.exportId = describeExport(startExport(id, project.revision, project.name, source)).id;
@@ -241,11 +355,19 @@ export async function sendChat(id: string, engine: Engine, text: string, options
   chat.running = true;
   chat.issue = undefined;
   chat.exportId = undefined;
-  chat.messages.push({ id: randomUUID(), role: "author", text });
+  chat.messages.push({
+    id: randomUUID(),
+    role: "author",
+    text,
+    attachmentNames: options.files?.map((file) => file.name),
+  });
   chats.set(key(id, engine), chat);
   const operationLog = log.child({ projectId: id, engine });
   operationLog.info(
-    { render: Boolean(options.render), publish: Boolean(options.publish) },
+    {
+      operation: options.operation ?? (options.render ? "narrate-and-export" : "edit"),
+      publish: Boolean(options.publish),
+    },
     "turn.started",
   );
   const started = performance.now();
@@ -266,6 +388,7 @@ export async function sendChat(id: string, engine: Engine, text: string, options
       const identity = key(id, engine);
       handles.get(identity)?.detach();
       handles.delete(identity);
+      interruptions.delete(identity);
       projectLocks.delete(id);
       await persist(id, engine, chat).catch((error: unknown) => {
         operationLog.error({ errorType: errorKind(error) }, "chat.persist_failed");
@@ -283,6 +406,16 @@ export function decidePermission(id: string, engine: Engine, permission: string,
     throw new Error("Запрос разрешения уже завершён.");
   if (allow) handle.approve(permission);
   else handle.deny(permission, "Автор отклонил действие.");
+}
+
+export function interruptChat(id: string, engine: Engine) {
+  const identity = key(id, engine);
+  const chat = chats.get(identity);
+  const handle = handles.get(identity);
+  if (!chat?.canInterrupt || !handle) throw new Error("Агент уже завершил выполнение.");
+  interruptions.add(identity);
+  chat.canInterrupt = false;
+  handle.interrupt();
 }
 
 export async function undoTurn(id: string, engine: Engine, turn: string, force: boolean) {

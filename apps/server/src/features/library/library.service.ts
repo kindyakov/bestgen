@@ -6,15 +6,18 @@ import { projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField, saveBriefField } from "../video-brief/brief.service";
 
 export const kind = z.enum(["style", "image", "audio", "settings"]);
-const assetSchema = z.object({
+export const assetSchema = z.object({
   id: z.uuid(),
   filename: z.string().regex(/^[^/\\:]+$/),
   kind,
   version: z.string().regex(/^[a-f0-9]{64}$/),
 });
-const manifestSchema = z.array(
-  z.object({ id: z.uuid(), name: z.string(), assets: z.array(assetSchema) }),
-);
+export const collectionSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  assets: z.array(assetSchema),
+});
+const manifestSchema = z.array(collectionSchema);
 type Asset = z.infer<typeof assetSchema>;
 const manifestFile = ".bestgen-library/collections.json";
 

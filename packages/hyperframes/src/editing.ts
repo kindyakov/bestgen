@@ -3,7 +3,7 @@ import {
   extractCompositionMetadata as metadata,
   type TimelineElement,
 } from "@hyperframes/core";
-import { stampHfIdsInPlace } from "@hyperframes/parsers";
+import { readMediaOffsetSeconds, readPlaybackRate, stampHfIdsInPlace } from "@hyperframes/parsers";
 import { DOMParser as SourceParser } from "linkedom";
 import {
   parse as parseDocument,
@@ -23,6 +23,37 @@ function parseWithDom<T>(operation: () => T) {
 }
 
 export const parseHtml = (...args: Parameters<typeof parse>) => parseWithDom(() => parse(...args));
+export function parseEditableTimeline(html: string) {
+  const source = stampHfIdsInPlace(html);
+  const timeline = parseHtml(source);
+  const document = new SourceParser().parseFromString(source, "text/html");
+  const elements = document.querySelectorAll("audio[data-hf-id],video[data-hf-id]") as Iterable<{
+    getAttribute(name: string): string | null;
+  }>;
+  const media = new Map(
+    Array.from(elements, (element) => [element.getAttribute("data-hf-id"), element]),
+  );
+  return {
+    ...timeline,
+    elements: timeline.elements.map(
+      (
+        clip,
+      ): TimelineElement & {
+        playbackStart?: number;
+        playbackRate?: number;
+      } => {
+        const element = media.get(clip.id);
+        if (!element) return clip;
+        const readAttribute = (name: string) => element.getAttribute(name);
+        return {
+          ...clip,
+          playbackStart: readMediaOffsetSeconds(readAttribute),
+          playbackRate: readPlaybackRate(readAttribute),
+        };
+      },
+    ),
+  };
+}
 export function extractCompositionMetadata(html: string) {
   const parsed = parseWithDom(() => metadata(html));
   if (parsed.compositionDuration) return parsed;
@@ -39,7 +70,11 @@ export function extractCompositionMetadata(html: string) {
 export function updateElementInHtml(
   html: string,
   id: string,
-  updates: Partial<TimelineElement> & { content?: string },
+  updates: Partial<TimelineElement> & {
+    content?: string;
+    trackIndex?: number;
+    playbackStart?: number;
+  },
 ) {
   const source = stampHfIdsInPlace(html);
   const target = find(
@@ -49,9 +84,14 @@ export function updateElementInHtml(
   const location = target?.sourceCodeLocation;
   if (!location?.startTag) throw new Error("Не найден исходный HTML элемента.");
   const replacements: { start: number; end: number; text: string }[] = [];
+  const offsetAttribute = location.attrs?.["data-playback-start"]
+    ? "data-playback-start"
+    : "data-media-start";
   for (const [name, value] of [
     ["data-start", updates.startTime],
     ["data-duration", updates.duration],
+    ["data-track-index", updates.trackIndex],
+    [offsetAttribute, updates.playbackStart],
   ] as const) {
     if (value === undefined) continue;
     const span = location.attrs?.[name];
@@ -123,7 +163,7 @@ export function withNarration(
   source: string,
   media: string,
   duration: number,
-  timing?: { narration?: string; cueStarts?: ReadonlyMap<string, number> },
+  timing?: { cueStarts: ReadonlyMap<string, number> },
 ) {
   const document = parseDocument(source);
   const root = find(document, (element) => Boolean(attribute(element, "data-composition-id")));
@@ -137,10 +177,8 @@ export function withNarration(
       (node) => node !== previous,
     );
   const durationAttribute = root.attrs.find((entry) => entry.name === "data-duration");
-  if (timing?.cueStarts)
+  if (timing)
     retimeMeasuredClips(root, Number(durationAttribute?.value), duration, timing.cueStarts);
-  else if (timing?.narration)
-    retimeForNarration(root, Number(durationAttribute?.value), duration, timing.narration);
   if (durationAttribute) durationAttribute.value = String(duration);
   else root.attrs.push({ name: "data-duration", value: String(duration) });
   const audio = parseFragment("<audio></audio>").childNodes[0];
@@ -216,46 +254,6 @@ function retimeMeasuredClips(
   }
 
   visit(root);
-}
-
-function normalizedSpeech(text: string) {
-  return text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function retimeForNarration(
-  root: Element,
-  authoredDuration: number,
-  duration: number,
-  script: string,
-) {
-  const spoken = normalizedSpeech(script);
-  const scale = authoredDuration > 0 ? duration / authoredDuration : 1;
-
-  function visit(element: Element) {
-    const start = element.attrs.find((item) => item.name === "data-start");
-    const length = element.attrs.find((item) => item.name === "data-duration");
-    if (start && /^\d+(?:\.\d+)?$/.test(start.value)) {
-      const cue = normalizedSpeech(attribute(element, "data-bestgen-cue") ?? "");
-      const location = cue ? spoken.indexOf(cue) : -1;
-      const adjusted =
-        location >= 0
-          ? (location / Math.max(1, spoken.length)) * duration
-          : Number(start.value) * scale;
-      const placement = Math.max(0, Math.min(duration - 0.001, adjusted));
-      start.value = String(placement);
-      if (length && Number(length.value) > 0)
-        length.value = String(
-          Math.max(0.001, Math.min(duration - placement, Number(length.value) * scale)),
-        );
-    }
-    for (const child of element.childNodes) if ("attrs" in child) visit(child);
-  }
-
-  for (const child of root.childNodes) if ("attrs" in child) visit(child);
 }
 
 export type CanvasChange = {

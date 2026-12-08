@@ -2,15 +2,10 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { allowsLocalRequest, isStudioOrigin } from "../../infrastructure/local-origin";
 import { chooseFolder, FolderDialogError } from "../../infrastructure/windows-folder-dialog";
 import { readPreview } from "../compositions/composition-revisions";
+import { binary } from "../../infrastructure/openapi";
+import { openProjectSchema } from "./project.contract";
+import { registerProjectAssetRoutes } from "./project-asset.routes";
 import { openProject, ProjectError } from "./project.service";
-
-const project = z.object({
-  projectId: z.string(),
-  name: z.string(),
-  folder: z.string(),
-  revision: z.string(),
-  previewUrl: z.string(),
-});
 
 const pickFolder = createRoute({
   method: "post",
@@ -44,7 +39,10 @@ const open = createRoute({
     },
   },
   responses: {
-    200: { description: "Открытый проект", content: { "application/json": { schema: project } } },
+    200: {
+      description: "Открытый проект",
+      content: { "application/json": { schema: openProjectSchema } },
+    },
     400: errorResponse("Неверный путь"),
     403: errorResponse("Запрос не из локальной студии"),
     404: errorResponse("Папка не найдена"),
@@ -68,6 +66,7 @@ const previewPolicy = [
 ].join("; ");
 
 export function registerProjectRoutes(api: OpenAPIHono) {
+  registerProjectAssetRoutes(api);
   api.openapi(open, async (c) => {
     const origin = c.req.header("Origin");
     if (!allowsLocalRequest(origin)) {
@@ -96,6 +95,29 @@ export function registerProjectRoutes(api: OpenAPIHono) {
     }
   });
 
+  api.openAPIRegistry.registerPath({
+    method: "get",
+    path: "/preview/{projectId}/{revision}/{file}",
+    request: {
+      params: z.object({
+        projectId: z.string(),
+        revision: z.string(),
+        file: z
+          .string()
+          .openapi({ description: "Путь файла внутри ревизии, включая вложенные папки." }),
+      }),
+    },
+    responses: {
+      200: {
+        description: "HTML композиции или вложенный файл",
+        content: {
+          "text/html": { schema: z.string() },
+          "*/*": { schema: binary },
+        },
+      },
+      404: { description: "Файл не найден" },
+    },
+  });
   api.get("/preview/:projectId/:revision/*", (c) => {
     const { projectId, revision } = c.req.param();
     const prefix = `/preview/${projectId}/${revision}/`;

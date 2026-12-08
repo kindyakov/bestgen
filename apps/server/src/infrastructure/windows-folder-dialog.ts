@@ -5,6 +5,48 @@ const log = logger("folder-dialog");
 const script = `
 $ErrorActionPreference = 'Stop'
 try { Add-Type -AssemblyName System.Windows.Forms } catch { exit 3 }
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+
+public static class BestgenFolderWindow {
+    delegate bool WindowVisitor(IntPtr window, IntPtr parameter);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visit, IntPtr parameter);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int length);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+
+    public static void Activate(uint processId) {
+        Task.Run(async () => {
+            for (int attempt = 0; attempt < 30; attempt++) {
+                await Task.Delay(100);
+                if (Promote(processId)) return;
+            }
+        });
+    }
+
+    static bool Promote(uint processId) {
+        bool promoted = false;
+        EnumWindows((window, unused) => {
+            uint process;
+            GetWindowThreadProcessId(window, out process);
+            if (process != processId || !IsWindowVisible(window)) return true;
+            var name = new StringBuilder(32);
+            GetClassName(window, name, name.Capacity);
+            if (name.ToString() != "#32770") return true;
+            const uint KeepSizeAndPosition = 0x0003;
+            promoted = SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, KeepSizeAndPosition);
+            SetForegroundWindow(window);
+            return false;
+        }, IntPtr.Zero);
+        return promoted;
+    }
+}
+'@
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $picker = [System.Windows.Forms.FolderBrowserDialog]::new()
@@ -20,6 +62,7 @@ $owner.ClientSize = [System.Drawing.Size]::new(280, 0)
 try {
     $owner.Show()
     $owner.Activate()
+    [BestgenFolderWindow]::Activate([uint32]$PID)
     if ($picker.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {
         [Console]::WriteLine($picker.SelectedPath)
     }
@@ -41,6 +84,7 @@ export class FolderDialogError extends Error {
 }
 
 export async function chooseFolder(signal: AbortSignal) {
+  if (signal.aborted) return null;
   if (process.platform !== "win32") {
     throw new FolderDialogError(
       501,
@@ -81,10 +125,13 @@ export async function chooseFolder(signal: AbortSignal) {
       return { code, output };
     }
     let result = await run(modernPowerShell ?? systemPowerShell);
+    if (signal.aborted) return null;
     if (modernPowerShell && result.code === 3) result = await run(systemPowerShell);
+    if (signal.aborted) return null;
     if (result.code === 0) return result.output.trim() || null;
     log.warn({ exitCode: result.code, aborted: signal.aborted }, "dialog.process_failed");
   } catch (error) {
+    if (signal.aborted) return null;
     log.warn({ errorType: errorKind(error), aborted: signal.aborted }, "dialog.process_failed");
   } finally {
     active = false;

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { assistantStream } from "../src/features/agent-turns/assistant-stream";
 import { changedFiles, collectFiles, applyFiles } from "../src/features/agent-turns/turn-files";
 import {
   copyMaterial,
@@ -9,6 +10,24 @@ import {
   putMaterial,
 } from "../src/features/library/library.service";
 import { synthesizeSpeech } from "../src/features/narration/narration.service";
+
+test("assistant streaming retains text only and drops replayed deltas", () => {
+  const stream = assistantStream();
+  const fragment = { type: "content_block_delta", delta: { type: "text_delta", text: "Первый " } };
+  expect(stream.push(1, fragment)).toBe("Первый ");
+  expect(stream.push(1, fragment)).toBe("Первый ");
+  expect(
+    stream.push(2, {
+      type: "content_block_delta",
+      delta: { type: "thinking_delta", thinking: "hidden" },
+    }),
+  ).toBe("Первый ");
+  expect(stream.push(3, { ...fragment, delta: { ...fragment.delta, text: "кадр." } })).toBe(
+    "Первый кадр.",
+  );
+  stream.clear();
+  expect(stream.push(1, fragment)).toBe("");
+});
 
 test("undo handles binary files and requires confirmation after a newer manual edit", async () => {
   const folder = await mkdtemp(join(tmpdir(), "bestgen-undo-"));
