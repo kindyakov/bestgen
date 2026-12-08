@@ -1,6 +1,8 @@
 import type { paths } from "./schema.generated";
 
 type OpenOperation = paths["/projects/open"]["post"];
+type OpenProjectBody = OpenOperation["requestBody"]["content"]["application/json"];
+export type ProjectFormat = NonNullable<OpenProjectBody["format"]>;
 export type OpenProject = OpenOperation["responses"][200]["content"]["application/json"];
 type PickFolderResult =
   paths["/projects/pick-folder"]["post"]["responses"][200]["content"]["application/json"];
@@ -23,8 +25,8 @@ async function postProjectRequest<T>(
   return response.json();
 }
 
-export async function requestProject(folder: string): Promise<OpenProject> {
-  const body: OpenOperation["requestBody"]["content"]["application/json"] = { folder };
+export async function requestProject(folder: string, format?: ProjectFormat): Promise<OpenProject> {
+  const body: OpenProjectBody = { folder, format };
   return postProjectRequest<OpenProject>("open", body);
 }
 

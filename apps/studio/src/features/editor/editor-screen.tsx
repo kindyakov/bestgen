@@ -15,7 +15,12 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { ChatPanel } from "@/features/agent-chat/chat-panel";
 import { ExportControls } from "@/features/exports/export-controls";
 import { ProjectPicker } from "@/features/projects/project-picker";
-import { pickProjectFolder, requestProject, type OpenProject } from "@/shared/api/projects";
+import {
+  pickProjectFolder,
+  requestProject,
+  type OpenProject,
+  type ProjectFormat,
+} from "@/shared/api/projects";
 import { ThemeControl } from "@/shared/theme/theme-control";
 import { ActionButton } from "@/shared/ui/action-button";
 import { WorkspaceSidebar } from "./workspace-sidebar";
@@ -75,12 +80,12 @@ export function EditorScreen() {
     setPending(undefined);
   }
 
-  async function loadProject(folder: string) {
+  async function loadProject(folder: string, format?: ProjectFormat) {
     cancelFolderDialog();
     setPending("project");
     setProblem("");
     try {
-      const opened = await requestProject(folder);
+      const opened = await requestProject(folder, format);
       setProject(opened);
       setPicker(false);
       setPreviewAttempt((attempt) => attempt + 1);
@@ -92,7 +97,7 @@ export function EditorScreen() {
     }
   }
 
-  async function pickFolder() {
+  async function pickFolder(format: ProjectFormat) {
     const dialog = new AbortController();
     folderDialog.current = dialog;
     setPending("dialog");
@@ -101,7 +106,7 @@ export function EditorScreen() {
       const selected = await pickProjectFolder(dialog.signal);
       if (folderDialog.current === dialog && selected) {
         folderDialog.current = null;
-        await loadProject(selected);
+        await loadProject(selected, format);
       }
     } catch (error) {
       if (!dialog.signal.aborted) {

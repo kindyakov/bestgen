@@ -11,7 +11,7 @@ import { CanvasHandles } from "./canvas-handles";
 import { CanvasProperties } from "./canvas-properties";
 import { PlaybackControls } from "./playback-controls";
 
-const defaultRatio = 16 / 9;
+const defaultRatio = 9 / 16;
 const initialPlayback = { ready: false, time: 0, duration: 0, paused: true, ratio: defaultRatio };
 
 export function PreviewPane({

@@ -214,6 +214,11 @@ export interface paths {
         content: {
           "application/json": {
             folder: string;
+            /**
+             * @description Формат начальной композиции для пустой папки. По умолчанию 9:16.
+             * @enum {string}
+             */
+            format?: "9:16" | "16:9";
           };
         };
       };

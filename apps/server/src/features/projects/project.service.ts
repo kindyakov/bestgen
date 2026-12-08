@@ -3,7 +3,7 @@ import { lstat, realpath, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, parse } from "node:path";
 import { publishComposition } from "../compositions/composition-revisions";
 import { briefFiles } from "../video-brief/brief.service";
-import { starterComposition } from "./starter-composition";
+import { type ProjectFormat, starterComposition } from "./starter-composition";
 
 const composeError = "Не удалось подготовить композицию HyperFrames";
 const openedProjects = new Map<string, { folder: string; name: string }>();
@@ -21,7 +21,7 @@ export class ProjectError extends Error {
   }
 }
 
-export async function openProject(input: string) {
+export async function openProject(input: string, format: ProjectFormat = "9:16") {
   if (
     !isAbsolute(input) ||
     (process.platform === "win32" && !/^(?:[a-z]:[\\/]|\\\\)/i.test(input))
@@ -39,7 +39,7 @@ export async function openProject(input: string) {
   const entries = await readdir(root);
   if (entries.length === 0) {
     try {
-      await writeFile(index, starterComposition, { flag: "wx" });
+      await writeFile(index, starterComposition(format), { flag: "wx" });
     } catch (error) {
       if (!error || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST") {
         throw error;

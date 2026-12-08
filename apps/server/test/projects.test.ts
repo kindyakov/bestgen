@@ -14,11 +14,11 @@ test("only the local studio can request the native Windows dialog", async () => 
   }
 });
 
-function open(folder: string, origin?: string) {
+function open(folder: string, origin?: string, format?: "9:16" | "16:9") {
   return api.request("/projects/open", {
     method: "POST",
     headers: { "content-type": "application/json", ...(origin && { origin }) },
-    body: JSON.stringify({ folder }),
+    body: JSON.stringify({ folder, format }),
   });
 }
 
@@ -28,7 +28,9 @@ test("an empty directory becomes a project with an isolated preview", async () =
     const response = await open(folder);
     expect(response.status).toBe(200);
     const project = await response.json();
-    expect(await readFile(join(folder, "index.html"), "utf8")).toContain("data-composition-id");
+    expect(await readFile(join(folder, "index.html"), "utf8")).toContain(
+      'data-width="1080" data-height="1920"',
+    );
     const preview = await api.request(project.previewUrl.replace("/api/bestgen", ""));
     expect(preview.status).toBe(200);
     expect(preview.headers.get("Content-Security-Policy")).toContain("sandbox allow-scripts;");
@@ -36,6 +38,20 @@ test("an empty directory becomes a project with an isolated preview", async () =
     expect((await open(folder, "null")).status).toBe(403);
   } finally {
     await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("a new landscape project keeps its authored dimensions when reopened", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-landscape-"));
+  try {
+    expect((await open(folder, undefined, "16:9")).status).toBe(200);
+    const path = join(folder, "index.html");
+    const original = await readFile(path, "utf8");
+    expect(original).toContain('data-width="1920" data-height="1080"');
+    expect((await open(folder, undefined, "9:16")).status).toBe(200);
+    expect(await readFile(path, "utf8")).toBe(original);
+  } finally {
+    await rm(folder, { force: true, recursive: true });
   }
 });
 

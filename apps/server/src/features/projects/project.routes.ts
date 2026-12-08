@@ -6,6 +6,7 @@ import { binary } from "../../infrastructure/openapi";
 import { openProjectSchema } from "./project.contract";
 import { registerProjectAssetRoutes } from "./project-asset.routes";
 import { openProject, ProjectError } from "./project.service";
+import { projectFormats } from "./starter-composition";
 
 const pickFolder = createRoute({
   method: "post",
@@ -35,7 +36,16 @@ const open = createRoute({
   request: {
     body: {
       required: true,
-      content: { "application/json": { schema: z.object({ folder: z.string().trim().min(1) }) } },
+      content: {
+        "application/json": {
+          schema: z.object({
+            folder: z.string().trim().min(1),
+            format: z.enum(projectFormats).optional().openapi({
+              description: "Формат начальной композиции для пустой папки. По умолчанию 9:16.",
+            }),
+          }),
+        },
+      },
     },
   },
   responses: {
@@ -73,8 +83,8 @@ export function registerProjectRoutes(api: OpenAPIHono) {
       return c.json({ message: "Откройте проект из локальной студии Bestgen." }, 403);
     }
     try {
-      const { folder } = c.req.valid("json");
-      return c.json(await openProject(folder), 200);
+      const { folder, format } = c.req.valid("json");
+      return c.json(await openProject(folder, format), 200);
     } catch (error) {
       if (error instanceof ProjectError) return c.json({ message: error.message }, error.status);
       return c.json({ message: "Не удалось прочитать или подготовить папку проекта." }, 500);

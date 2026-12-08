@@ -10,7 +10,14 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import { useState } from "react";
+import type { ProjectFormat } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
+import { StudioSelect } from "@/shared/ui/studio-select";
+
+const formats = [
+  { value: "9:16", label: "9:16 · Вертикальный" },
+  { value: "16:9", label: "16:9 · Горизонтальный" },
+] as const;
 
 export function ProjectPicker({
   compact,
@@ -25,12 +32,13 @@ export function ProjectPicker({
   folders: string[];
   pending?: "project" | "dialog";
   problem: string;
-  onOpen: (folder: string) => void;
-  onChoose: () => void;
+  onOpen: (folder: string, format?: ProjectFormat) => void;
+  onChoose: (format: ProjectFormat) => void;
   onCancel: () => void;
 }) {
   const [path, setPath] = useState("");
   const [manual, setManual] = useState(false);
+  const [format, setFormat] = useState<ProjectFormat>("9:16");
   const opening = pending === "project";
 
   return (
@@ -70,7 +78,7 @@ export function ProjectPicker({
           <ActionButton
             intent="primary"
             disabled={Boolean(pending)}
-            onClick={onChoose}
+            onClick={() => onChoose(format)}
             className="min-h-10"
           >
             <FolderOpen aria-hidden="true" className="size-4" /> Выбрать папку
@@ -93,7 +101,7 @@ export function ProjectPicker({
             className="mt-4 flex flex-wrap items-end gap-3"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!opening && path.trim()) onOpen(path.trim());
+              if (!opening && path.trim()) onOpen(path.trim(), format);
             }}
           >
             <Field name="folder" className="min-w-36 flex-1">
@@ -110,6 +118,15 @@ export function ProjectPicker({
               Открыть <ArrowRight aria-hidden="true" className="size-4" />
             </ActionButton>
           </form>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <span className="text-xs text-subtle">Формат нового проекта</span>
+          <StudioSelect
+            label="Формат нового проекта"
+            value={format}
+            onChange={setFormat}
+            options={formats}
+          />
         </div>
         {pending && (
           <div className="mt-4 flex flex-wrap items-center gap-2 rounded-md border border-edge bg-raised px-3 py-2">
