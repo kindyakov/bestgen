@@ -103,11 +103,12 @@ async function runAgent(
   const session = previous ?? (await client.createSession({ cwd: workspace, profile: engine }));
   const turn = randomUUID();
   log.info({ projectId: id, engine, turnId: turn, resumed: Boolean(previous) }, "turn.attached");
-  const handle = client.attach(session.id, { afterSeq: session.lastSeq, reconnect: true });
+  // A restored WorkerDeck runner can reuse sequence numbers from the previous process.
+  const handle = client.attach(session.id, { afterSeq: 0, reconnect: true });
   handles.set(key(id, engine), handle);
 
   await new Promise<void>((resolve, reject) => {
-    let sent = false;
+    let sentAt: number | undefined;
     const timeout = setTimeout(
       () => {
         handle.interrupt();
@@ -137,6 +138,7 @@ async function runAgent(
       finish(new Error("WorkerDeck не подтвердил отправку сообщения.")),
     );
     handle.on("event", (event) => {
+      if (sentAt === undefined || event.ts < sentAt) return;
       if (event.type === "assistant_message" && !event.parentToolUseId && !event.replay) {
         const content = event.message.content;
         const message =
@@ -155,7 +157,15 @@ async function runAgent(
       if (event.type === "permission_resolved") chat.permission = undefined;
       if (event.type === "session_error") finish(new Error(event.message));
       if (event.type === "session_closed") finish(new Error("WorkerDeck завершил сеанс."));
-      if (event.type === "turn_result")
+      if (event.type === "turn_result") {
+        const result = event.result?.trim();
+        if (
+          !event.isError &&
+          result &&
+          !chat.messages.some((message) => message.turn === turn && message.text.trim() === result)
+        ) {
+          chat.messages.push({ id: `${turn}:result`, role: "agent", text: result, turn });
+        }
         finish(
           event.isError
             ? new Error(
@@ -163,11 +173,12 @@ async function runAgent(
               )
             : undefined,
         );
+      }
     });
     handle.on("attached", () => {
       // A restored WorkerDeck session can open its socket before it accepts commands.
-      if (sent) return;
-      sent = true;
+      if (sentAt !== undefined) return;
+      sentAt = Date.now();
       handle.send(prompt);
     });
   });
