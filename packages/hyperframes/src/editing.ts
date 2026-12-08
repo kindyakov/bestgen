@@ -257,3 +257,65 @@ function retimeForNarration(
 
   for (const child of root.childNodes) if ("attrs" in child) visit(child);
 }
+
+export type CanvasChange = {
+  text?: string;
+  color?: string;
+  fontSize?: number;
+  offset?: { x: number; y: number };
+  size?: { width: number; height: number };
+};
+
+export function editCanvasSource(
+  html: string,
+  target: { id?: string; hfId?: string },
+  change: CanvasChange,
+) {
+  const source = stampHfIdsInPlace(html);
+  const document = parseDocument(source, { sourceCodeLocationInfo: true });
+  const element = find(document, (node) =>
+    target.hfId
+      ? attribute(node, "data-hf-id") === target.hfId
+      : attribute(node, "id") === target.id,
+  );
+  const location = element?.sourceCodeLocation;
+  if (!element || !location?.startTag || ["script", "style", "template"].includes(element.tagName))
+    return undefined;
+
+  function escapeText(value: string) {
+    return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  let updated = source;
+  if (change.text !== undefined) {
+    if (!location.endTag || element.childNodes.some((node) => node.nodeName !== "#text"))
+      throw new Error("Этот элемент содержит вложенные элементы. Можно изменить его оформление.");
+    updated =
+      updated.slice(0, location.startTag.endOffset) +
+      escapeText(change.text) +
+      updated.slice(location.endTag.startOffset);
+  }
+  const priorTranslate = /(?:^|;)\s*translate:\s*([-\d.]+)px\s+([-\d.]+)px\s*(?=;|$)/g;
+  const prior = [...(attribute(element, "style") ?? "").matchAll(priorTranslate)].at(-1);
+  const declarations = [
+    change.offset &&
+      `translate: ${change.offset.x + Number(prior?.[1] ?? 0)}px ${change.offset.y + Number(prior?.[2] ?? 0)}px`,
+    change.size &&
+      `box-sizing: border-box; width: ${change.size.width}px; height: ${change.size.height}px`,
+    change.color && `color: ${change.color}`,
+    change.fontSize !== undefined && `font-size: ${change.fontSize}px`,
+  ].filter(Boolean);
+  if (declarations.length) {
+    const previous = attribute(element, "style")?.trim();
+    const style = [previous?.replace(/;$/, ""), ...declarations].filter(Boolean).join("; ");
+    const attr = location.attrs?.style;
+    const start =
+      attr?.startOffset ??
+      location.startTag.endOffset - (source[location.startTag.endOffset - 2] === "/" ? 2 : 1);
+    const end = attr?.endOffset ?? start;
+    updated =
+      updated.slice(0, start) +
+      `${attr ? "" : " "}style="${escapeText(style).replace(/"/g, "&quot;")}"` +
+      updated.slice(end);
+  }
+  return updated;
+}

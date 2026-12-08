@@ -3,7 +3,7 @@
 import type { HyperframesPlayer } from "@bestgen/hyperframes/player";
 
 import { CircleAlert, FolderOpen, LoaderCircle, RefreshCw, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ProjectPicker } from "@/features/projects/project-picker";
 import { ChatPanel } from "@/features/agent-chat/chat-panel";
 import { NarrationControls } from "@/features/narration/narration-controls";
@@ -14,13 +14,16 @@ import type { BriefField } from "@/shared/api/brief";
 import { pickProjectFolder, requestProject, type OpenProject } from "@/shared/api/projects";
 import { ThemeControl } from "@/shared/theme/theme-control";
 import { ActionButton } from "@/shared/ui/action-button";
-import { PreviewPane } from "./preview-pane";
 import dynamic from "next/dynamic";
 
 const TimelinePanel = dynamic(
   () => import("./timeline/timeline-panel").then((value) => value.TimelinePanel),
   { ssr: false },
 );
+
+const PreviewPane = dynamic(() => import("./preview-pane").then((value) => value.PreviewPane), {
+  ssr: false,
+});
 
 const recentKey = "bestgen.recent-projects";
 
@@ -30,6 +33,8 @@ export function EditorScreen() {
   const [picker, setPicker] = useState(true);
   const [pending, setPending] = useState<"dialog" | "project">();
   const [problem, setProblem] = useState("");
+  const resumeAt = useRef(0);
+  const resumePick = useRef<{ hfId?: string; id: string | null; properties: boolean } | null>(null);
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const [brief, setBrief] = useState<BriefField>();
   const [player, setPlayer] = useState<HyperframesPlayer | null>(null);
@@ -51,6 +56,8 @@ export function EditorScreen() {
       if (!selected) return;
       setPending("project");
       const opened = await requestProject(selected);
+      resumeAt.current = 0;
+      resumePick.current = null;
       setProject(opened);
       setPicker(false);
       setPreviewAttempt((attempt) => attempt + 1);
@@ -170,8 +177,11 @@ export function EditorScreen() {
                 ))}
                 {!brief && (
                   <PreviewPane
-                    key={`${project.revision}/${previewAttempt}`}
-                    source={project.previewUrl}
+                    key={`${project.projectId}/${project.revision}/${previewAttempt}`}
+                    project={project}
+                    onUpdated={setProject}
+                    resumeAt={resumeAt}
+                    resumePick={resumePick}
                     onPlayer={setPlayer}
                   />
                 )}

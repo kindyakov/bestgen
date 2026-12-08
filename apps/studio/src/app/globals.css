@@ -7,3 +7,4 @@
 @import "../shared/theme/tokens.css";
 
 @source "../../../../packages/hyperframes/node_modules/@hyperframes/studio/src/player";
+@source "../../../../packages/hyperframes/node_modules/@hyperframes/studio/src/components/editor";

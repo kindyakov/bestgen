@@ -68,3 +68,32 @@ test("changing a dependency publishes a new immutable preview revision", async (
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("canvas persists text and styles on a heading without an authored ID", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-canvas-"));
+  try {
+    const project = await (await open(folder)).json();
+    const preview = await (
+      await api.request(project.previewUrl.replace("/api/bestgen", ""))
+    ).text();
+    const hfId = /<h1\b[^>]*data-hf-id="([^"]+)"/.exec(preview)?.[1];
+    expect(hfId).toBeTruthy();
+    const change = () =>
+      api.request(`/projects/${project.projectId}/canvas`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          revision: project.revision,
+          target: { hfId },
+          change: { text: "<Новый кадр>", color: "#ffaa22", fontSize: 82 },
+        }),
+      });
+    expect((await change()).status).toBe(200);
+    const source = await readFile(join(folder, "index.html"), "utf8");
+    expect(source).toContain("&lt;Новый кадр&gt;");
+    expect(source).toContain("color: #ffaa22; font-size: 82px");
+    expect((await change()).status).toBe(409);
+  } finally {
+    await rm(folder, { force: true, recursive: true });
+  }
+});

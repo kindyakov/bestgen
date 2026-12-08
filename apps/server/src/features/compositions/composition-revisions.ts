@@ -57,7 +57,11 @@ export async function publishComposition(projectId: string, root: string) {
       if (!/\bdata-composition-id\s*=/.test(source)) {
         throw new Error("В index.html отсутствует композиция HyperFrames (data-composition-id).");
       }
-      const html = await bundleToSingleHtml(folder, { runtime: "inline", inlineAssets: true });
+      const html = await bundleToSingleHtml(folder, {
+        runtime: "inline",
+        inlineAssets: true,
+        stampHfIds: true,
+      });
       if (!revisions.has(identity)) {
         revisions.set(identity, { folder, files, html });
         retained = true;
@@ -69,14 +73,37 @@ export async function publishComposition(projectId: string, root: string) {
   }
 }
 
+// The composition iframe has an opaque origin. Resolve the saved source identity inside it.
+const restoreSelectionScript = `<script>
+addEventListener("message", (event) => {
+  if (event.source !== parent || event.data?.type !== "bestgen:restore-selection") return;
+  const { hfId, id } = event.data;
+  const selector = hfId ? '[data-hf-id="' + CSS.escape(hfId) + '"]' : id ? "#" + CSS.escape(id) : null;
+  if (!selector) return;
+  requestAnimationFrame(() => {
+    const el = document.querySelector(selector);
+    if (!el) return;
+    parent.postMessage({ source: "hf-preview", type: "element-picked", elementInfo: {
+      id: el.id || null, selector, tagName: el.localName, label: el.id || el.localName,
+      boundingBox: el.getBoundingClientRect().toJSON(), textContent: el.textContent,
+      dataAttributes: Object.fromEntries(Array.from(el.attributes).filter(a => a.name.startsWith("data-")).map(a => [a.name, a.value]))
+    } }, "*");
+  });
+});
+</script>`;
+
 export function readPreview(projectId: string, revision: string, file: string) {
   const published = revisions.get(`${projectId}/${revision}`);
   if (!published) return undefined;
-  if (file === "index.html") return published.html;
+  if (file === "index.html") return published.html + restoreSelectionScript;
   if (published.files.has(file)) return Bun.file(join(published.folder, file));
   return undefined;
 }
 
 export function compositionSnapshot(projectId: string, revision: string) {
   return revisions.get(`${projectId}/${revision}`)?.folder;
+}
+
+export function compositionFiles(projectId: string, revision: string) {
+  return revisions.get(`${projectId}/${revision}`)?.files;
 }

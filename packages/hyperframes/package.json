@@ -7,7 +7,8 @@
     "./compiler": "./src/compiler.ts",
     "./render": "./src/render.ts",
     "./timeline": "./src/timeline.ts",
-    "./editing": "./src/editing.ts"
+    "./editing": "./src/editing.ts",
+    "./canvas": "./src/canvas.ts"
   },
   "dependencies": {
     "@bestgen/logging": "workspace:*",
