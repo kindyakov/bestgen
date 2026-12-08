@@ -1,0 +1,41 @@
+import { expect, test } from "bun:test";
+import { api } from "../src/api";
+
+test("the published API describes the local health endpoint", async () => {
+  const spec = await api.request("/openapi.json");
+  expect(spec.status).toBe(200);
+  const document = await spec.json();
+  expect(document.openapi).toBe("3.1.0");
+  expect(document.paths["/health"].get.responses["200"]).toBeDefined();
+  const response = await api.request("/health");
+  expect(await response.json()).toEqual({ status: "ok" });
+});
+
+test("HTTP diagnostics use the request ID and route template without copying request data", () => {
+  const script = `
+    import { api } from './apps/server/src/api.ts';
+    await api.request('/projects/gone/chat/codex');
+    const response = await api.request('/projects/private-project-id/chat/codex/send?token=private-query', {
+      method: 'POST',
+      headers: { authorization: 'Bearer private-header', 'x-request-id': 'private-client-id', 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'private-body' }),
+    });
+    process.stderr.write(response.headers.get('x-request-id') ?? '');
+  `;
+  const processResult = Bun.spawnSync([process.execPath, "-e", script], {
+    cwd: `${import.meta.dir}/../../..`,
+    env: { ...process.env, BESTGEN_LOG_LEVEL: "warn", BESTGEN_LOG_FILE: "" },
+  });
+  const output = processResult.stdout.toString();
+  expect(processResult.exitCode).toBe(0);
+  expect(JSON.parse(output)).toMatchObject({
+    component: "http",
+    level: 40,
+    msg: "http.completed",
+    requestId: processResult.stderr.toString(),
+    route: "/projects/:id/chat/:engine/:action",
+    status: 404,
+  });
+  expect(processResult.stderr.toString()).toMatch(/^[a-f0-9-]{36}$/);
+  expect(output).not.toContain("private-");
+});

@@ -1,0 +1,61 @@
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join, relative, resolve } from "node:path";
+
+const internalPaths = new Set([".git", ".bestgen", ".bestgen-library", "node_modules"]);
+export function isProjectInput(name: string) {
+  return (
+    !internalPaths.has(name) &&
+    !name.startsWith(".bestgen-") &&
+    !/^\.env(?:$|\.)/i.test(name) &&
+    !/\.(?:pem|pfx|key)$/i.test(name)
+  );
+}
+
+export function projectPath(folder: string, file: string) {
+  const path = resolve(folder, file);
+  const local = relative(folder, path);
+  if (
+    !local ||
+    local === ".." ||
+    local.startsWith("../") ||
+    local.startsWith("..\\") ||
+    /^[a-z]:/i.test(local)
+  )
+    throw new Error("Файл находится вне проекта.");
+  return path;
+}
+
+const updates = new Set<string>();
+
+export async function writeProjectFile(
+  folder: string,
+  file: string,
+  data: string | Uint8Array,
+  expected?: string,
+) {
+  const path = projectPath(folder, file);
+  if (updates.has(path)) return false;
+  updates.add(path);
+  const temporary = join(dirname(path), `.bestgen-write-${randomUUID()}.tmp`);
+  try {
+    let parent = dirname(path);
+    while (parent !== resolve(folder)) {
+      const current = await lstat(parent).catch((error) => {
+        if (error.code === "ENOENT") return undefined;
+        throw error;
+      });
+      if (current && !current.isDirectory())
+        throw new Error("Папка материала должна находиться внутри проекта.");
+      parent = dirname(parent);
+    }
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(temporary, data, { flag: "wx" });
+    if (expected !== undefined && (await readFile(path, "utf8")) !== expected) return false;
+    await rename(temporary, path);
+    return true;
+  } finally {
+    updates.delete(path);
+    await rm(temporary, { force: true });
+  }
+}

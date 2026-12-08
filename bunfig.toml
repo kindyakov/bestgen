@@ -1,0 +1,5 @@
+[fmt]
+printWidth = 100
+
+[lint.rules]
+"no-console" = "error"

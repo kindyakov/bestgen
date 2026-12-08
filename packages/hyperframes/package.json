@@ -1,0 +1,22 @@
+{
+  "name": "@bestgen/hyperframes",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./player": "./src/player.ts",
+    "./compiler": "./src/compiler.ts",
+    "./render": "./src/render.ts",
+    "./timeline": "./src/timeline.ts",
+    "./editing": "./src/editing.ts"
+  },
+  "dependencies": {
+    "@bestgen/logging": "workspace:*",
+    "@hyperframes/core": "0.10.23",
+    "@hyperframes/parsers": "0.10.23",
+    "@hyperframes/player": "0.10.23",
+    "@hyperframes/studio": "0.10.23",
+    "linkedom": "0.18.15",
+    "parse5": "8.1.1",
+    "hyperframes": "0.10.23"
+  }
+}

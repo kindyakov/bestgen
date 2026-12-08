@@ -1,0 +1,9 @@
+{
+  "name": "@bestgen/logging",
+  "private": true,
+  "type": "module",
+  "exports": "./src/logger.ts",
+  "dependencies": {
+    "pino": "10.4.0"
+  }
+}

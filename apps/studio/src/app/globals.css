@@ -1,0 +1,9 @@
+@import "@ui-sdk/core/layer.css";
+@import "tailwindcss";
+@import "@ui-sdk/core/web.css" layer(components);
+@import "../../../../packages/hyperframes/node_modules/@hyperframes/studio/src/styles/theme.css";
+@import "../../../../packages/hyperframes/node_modules/@hyperframes/studio/src/styles/components.css"
+  layer(components);
+@import "../shared/theme/tokens.css";
+
+@source "../../../../packages/hyperframes/node_modules/@hyperframes/studio/src/player";

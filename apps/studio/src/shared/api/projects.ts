@@ -1,0 +1,28 @@
+import type { paths } from "./schema.generated";
+
+type OpenOperation = paths["/projects/open"]["post"];
+export type OpenProject = OpenOperation["responses"][200]["content"]["application/json"];
+type PickFolderResult =
+  paths["/projects/pick-folder"]["post"]["responses"][200]["content"]["application/json"];
+
+async function postProjectRequest<T>(action: "open" | "pick-folder", body: object): Promise<T> {
+  const response = await fetch(`/api/bestgen/projects/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const details = await response.json().catch(() => undefined);
+    throw new Error(details?.message ?? "Локальный сервер Bestgen недоступен.");
+  }
+  return response.json();
+}
+
+export async function requestProject(folder: string): Promise<OpenProject> {
+  const body: OpenOperation["requestBody"]["content"]["application/json"] = { folder };
+  return postProjectRequest<OpenProject>("open", body);
+}
+
+export async function pickProjectFolder() {
+  return (await postProjectRequest<PickFolderResult>("pick-folder", {})).folder;
+}

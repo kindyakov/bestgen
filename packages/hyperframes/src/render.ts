@@ -1,0 +1,54 @@
+import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
+
+const cli = join(
+  dirname(fileURLToPath(import.meta.resolve("hyperframes/package.json"))),
+  "bin",
+  "hyperframes.mjs",
+);
+const log = logger("hyperframes");
+
+export async function renderMp4(projectFolder: string, output: string) {
+  const ffmpegDir = process.env.BESTGEN_FFMPEG_DIR;
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    HYPERFRAMES_NO_TELEMETRY: "1",
+    DO_NOT_TRACK: "1",
+  };
+  delete env.ROUTERAI_API_KEY;
+  delete env.POLZA_API_KEY;
+  const pathKey = Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "PATH";
+  if (ffmpegDir) env[pathKey] = `${ffmpegDir}${delimiter}${env[pathKey] ?? ""}`;
+  const child = Bun.spawn(
+    [process.execPath, cli, "render", projectFolder, "--format", "mp4", "--output", output],
+    {
+      cwd: projectFolder,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      env,
+    },
+  );
+  const [code, stdout, stderr] = await Promise.all([
+    child.exited,
+    lastOutput(child.stdout),
+    lastOutput(child.stderr),
+  ]);
+  if (code) {
+    log.warn({ exitCode: code, signal: child.signalCode }, "render.process_failed");
+    throw new Error(stripVTControlCharacters(stderr + stdout).trim() || `HyperFrames: ${code}`);
+  }
+}
+
+async function lastOutput(stream: ReadableStream<Uint8Array>) {
+  const decoder = new TextDecoder();
+  const reader = stream.getReader();
+  let tail = "";
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) return tail + decoder.decode();
+    tail = (tail + decoder.decode(next.value, { stream: true })).slice(-6000);
+  }
+}
+import { logger } from "@bestgen/logging";

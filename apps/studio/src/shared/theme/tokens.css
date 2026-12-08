@@ -1,0 +1,41 @@
+@theme inline {
+  --color-canvas: var(--bestgen-canvas);
+  --color-panel: var(--bestgen-panel);
+  --color-ink: var(--bestgen-ink);
+  --color-subtle: var(--bestgen-subtle);
+  --color-edge: var(--bestgen-edge);
+  --color-action: var(--bestgen-action);
+  --color-action-hover: var(--bestgen-action-hover);
+  --color-control-hover: var(--bestgen-control-hover);
+  --color-focus: var(--bestgen-focus);
+  --color-danger: var(--bestgen-danger);
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bestgen-canvas: #f0f3ff;
+  --bestgen-panel: #fff;
+  --bestgen-ink: #171d3a;
+  --bestgen-subtle: #4a5776;
+  --bestgen-edge: #8793b5;
+  --bestgen-action: #373edb;
+  --bestgen-action-hover: #292fbd;
+  --bestgen-control-hover: #e8ecff;
+  --bestgen-focus: #067d94;
+  --bestgen-danger: #a52242;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bestgen-canvas: #10152b;
+  --bestgen-panel: #1b2445;
+  --bestgen-ink: #f5f6ff;
+  --bestgen-subtle: #bac6eb;
+  --bestgen-edge: #7585b8;
+  --bestgen-action: #4a54df;
+  --bestgen-action-hover: #3d45c3;
+  --bestgen-control-hover: #2a3864;
+  --bestgen-focus: #57f4e3;
+  --bestgen-danger: #ff9eb2;
+}

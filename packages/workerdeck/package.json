@@ -1,0 +1,11 @@
+{
+  "name": "@bestgen/workerdeck",
+  "private": true,
+  "type": "module",
+  "exports": "./src/gateway.ts",
+  "dependencies": {
+    "@bestgen/logging": "workspace:*",
+    "@workerdeck/client": "4.8.0",
+    "workerdeck": "4.8.0"
+  }
+}
