@@ -1,0 +1,78 @@
+name: Bestgen Windows
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run verify
+      - name: Package Windows build
+        run: ./.github/scripts/package-windows.ps1
+      - name: Verify the extracted package
+        run: |
+          $extracted = Join-Path $env:RUNNER_TEMP bestgen-package
+          Expand-Archive -LiteralPath release/Bestgen-windows-x64.zip -DestinationPath $extracted
+          Push-Location $extracted
+          try {
+            bun install --frozen-lockfile
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            bun scripts/start.ts --smoke
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Bestgen-windows-x64
+          path: |
+            release/Bestgen-windows-x64.zip
+            release/Bestgen-windows-x64.zip.sha256
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 10
+    concurrency:
+      group: bestgen-release-${{ github.ref }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Bestgen-windows-x64
+          path: release
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -cnotmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$') {
+            throw "Expected a version tag such as v0.1.0."
+          }
+          $arguments = @(
+            'release', 'create', $tag, '--repo', $env:GITHUB_REPOSITORY,
+            '--verify-tag', '--generate-notes',
+            'release/Bestgen-windows-x64.zip', 'release/Bestgen-windows-x64.zip.sha256'
+          )
+          if (($tag -split '\+', 2)[0].Contains('-')) { $arguments += '--prerelease' }
+          gh @arguments
+          exit $LASTEXITCODE
