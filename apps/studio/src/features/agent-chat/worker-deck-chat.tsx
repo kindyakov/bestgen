@@ -7,15 +7,10 @@ import {
   type TranscriptItem,
   type UseAttachmentsResult,
 } from "@workerdeck/react";
-import {
-  Composer,
-  ModelSelect,
-  Transcript,
-  type ComposerHandle,
-  type ModelSelectProps,
-} from "@workerdeck/ui";
+import { Composer, ModelSelect, Transcript, type ModelSelectProps } from "@workerdeck/ui";
 import { MessageSquareText } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
+import { emptyDraft, useChatDrafts } from "./draft-store";
 
 function transcriptItem(entry: ChatEntry): TranscriptItem {
   if ("role" in entry) {
@@ -104,6 +99,7 @@ export function WorkerDeckTranscript({ chat }: { chat?: ChatState }) {
 }
 
 export function WorkerDeckComposer({
+  chatKey,
   running,
   onSend,
   onInterrupt,
@@ -113,8 +109,9 @@ export function WorkerDeckComposer({
   onModelChange,
   actions,
 }: {
+  chatKey: string;
   running: boolean;
-  onSend: (text: string, files: File[]) => Promise<boolean>;
+  onSend: (text: string, files: File[]) => Promise<void>;
   onInterrupt: () => void;
   accepts: string[];
   models: ModelSelectProps["models"];
@@ -122,8 +119,18 @@ export function WorkerDeckComposer({
   onModelChange: (model: string) => void;
   actions: ReactNode;
 }) {
-  const composer = useRef<ComposerHandle>(null);
-  const [staged, setStaged] = useState<Array<{ key: string; file: File }>>([]);
+  const draft = useChatDrafts((state) => state.drafts[chatKey] ?? emptyDraft);
+  const update = useChatDrafts((state) => state.update);
+  const { files: staged, version, sending } = draft;
+  const saveText = useCallback(
+    (text: string) =>
+      update(chatKey, (current) =>
+        current.version === version && !current.sending && current.text !== text
+          ? { ...current, text }
+          : current,
+      ),
+    [chatKey, update, version],
+  );
   const [attachmentError, setAttachmentError] = useState("");
   const attachments: UseAttachmentsResult | undefined = accepts.length
     ? {
@@ -139,7 +146,7 @@ export function WorkerDeckComposer({
         uploading: false,
         hasFailure: false,
         accept: accepts.join(","),
-        disabled: false,
+        disabled: sending,
         add: (incoming) => {
           const files = Array.from(incoming);
           const invalid = files
@@ -167,10 +174,15 @@ export function WorkerDeckComposer({
             return;
           }
           setAttachmentError("");
-          setStaged(combined);
+          update(chatKey, (current) => ({ ...current, files: combined }));
         },
         retry: () => undefined,
-        remove: (key) => setStaged((current) => current.filter((item) => item.key !== key)),
+        remove: (key) =>
+          update(chatKey, (current) =>
+            current.sending
+              ? current
+              : { ...current, files: current.files.filter((item) => item.key !== key) },
+          ),
         // Composer clears optimistically. Keep the staged files until Bestgen accepts the request.
         clear: () => undefined,
         error: attachmentError || undefined,
@@ -178,29 +190,66 @@ export function WorkerDeckComposer({
       }
     : undefined;
 
+  async function submit(text: string, ids: string[]) {
+    const current = useChatDrafts.getState().drafts[chatKey] ?? emptyDraft;
+    if (current.sending) return;
+    const files = current.files.filter(({ key }) => ids.includes(key)).map(({ file }) => file);
+    update(chatKey, (draft) => ({
+      ...draft,
+      text: draft.text.trim() === text ? draft.text : text,
+      sending: true,
+      error: undefined,
+    }));
+    try {
+      await onSend(text, files);
+      update(chatKey, (draft) => ({
+        text: "",
+        files: draft.files.filter(({ key }) => !ids.includes(key)),
+        sending: false,
+        version: draft.version + 1,
+      }));
+      setAttachmentError("");
+    } catch (error) {
+      update(chatKey, (draft) => ({
+        ...draft,
+        sending: false,
+        version: draft.version + 1,
+        error: error instanceof Error ? error.message : "Сбой отправки.",
+      }));
+    }
+  }
+
   return (
-    <Composer
-      ref={composer}
-      placeholder="Напишите задачу агенту…"
-      busy={running}
-      affordances={false}
-      attachments={attachments}
-      toolbar={
-        <>
-          {actions}
-          {models.length > 0 && (
-            <ModelSelect models={models} model={model} onModelChange={onModelChange} />
-          )}
-        </>
-      }
-      onSend={async (text, ids) => {
-        const files = staged.filter(({ key }) => ids.includes(key)).map(({ file }) => file);
-        if (await onSend(text, files)) {
-          setStaged((items) => items.filter(({ key }) => !ids.includes(key)));
-          setAttachmentError("");
-        } else if (text) composer.current?.insertText(text);
-      }}
-      onInterrupt={onInterrupt}
-    />
+    <>
+      {draft.error && (
+        <p role="alert" className="px-2 py-1 text-xs text-danger">
+          {draft.error}
+        </p>
+      )}
+      {sending && (
+        <p role="status" className="px-2 py-1 text-xs text-subtle">
+          Отправляем сообщение…
+        </p>
+      )}
+      <Composer
+        key={version}
+        draft={{ initialText: draft.text, save: saveText, clear: () => undefined }}
+        disabled={sending}
+        placeholder="Напишите задачу агенту…"
+        busy={running}
+        affordances={false}
+        attachments={attachments}
+        toolbar={
+          <>
+            {actions}
+            {models.length > 0 && (
+              <ModelSelect models={models} model={model} onModelChange={onModelChange} />
+            )}
+          </>
+        }
+        onSend={(text, ids) => void submit(text, ids)}
+        onInterrupt={onInterrupt}
+      />
+    </>
   );
 }

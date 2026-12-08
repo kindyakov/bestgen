@@ -94,7 +94,6 @@ function Conversation({
   const [operation, setOperation] = useState<ChatOperation>("edit");
   const narrate = operation === "narrate" || operation === "narrate-and-export";
   const [duration, setDuration] = useState("");
-  const [pending, setPending] = useState(false);
   const [exportJob, setExportJob] = useState<ExportState>();
   const [error, setError] = useState("");
   const [connectionError, setConnectionError] = useState("");
@@ -187,58 +186,44 @@ function Conversation({
   }, [exportId]);
 
   async function send(text: string, files: File[]) {
-    if ((!text.trim() && !files.length) || !data?.available) return false;
-    if (pending || running) {
-      setError("Дождитесь завершения текущего запроса. Черновик сохранён.");
-      return false;
-    }
+    if (!data?.available) throw new Error("Агент недоступен. Черновик сохранён.");
+    if (running) throw new Error("Дождитесь завершения текущего запроса. Черновик сохранён.");
     if (publish && (!library || !collectionId || !material.trim())) {
-      setError("Выберите коллекцию и укажите файл для публикации.");
-      return false;
+      throw new Error("Выберите коллекцию и укажите файл для публикации.");
     }
     if (
       narrate &&
       duration &&
       (!Number.isFinite(Number(duration)) || Number(duration) <= 0 || Number(duration) > 7200)
     ) {
-      setError("Укажите хронометраж больше 0 и не больше 7200 секунд.");
-      return false;
+      throw new Error("Укажите хронометраж больше 0 и не больше 7200 секунд.");
     }
-    setPending(true);
     setError("");
     setExportJob(undefined);
-    try {
-      const parameters: Send = {
-        text,
-        operation,
-        ...(model && { model }),
-        ...(narrate && duration && { duration: Number(duration) }),
-        ...(publish && {
-          publish: {
-            folder: library,
-            collectionId,
-            file: material.trim(),
-            kind: materialKind,
-            ...(replaceId && { replaceId }),
-          },
-        }),
-      };
-      let body: typeof parameters | FormData = parameters;
-      if (files.length) {
-        const form = new FormData();
-        form.set("payload", JSON.stringify(parameters));
-        for (const file of files) form.append("files", file);
-        body = form;
-      }
-      setData(await apiRequest<Chat>(`${path}/send`, "POST", body));
-      setOperation("edit");
-      return true;
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Сбой отправки.");
-      return false;
-    } finally {
-      setPending(false);
+    const parameters: Send = {
+      text,
+      operation,
+      ...(model && { model }),
+      ...(narrate && duration && { duration: Number(duration) }),
+      ...(publish && {
+        publish: {
+          folder: library,
+          collectionId,
+          file: material.trim(),
+          kind: materialKind,
+          ...(replaceId && { replaceId }),
+        },
+      }),
+    };
+    let body: typeof parameters | FormData = parameters;
+    if (files.length) {
+      const form = new FormData();
+      form.set("payload", JSON.stringify(parameters));
+      for (const file of files) form.append("files", file);
+      body = form;
     }
+    setData(await apiRequest<Chat>(`${path}/send`, "POST", body));
+    setOperation("edit");
   }
 
   async function act(action: "interrupt" | "permission" | "undo", body: object) {
@@ -439,6 +424,7 @@ function Conversation({
         )}
         {data?.available && (
           <WorkerDeckComposer
+            chatKey={path}
             actions={
               <Menu
                 onAction={(value) => {
