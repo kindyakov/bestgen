@@ -107,6 +107,7 @@ async function runAgent(
   handles.set(key(id, engine), handle);
 
   await new Promise<void>((resolve, reject) => {
+    let sent = false;
     const timeout = setTimeout(
       () => {
         handle.interrupt();
@@ -163,7 +164,12 @@ async function runAgent(
             : undefined,
         );
     });
-    handle.send(prompt);
+    handle.on("attached", () => {
+      // A restored WorkerDeck session can open its socket before it accepts commands.
+      if (sent) return;
+      sent = true;
+      handle.send(prompt);
+    });
   });
 
   if (options.render) await createNarration(workspace, options.duration);
