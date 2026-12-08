@@ -1,26 +1,20 @@
 import type { OpenProject } from "./projects";
 import { apiRequest } from "./request";
+import type { paths } from "./schema.generated";
 
-export type TimelineChange = { id: string; startTime: number; duration: number; content?: string };
-export type AuthoredClip = {
-  id: string;
-  type: string;
-  name: string;
-  startTime: number;
-  duration: number;
-  zIndex: number;
-  content?: string;
-};
+type Edit = paths["/projects/{id}/timeline"]["put"]["requestBody"]["content"]["application/json"];
+type Read =
+  paths["/projects/{id}/timeline/{revision}"]["get"]["responses"][200]["content"]["application/json"];
+export type TimelineChange = Extract<Edit, { changes: unknown[] }>["changes"][number];
+export type AuthoredClip = Read["elements"][number];
 
 export function readTimeline(project: OpenProject) {
-  return apiRequest<{ elements: AuthoredClip[]; duration: number }>(
-    `/projects/${project.projectId}/timeline/${project.revision}`,
-  );
+  return apiRequest<Read>(`/projects/${project.projectId}/timeline/${project.revision}`);
 }
 
-export function updateTimeline(project: OpenProject, change: TimelineChange) {
+export function updateTimeline(project: OpenProject, changes: TimelineChange[]) {
   return apiRequest<OpenProject>(`/projects/${project.projectId}/timeline`, "PUT", {
-    ...change,
+    changes,
     revision: project.revision,
   });
 }

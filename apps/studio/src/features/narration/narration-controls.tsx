@@ -1,9 +1,18 @@
 "use client";
 
-import { AudioLines, Mic, Upload } from "lucide-react";
-import { useId, useState } from "react";
+import {
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
+  AccordionTrigger,
+} from "@ui-sdk/react/accordion";
+import { Input } from "@ui-sdk/react/input";
+import { AudioLines, ChevronDown, Mic, Upload } from "lucide-react";
+import { useState } from "react";
 import type { OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
+import { FileDropField } from "@/shared/ui/file-drop-field";
 
 export function NarrationControls({
   project,
@@ -12,7 +21,6 @@ export function NarrationControls({
   project: OpenProject;
   onUpdated: (project: OpenProject) => void;
 }) {
-  const input = useId();
   const [file, setFile] = useState<File>();
   const [duration, setDuration] = useState("");
   const [pending, setPending] = useState(false);
@@ -43,60 +51,72 @@ export function NarrationControls({
   }
 
   return (
-    <details className="rounded-2xl bg-panel px-5 py-4 shadow-sm">
-      <summary className="cursor-pointer font-semibold">
-        <AudioLines aria-hidden="true" className="mr-2 inline size-4" />
-        Озвучка
-      </summary>
-      <div className="mt-4 flex flex-wrap items-end gap-3">
-        <div className="grid max-w-full gap-1 text-sm">
-          <label htmlFor={input}>Запись WAV или MP3</label>
-          <input
-            id={input}
-            type="file"
-            accept=".wav,.mp3,audio/wav,audio/mpeg"
-            disabled={pending}
-            onChange={(event) => setFile(event.currentTarget.files?.[0])}
-            className="w-full text-sm file:mr-2 file:rounded-md file:border file:border-edge file:bg-canvas file:px-3 file:py-2 file:text-ink"
-          />
-        </div>
-        <label className="grid gap-1 text-sm">
-          Хронометраж, с
-          <input
-            type="number"
-            min="1"
-            max="7200"
-            step="0.01"
-            value={duration}
-            onChange={(event) => setDuration(event.currentTarget.value)}
-            placeholder="По записи"
-            className="w-32 rounded-md border border-edge bg-canvas p-2"
-          />
-        </label>
-        <ActionButton disabled={!file || pending} onClick={() => run("import")}>
-          <Upload aria-hidden="true" className="size-4" />
-          Импортировать
-        </ActionButton>
-        <ActionButton disabled={pending} onClick={() => run("synthesize")}>
-          <Mic aria-hidden="true" className="size-4" />
-          Озвучить текст
-        </ActionButton>
-      </div>
+    <section
+      className="overflow-hidden rounded-xl border border-edge bg-panel"
+      aria-label="Подготовка озвучки"
+    >
+      <Accordion className="block w-full max-w-none" defaultValue={["audio"]}>
+        <AccordionItem value="audio">
+          <AccordionHeader>
+            <AccordionTrigger className="group flex min-h-11 w-full cursor-pointer items-center gap-2 px-4 text-left text-sm font-semibold transition-none hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus">
+              <AudioLines aria-hidden="true" className="size-4 text-subtle" /> Подготовка озвучки
+              <ChevronDown
+                aria-hidden="true"
+                className="ml-auto size-4 text-subtle group-aria-expanded:rotate-180"
+              />
+            </AccordionTrigger>
+          </AccordionHeader>
+          <AccordionPanel className="grid gap-4 sm:grid-cols-2 border-t border-edge p-4">
+            <FileDropField
+              label="Запись WAV или MP3"
+              file={file}
+              accept=".wav,.mp3,audio/wav,audio/mpeg"
+              disabled={pending}
+              onChange={(value) => {
+                setFile(value);
+                setError("");
+              }}
+              onReject={() => setError("Выберите запись в формате WAV или MP3.")}
+            />
+            <div className="flex flex-wrap content-center items-end gap-3">
+              <label className="grid gap-1 text-xs text-subtle">
+                Хронометраж, с
+                <Input
+                  type="number"
+                  min="1"
+                  max="7200"
+                  step="0.01"
+                  value={duration}
+                  onValueChange={setDuration}
+                  placeholder="По записи"
+                  className="min-h-9 w-28 rounded-md border border-edge bg-canvas px-2.5 text-sm text-ink"
+                />
+              </label>
+              <ActionButton disabled={!file || pending} onClick={() => run("import")}>
+                <Upload aria-hidden="true" className="size-4" /> Импортировать
+              </ActionButton>
+              <ActionButton disabled={pending} onClick={() => run("synthesize")}>
+                <Mic aria-hidden="true" className="size-4" /> Озвучить текст
+              </ActionButton>
+            </div>
+          </AccordionPanel>
+        </AccordionItem>
+      </Accordion>
       {pending && (
-        <p className="mt-2 text-sm text-subtle" role="status">
+        <p className="px-4 pb-3 text-sm text-subtle" role="status">
           Подготавливаем озвучку…
         </p>
       )}
       {message && (
-        <p className="mt-2 text-sm text-subtle" role="status">
+        <p className="px-4 pb-3 text-sm text-success" role="status">
           {message}
         </p>
       )}
       {error && (
-        <p className="mt-2 text-sm text-danger" role="alert">
+        <p className="px-4 pb-3 text-sm text-danger" role="alert">
           {error}
         </p>
       )}
-    </details>
+    </section>
   );
 }

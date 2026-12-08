@@ -6,7 +6,10 @@ import { X } from "lucide-react";
 import { useState } from "react";
 import type { OpenProject } from "@/shared/api/projects";
 import { apiRequest } from "@/shared/api/request";
+import type { paths } from "@/shared/api/schema.generated";
 import { ActionButton } from "@/shared/ui/action-button";
+
+type Patch = paths["/projects/{id}/canvas"]["patch"]["requestBody"]["content"]["application/json"];
 
 export function CanvasProperties({
   selection,
@@ -41,7 +44,7 @@ export function CanvasProperties({
     setBusy(true);
     setError("");
     try {
-      const patch = {
+      const patch: Patch = {
         revision: project.revision,
         target: { id, hfId },
         change: {
@@ -77,7 +80,7 @@ export function CanvasProperties({
           intent="quiet"
           className="size-8 min-h-8 px-0"
           onClick={onClose}
-          aria-label="Закрыть свойства"
+          aria-label="Снять выделение"
         >
           <X aria-hidden className="size-4" />
         </ActionButton>

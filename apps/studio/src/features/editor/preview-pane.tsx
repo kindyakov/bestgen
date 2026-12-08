@@ -3,7 +3,7 @@
 import { HyperframesLoader, type HyperframesPlayer } from "@bestgen/hyperframes/player";
 import { useElementPicker } from "@bestgen/hyperframes/canvas";
 import { MousePointer2, Monitor } from "lucide-react";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import type { OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { usePlayerStore } from "@bestgen/hyperframes/timeline";
@@ -20,12 +20,14 @@ export function PreviewPane({
   resumeAt,
   resumePick,
   onPlayer,
+  actions,
 }: {
   project: OpenProject;
   onUpdated: (project: OpenProject) => void;
   resumeAt: { current: number };
   resumePick: { current: { hfId?: string; id: string | null; properties: boolean } | null };
   onPlayer?: (player: HyperframesPlayer | null) => void;
+  actions?: ReactNode;
 }) {
   const [properties, setProperties] = useState(resumePick.current?.properties ?? false);
   const [gestureError, setGestureError] = useState("");
@@ -158,11 +160,12 @@ export function PreviewPane({
               Свойства
             </ActionButton>
           )}
+          {actions}
         </div>
       </div>
-      <div className="grid min-h-44 place-items-center overflow-hidden bg-canvas p-2 sm:p-3 ">
+      <div className="grid min-h-44 place-items-center overflow-hidden bg-monitor p-2 sm:p-3 lg:min-h-0 lg:flex-1 lg:[container-type:size]">
         <div
-          className="relative col-start-1 row-start-1 w-full max-w-[calc(clamp(13rem,47svh,39rem)*var(--preview-ratio))] [aspect-ratio:var(--preview-ratio)] overflow-hidden rounded-sm bg-black"
+          className="relative col-start-1 row-start-1 w-full max-w-[calc(clamp(13rem,47svh,39rem)*var(--preview-ratio))] [aspect-ratio:var(--preview-ratio)] overflow-hidden rounded-sm bg-black lg:w-[min(100cqw,calc(100cqh*var(--preview-ratio)))] lg:max-w-none"
           style={{ "--preview-ratio": playback.ratio } as CSSProperties}
         >
           <div className="absolute inset-0" ref={container} />
@@ -214,6 +217,7 @@ export function PreviewPane({
               picker.clearPick();
               setProperties(false);
             }
+            if (selected) picker.clearPick();
             if (element?.paused) element.play();
             else element?.pause();
           }}

@@ -49,7 +49,7 @@ export function ExportControls({ projectId, revision }: { projectId: string; rev
       {job?.downloadUrl ? (
         <a
           href={job.downloadUrl}
-          className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-action px-3 text-sm font-medium text-white hover:bg-action-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-safe:transition-colors"
+          className="inline-flex min-h-9 items-center gap-2 rounded-md bg-action px-3 text-sm font-semibold text-on-action transition-none hover:bg-action-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           download
         >
           <Download aria-hidden="true" className="size-4" /> Скачать MP4

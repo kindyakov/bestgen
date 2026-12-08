@@ -1,11 +1,26 @@
 "use client";
 
+import { Textarea } from "@ui-sdk/react/textarea";
 import { RefreshCw, Save } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type BriefDocument, type BriefField, readBrief, updateBrief } from "@/shared/api/brief";
 import { ActionButton } from "@/shared/ui/action-button";
 
 export const briefLabels = { scenario: "Сценарий", design: "Дизайн", narration: "Текст диктора" };
+const documents = {
+  scenario: {
+    file: "scenario.md",
+    placeholder: "Опишите идею, ход сцен и итог ролика.",
+  },
+  design: {
+    file: "design.md",
+    placeholder: "Задайте визуальный стиль, цвета, шрифты и характер движения.",
+  },
+  narration: {
+    file: "narration.md",
+    placeholder: "Введите текст, который прочитает диктор.",
+  },
+};
 
 export function BriefPanel({
   projectId,
@@ -75,28 +90,39 @@ export function BriefPanel({
 
   const dirty = Boolean(document && draft !== document.text);
   const inputId = `brief-${field}`;
+  const { file, placeholder } = documents[field];
   return (
     <section
-      className="space-y-4 rounded-2xl bg-panel p-5 shadow-sm"
       aria-label={briefLabels[field]}
+      onKeyDown={(event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+          event.preventDefault();
+          if (dirty && !saving) void save();
+        }
+      }}
     >
-      <label className="block font-medium" htmlFor={inputId}>
-        {briefLabels[field]}
-      </label>
-      <textarea
+      <Textarea
         id={inputId}
-        spellCheck={false}
-        rows={10}
+        aria-label={briefLabels[field]}
+        spellCheck
+        rows={field === "narration" ? 6 : 14}
+        placeholder={placeholder}
         value={draft}
         disabled={!document || saving}
-        onChange={(event) => {
-          setDraft(event.currentTarget.value);
+        onValueChange={(value) => {
+          setDraft(value);
           setSaved(false);
         }}
-        className="w-full resize-y rounded-xl border border-edge bg-canvas p-4 leading-relaxed outline-none focus-visible:outline-2 focus-visible:outline-focus"
+        className="block min-h-40 max-h-[52dvh] w-full resize-y rounded-none border-0 bg-panel px-5 py-5 sm:px-8 text-base leading-7 text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
       />
-      <div className="flex flex-wrap items-center gap-3">
-        <ActionButton intent="primary" disabled={!dirty || saving} onClick={save}>
+      <div className="flex flex-wrap items-center gap-2 border-t border-edge bg-canvas px-5 py-3 sm:px-8">
+        <span className="mr-auto text-xs text-subtle">{dirty ? "Есть изменения" : file}</span>
+        <ActionButton
+          title="Сохранить (Ctrl+S)"
+          intent="primary"
+          disabled={!dirty || saving}
+          onClick={save}
+        >
           <Save className="size-4" aria-hidden="true" />
           {saving ? "Сохраняем…" : "Сохранить"}
         </ActionButton>

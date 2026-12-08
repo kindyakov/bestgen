@@ -5,11 +5,16 @@ export type OpenProject = OpenOperation["responses"][200]["content"]["applicatio
 type PickFolderResult =
   paths["/projects/pick-folder"]["post"]["responses"][200]["content"]["application/json"];
 
-async function postProjectRequest<T>(action: "open" | "pick-folder", body: object): Promise<T> {
+async function postProjectRequest<T>(
+  action: "open" | "pick-folder",
+  body: object,
+  signal?: AbortSignal,
+): Promise<T> {
   const response = await fetch(`/api/bestgen/projects/${action}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
   if (!response.ok) {
     const details = await response.json().catch(() => undefined);
@@ -23,6 +28,6 @@ export async function requestProject(folder: string): Promise<OpenProject> {
   return postProjectRequest<OpenProject>("open", body);
 }
 
-export async function pickProjectFolder() {
-  return (await postProjectRequest<PickFolderResult>("pick-folder", {})).folder;
+export async function pickProjectFolder(signal?: AbortSignal) {
+  return (await postProjectRequest<PickFolderResult>("pick-folder", {}, signal)).folder;
 }

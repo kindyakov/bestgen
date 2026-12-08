@@ -7,7 +7,8 @@ import {
 import { useEffect, useState, useRef, type RefObject } from "react";
 import { apiRequest } from "@/shared/api/request";
 import type { OpenProject } from "@/shared/api/projects";
-import type { CanvasChange } from "@bestgen/hyperframes/editing";
+import type { paths } from "@/shared/api/schema.generated";
+type Patch = paths["/projects/{id}/canvas"]["patch"]["requestBody"]["content"]["application/json"];
 export function CanvasHandles({
   frame,
   picked,
@@ -77,7 +78,7 @@ export function CanvasHandles({
       observer.disconnect();
     };
   }, [frame, hfId, x, y, width, height]);
-  async function commit(change: CanvasChange) {
+  async function commit(change: Patch["change"]) {
     if (pending.current) return;
     pending.current = true;
     onError("");
