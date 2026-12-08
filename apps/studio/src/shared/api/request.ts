@@ -2,7 +2,9 @@ export async function apiRequest<T>(path: string, method = "GET", body?: object)
   const response = await fetch(`/api/bestgen${path}`, {
     method,
     cache: "no-store",
-    ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    ...(body instanceof FormData
+      ? { body }
+      : body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
   if (!response.ok) {
     const details = await response.json().catch(() => undefined);

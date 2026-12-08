@@ -5,6 +5,7 @@
 @import "../../../../packages/hyperframes/node_modules/@hyperframes/studio/src/styles/components.css"
   layer(components);
 @import "../shared/theme/tokens.css";
+@import "@workerdeck/ui/scoped.css";
 
 @source "../../../../packages/hyperframes/node_modules/@hyperframes/studio/src/player";
 @source "../../../../packages/hyperframes/node_modules/@hyperframes/studio/src/components/editor";
