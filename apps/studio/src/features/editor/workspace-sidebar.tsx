@@ -135,7 +135,7 @@ export function WorkspaceSidebar({
                   revision={project.revision}
                   visible={opened === field}
                 />
-                {field === "narration" && opened === field && (
+                {field === "narration" && (
                   <div className="border-t border-edge p-4">
                     <NarrationControls project={project} onUpdated={onUpdated} />
                   </div>

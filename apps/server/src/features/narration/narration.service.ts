@@ -131,7 +131,19 @@ export async function attachNarration(
   await saveComposition(folder, source, withNarration(source, filename, duration));
 }
 
+const synthesizing = new Set<string>();
+
 export async function createNarration(folder: string, requestedDuration?: number) {
+  if (synthesizing.has(folder)) throw new Error("Озвучка проекта уже создаётся.");
+  synthesizing.add(folder);
+  try {
+    await synthesizeNarration(folder, requestedDuration);
+  } finally {
+    synthesizing.delete(folder);
+  }
+}
+
+async function synthesizeNarration(folder: string, requestedDuration?: number) {
   const initial = await readBriefField(folder, "narration");
   if (!initial.text.trim()) throw new Error("Сначала сохраните текст диктора.");
   const source = await readFile(join(folder, "index.html"), "utf8");

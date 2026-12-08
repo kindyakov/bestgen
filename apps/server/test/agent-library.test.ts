@@ -9,7 +9,7 @@ import {
   createCollection,
   putMaterial,
 } from "../src/features/library/library.service";
-import { synthesizeSpeech } from "../src/features/narration/narration.service";
+import { createNarration, synthesizeSpeech } from "../src/features/narration/narration.service";
 
 test("assistant streaming retains text only and drops replayed deltas", () => {
   const stream = assistantStream();
@@ -93,5 +93,18 @@ test("speech uses the saved text, reports a rejected call and accepts a retry", 
     else process.env.ROUTERAI_API_KEY = previous;
     if (previousProvider === undefined) delete process.env.BESTGEN_TTS_PROVIDER;
     else process.env.BESTGEN_TTS_PROVIDER = previousProvider;
+  }
+});
+
+test("a second synthesis cannot start for the same project until the first finishes", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-synthesis-lock-"));
+  try {
+    const first = createNarration(folder);
+    const duplicate = createNarration(folder);
+    await expect(duplicate).rejects.toThrow("Озвучка проекта уже создаётся.");
+    await expect(first).rejects.toThrow("Сначала сохраните текст диктора.");
+    await expect(createNarration(folder)).rejects.toThrow("Сначала сохраните текст диктора.");
+  } finally {
+    await rm(folder, { recursive: true, force: true });
   }
 });
