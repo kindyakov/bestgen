@@ -98,7 +98,33 @@ function attribute(element: Element, name: string) {
   return element.attrs.find((attribute) => attribute.name === name)?.value;
 }
 
-export function withNarration(source: string, media: string, duration: number, narration?: string) {
+export function narrationCues(source: string) {
+  const root = find(parseDocument(source), (element) =>
+    Boolean(attribute(element, "data-composition-id")),
+  );
+  if (!root) throw new Error("Композиция HyperFrames не найдена.");
+  const cues = new Set<string>();
+  function collect(element: Element) {
+    const cue = attribute(element, "data-bestgen-cue")?.trim();
+    if (cue) {
+      if (clipStart(element) === undefined)
+        throw new Error(`У фразы «${cue}» должен быть числовой data-start.`);
+      cues.add(cue);
+    }
+    if (!attribute(element, "data-composition-id")) {
+      for (const child of element.childNodes) if ("attrs" in child) collect(child);
+    }
+  }
+  for (const child of root.childNodes) if ("attrs" in child) collect(child);
+  return [...cues];
+}
+
+export function withNarration(
+  source: string,
+  media: string,
+  duration: number,
+  timing?: { narration?: string; cueStarts?: ReadonlyMap<string, number> },
+) {
   const document = parseDocument(source);
   const root = find(document, (element) => Boolean(attribute(element, "data-composition-id")));
   if (!root) throw new Error("Композиция HyperFrames не найдена.");
@@ -111,7 +137,10 @@ export function withNarration(source: string, media: string, duration: number, n
       (node) => node !== previous,
     );
   const durationAttribute = root.attrs.find((entry) => entry.name === "data-duration");
-  if (narration) retimeForNarration(root, Number(durationAttribute?.value), duration, narration);
+  if (timing?.cueStarts)
+    retimeMeasuredClips(root, Number(durationAttribute?.value), duration, timing.cueStarts);
+  else if (timing?.narration)
+    retimeForNarration(root, Number(durationAttribute?.value), duration, timing.narration);
   if (durationAttribute) durationAttribute.value = String(duration);
   else root.attrs.push({ name: "data-duration", value: String(duration) });
   const audio = parseFragment("<audio></audio>").childNodes[0];
@@ -128,6 +157,65 @@ export function withNarration(source: string, media: string, duration: number, n
   audio.parentNode = root;
   root.childNodes.push(audio);
   return serialize(document);
+}
+
+function clipStart(element: Element) {
+  const value = attribute(element, "data-start");
+  if (value?.trim() && Number.isFinite(Number(value)) && Number(value) >= 0) return Number(value);
+}
+
+function retimeMeasuredClips(
+  root: Element,
+  authoredDuration: number,
+  duration: number,
+  cues: ReadonlyMap<string, number>,
+) {
+  const scale = authoredDuration > 0 ? duration / authoredDuration : 1;
+
+  function visit(parent: Element) {
+    const tracks = new Map<
+      string,
+      { element: Element; start: number; end: number; placed: number }[]
+    >();
+    for (const element of parent.childNodes) {
+      if (!("attrs" in element)) continue;
+      const start = clipStart(element);
+      if (start !== undefined) {
+        const cue = attribute(element, "data-bestgen-cue")?.trim();
+        const measured = cue ? cues.get(cue) : undefined;
+        if (cue && measured === undefined) throw new Error(`Нет метки времени для фразы «${cue}».`);
+        const placed = measured ?? Math.min(Math.max(0, duration - 0.001), start * scale);
+        const track = attribute(element, "data-track-index") ?? "0";
+        const length = Number(attribute(element, "data-duration"));
+        const clips = tracks.get(track) ?? [];
+        clips.push({ element, start, end: start + length, placed });
+        tracks.set(track, clips);
+      }
+      if (!attribute(element, "data-composition-id")) visit(element);
+    }
+
+    for (const track of tracks.values()) {
+      track.sort((left, right) => left.start - right.start);
+      for (const [index, clip] of track.entries()) {
+        const start = clip.element.attrs.find((item) => item.name === "data-start");
+        if (start) start.value = String(clip.placed);
+        const length = clip.element.attrs.find((item) => item.name === "data-duration");
+        if (!length || !(clip.end > clip.start)) continue;
+        const next = track[index + 1];
+        const adjacent = next && Math.abs(clip.end - next.start) < 0.001;
+        const end = adjacent
+          ? next.placed
+          : Math.abs(clip.end - authoredDuration) < 0.001
+            ? duration
+            : Math.min(duration, clip.placed + (clip.end - clip.start) * scale);
+        if (adjacent && end <= clip.placed)
+          throw new Error("Фразы соседних клипов на одной дорожке должны идти по порядку.");
+        length.value = String(Math.max(0.001, end - clip.placed));
+      }
+    }
+  }
+
+  visit(root);
 }
 
 function normalizedSpeech(text: string) {

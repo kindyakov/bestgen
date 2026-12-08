@@ -6,7 +6,7 @@ import { errorKind, logger } from "@bestgen/logging";
 import { describeExport, startExport } from "../exports/export.service";
 import { compositionSnapshot } from "../compositions/composition-revisions";
 import { kind, libraryFolder, putMaterial } from "../library/library.service";
-import { createNarration } from "../narration/narration.service";
+import { createNarratedComposition } from "../narration/narration.service";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { findProject, openProject } from "../projects/project.service";
 import {
@@ -124,7 +124,7 @@ async function runAgent(
     const prompt = [
       "Ты работаешь в отдельной копии проекта Bestgen. Меняй файлы только в рабочей папке. index.html — композиция HyperFrames, scenario.md — сценарий, design.md — дизайн, narration.md — текст диктора. Сохраняй текущую структуру и относительные пути. Отвечай по-русски.",
       options.render
-        ? "Подготовь готовую композицию, а в narration.md запиши только текст диктора. Для ключевых клипов добавь атрибут data-bestgen-cue с короткой точной фразой из текста диктора. Bestgen синтезирует запись, разместит клипы по длительности и экспортирует видео после ответа."
+        ? `Подготовь готовую композицию, а в narration.md запиши только текст диктора. На ключевых клипах в index.html задай числовой data-start и data-bestgen-cue с уникальной фразой целиком из текста диктора в том же порядке. Ставь метку на начало фразы. Для смены сцен размести соседние клипы вплотную на одной дорожке. Bestgen синтезирует запись, расставит события и экспортирует видео.${options.duration ? ` Автор задал хронометраж ${options.duration} с. Напиши текст, который можно естественно произнести за это время.` : ""}`
         : null,
       options.publish
         ? `Подготовь материал для библиотеки в файле ${JSON.stringify(options.publish.file)}. Bestgen опубликует материал по явной команде автора после ответа.`
@@ -183,7 +183,7 @@ async function runAgent(
     });
   });
 
-  if (options.render) await createNarration(workspace, options.duration);
+  if (options.render) await createNarratedComposition(workspace, options.duration);
   const changes = changedFiles(before, await collectFiles(workspace));
   const conflicts = await applyFiles(folder, changes, "apply");
   if (conflicts.length)
