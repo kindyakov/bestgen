@@ -61,6 +61,52 @@ test("the public timeline persists changes to a parsed clip with a generated Hyp
   }
 });
 
+test("scene and caption clips can be moved independently and only the caption exposes editable text", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-scene-captions-"));
+  try {
+    const file = join(folder, "index.html");
+    const artwork = '<h1>Маяк</h1><svg><circle r="10" /></svg>';
+    await writeFile(
+      file,
+      `<!doctype html><html><head><title>Маяк</title></head><body>
+        <main data-composition-id="main" data-start="0" data-duration="8" data-width="1280" data-height="720" data-no-timeline>
+          <div class="clip" id="scene-01" data-bestgen-scene="Берег" data-start="0" data-duration="4" data-track-index="0">${artwork}</div>
+          <p class="clip" id="caption-01" data-start="0.5" data-duration="2" data-track-index="1">Привет!</p>
+        </main>
+      </body></html>`,
+    );
+    const project = await (await api.request("/projects/open", json("POST", { folder }))).json();
+    const path = `/projects/${project.projectId}/timeline`;
+    const { elements } = await (await api.request(`${path}/${project.revision}`)).json();
+    const [scene, caption] = elements;
+    expect(scene).toMatchObject({ type: "scene", name: "Берег", zIndex: 0 });
+    expect(scene).not.toHaveProperty("content");
+    expect(caption).toMatchObject({ type: "text", content: "Привет!", zIndex: 1 });
+
+    const result = await api.request(
+      path,
+      json("PUT", {
+        revision: project.revision,
+        changes: [
+          { id: scene.id, startTime: 0.25, duration: 4, content: "Не заменяет разметку сцены" },
+          { id: caption.id, startTime: 1.5, duration: 2, content: "Видишь маяк?" },
+        ],
+      }),
+    );
+    expect(result.status).toBe(200);
+    const updated = await result.json();
+    const timeline = await (await api.request(`${path}/${updated.revision}`)).json();
+    expect(timeline.elements).toEqual([
+      expect.objectContaining({ type: "scene", name: "Берег", startTime: 0.25 }),
+      expect.objectContaining({ type: "text", content: "Видишь маяк?", startTime: 1.5 }),
+    ]);
+    const saved = await readFile(file, "utf8");
+    expect(saved.replace(/ data-hf-id="[^"]+"/g, "")).toContain(artwork);
+  } finally {
+    await rm(folder, { force: true, recursive: true });
+  }
+});
+
 test("the three documents save independently and stale text cannot overwrite an edit", async () => {
   const folder = await mkdtemp(join(tmpdir(), "bestgen-brief-"));
   try {

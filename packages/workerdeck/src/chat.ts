@@ -8,7 +8,14 @@ export type ChatMessage = {
 
 export type ChatEntry =
   | ChatMessage
-  | { id: string; kind: "tool"; name: string; status: "running" | "settled" | "failed" }
+  | {
+      id: string;
+      kind: "tool";
+      name: string;
+      status: "running" | "settled" | "failed";
+      input?: unknown;
+      result?: { text: string; isError: boolean; truncated?: boolean; totalChars?: number };
+    }
   | { id: string; kind: "result"; failed: boolean; durationMs: number; totalCostUsd: number };
 
 export interface ChatState {
@@ -22,5 +29,17 @@ export interface ChatState {
   permission?: { id: string; name: string; description?: string };
   undo?: string;
 }
+
+export type ToolChatEntry = Extract<ChatEntry, { kind: "tool" }>;
+export type ChatChange =
+  | { index: number; entry: ChatEntry }
+  | ({ index: number } & Pick<ToolChatEntry, "status" | "result">);
+
+export type ChatPoll = Omit<ChatState, "messages"> & {
+  available: boolean;
+  cursor: string;
+  messages?: ChatEntry[];
+  changes?: ChatChange[];
+};
 
 export type ChatOperation = "edit" | "narrate" | "export" | "narrate-and-export";

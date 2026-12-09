@@ -12,9 +12,10 @@ import type { OpenProject } from "@/shared/api/projects";
 import type { paths } from "@/shared/api/schema.generated";
 import { ActionButton } from "@/shared/ui/action-button";
 import { StudioSelect } from "@/shared/ui/studio-select";
+import { applyChatResponse, pollChat, type Chat, type ChatResponse } from "./chat-poll";
 
 const WorkerDeckTranscript = dynamic(
-  () => import("./worker-deck-chat").then((module) => module.WorkerDeckTranscript),
+  () => import("./worker-deck-transcript").then((module) => module.WorkerDeckTranscript),
   { ssr: false },
 );
 const WorkerDeckComposer = dynamic(
@@ -32,29 +33,33 @@ const materialKinds = [
   { value: "settings", label: "Настройки" },
 ] as const;
 const operations = [
-  { value: "narrate", label: "Озвучка" },
-  { value: "export", label: "Экспорт MP4" },
-  { value: "narrate-and-export", label: "MP4 с озвучкой" },
+  { value: "narrate", label: "Озвучка", description: "Подготовить озвучку" },
+  { value: "export", label: "Экспорт MP4", description: "Экспортировать текущий ролик" },
+  {
+    value: "narrate-and-export",
+    label: "MP4 с озвучкой",
+    description: "Подготовить озвучку и экспортировать MP4",
+  },
 ] as const;
 
 type Engine = (typeof engines)[number]["value"];
 type MaterialKind = (typeof materialKinds)[number]["value"];
-type Chat =
-  paths["/projects/{id}/chat/{engine}"]["get"]["responses"][200]["content"]["application/json"];
 type ChatOptions =
   paths["/projects/{id}/chat/{engine}/options"]["get"]["responses"][200]["content"]["application/json"];
 type Send =
   paths["/projects/{id}/chat/{engine}/send"]["post"]["requestBody"]["content"]["application/json"];
-const noOptions: ChatOptions = { models: [], accepts: [] };
+const noOptions: ChatOptions = { models: [], accepts: [], reasoningEfforts: [], skills: [] };
 const fieldClass =
   "min-h-9 w-full rounded-md border border-edge bg-canvas px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-focus";
 
 export function ChatPanel({
   project,
   onUpdated,
+  onStartupPart,
 }: {
   project: OpenProject;
   onUpdated: (project: OpenProject) => void;
+  onStartupPart: (part: "chat") => void;
 }) {
   const [engine, setEngine] = useState<Engine>("codex");
   return (
@@ -74,7 +79,13 @@ export function ChatPanel({
           className="w-auto min-w-0"
         />
       </div>
-      <Conversation key={engine} project={project} engine={engine} onUpdated={onUpdated} />
+      <Conversation
+        key={engine}
+        project={project}
+        engine={engine}
+        onUpdated={onUpdated}
+        onStartupPart={onStartupPart}
+      />
     </aside>
   );
 }
@@ -83,14 +94,23 @@ function Conversation({
   project,
   engine,
   onUpdated,
+  onStartupPart,
 }: {
   project: OpenProject;
   engine: Engine;
   onUpdated: (project: OpenProject) => void;
+  onStartupPart: (part: "chat") => void;
 }) {
   const [data, setData] = useState<Chat>();
   const [options, setOptions] = useState<ChatOptions>(noOptions);
   const [model, setModel] = useState<string>();
+  const [effort, setEffort] = useState<string | null>();
+  const selectedModel = model ?? options.model;
+  const effortsFor = (value?: string) =>
+    options.models.find((item) => item.value === value)?.reasoningEfforts ??
+    options.reasoningEfforts;
+  const efforts = effortsFor(selectedModel);
+  const selectedEffort = effort === undefined ? options.reasoningEffort : effort;
   const [operation, setOperation] = useState<ChatOperation>("edit");
   const narrate = operation === "narrate" || operation === "narrate-and-export";
   const [duration, setDuration] = useState("");
@@ -108,6 +128,9 @@ function Conversation({
     Array<{ id: string; name: string; assets: Array<{ id: string; filename: string }> }>
   >([]);
   const seen = useRef<string | undefined>(undefined);
+  const latest = useRef<{ data?: Chat; cursor: string; etag?: string }>({ cursor: "" });
+  const pendingSend = useRef(false);
+  const pollGeneration = useRef(0);
   const path = `/projects/${project.projectId}/chat/${engine}`;
   const currentFolder = project.folder;
   const running = data?.running ?? false;
@@ -130,28 +153,38 @@ function Conversation({
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
-    let previousPayload: string | undefined;
     async function refresh() {
+      const generation = pollGeneration.current;
       try {
-        const value = await apiRequest<Chat>(path);
-        if (!active) return;
-        const payload = JSON.stringify(value);
-        if (payload !== previousPayload) {
-          previousPayload = payload;
+        if (pendingSend.current) return;
+        const next = await pollChat(path, latest.current.cursor, latest.current.etag);
+        if (!active || generation !== pollGeneration.current) return;
+        if (next) {
+          const value = applyChatResponse(latest.current.data, next.body);
+          latest.current = {
+            data: value,
+            cursor: "cursor" in next.body ? next.body.cursor : "",
+            etag: next.etag,
+          };
           setData(value);
         }
         setConnectionError("");
-        if (value.reload && seen.current !== value.reload) {
+        onStartupPart("chat");
+        const reload = latest.current.data?.reload;
+        if (reload && seen.current !== reload) {
           const opened = await apiRequest<OpenProject>("/projects/open", "POST", {
             folder: currentFolder,
           });
-          if (active) {
-            seen.current = value.reload;
+          if (active && generation === pollGeneration.current) {
+            seen.current = reload;
             onUpdated(opened);
           }
         }
       } catch (failure) {
-        if (active) setConnectionError(failure instanceof Error ? failure.message : "Сбой чата.");
+        if (active && generation === pollGeneration.current) {
+          setConnectionError(failure instanceof Error ? failure.message : "Сбой чата.");
+          onStartupPart("chat");
+        }
       } finally {
         if (active) timer = setTimeout(refresh, running ? 700 : 3000);
       }
@@ -161,7 +194,7 @@ function Conversation({
       active = false;
       clearTimeout(timer);
     };
-  }, [path, onUpdated, currentFolder, running]);
+  }, [path, onUpdated, onStartupPart, currentFolder, running]);
 
   useEffect(() => {
     if (!exportId) return;
@@ -186,13 +219,36 @@ function Conversation({
   }, [exportId]);
 
   async function send(text: string, files: File[]) {
+    const shortcut = /^\/([a-z-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
+    const command = shortcut?.[1]?.toLowerCase();
+    const task = shortcut?.[2]?.trim();
+    if (command === "stop" && !task) {
+      if (!data?.canInterrupt) throw new Error("Сейчас агент не выполняет запрос.");
+      await act("interrupt", {});
+      return "keep-files";
+    }
     if (!data?.available) throw new Error("Агент недоступен. Черновик сохранён.");
     if (running) throw new Error("Дождитесь завершения текущего запроса. Черновик сохранён.");
-    if (publish && (!library || !collectionId || !material.trim())) {
+    if (command === "undo" && !task) {
+      if (!data.undo) throw new Error("Нет правки агента для отмены.");
+      await act("undo", { turn: data.undo, force: false });
+      return "keep-files";
+    }
+    const action = operations.find(({ value }) => value === command);
+    const requestedOperation = command === "review" ? "edit" : (action?.value ?? operation);
+    const includesNarration =
+      requestedOperation === "narrate" || requestedOperation === "narrate-and-export";
+    const prompt = action
+      ? task || action.description
+      : command === "review"
+        ? `Проведи ревью текущего проекта и перечисли найденные проблемы. Сохрани файлы проекта без правок.${task ? `\n\n${task}` : ""}`
+        : text;
+    const publishMaterial = command !== "review" && publish;
+    if (publishMaterial && (!library || !collectionId || !material.trim())) {
       throw new Error("Выберите коллекцию и укажите файл для публикации.");
     }
     if (
-      narrate &&
+      includesNarration &&
       duration &&
       (!Number.isFinite(Number(duration)) || Number(duration) <= 0 || Number(duration) > 7200)
     ) {
@@ -201,11 +257,12 @@ function Conversation({
     setError("");
     setExportJob(undefined);
     const parameters: Send = {
-      text,
-      operation,
+      text: prompt,
+      operation: requestedOperation,
       ...(model && { model }),
-      ...(narrate && duration && { duration: Number(duration) }),
-      ...(publish && {
+      ...(effort !== undefined && { reasoningEffort: effort }),
+      ...(includesNarration && duration && { duration: Number(duration) }),
+      ...(publishMaterial && {
         publish: {
           folder: library,
           collectionId,
@@ -222,7 +279,17 @@ function Conversation({
       for (const file of files) form.append("files", file);
       body = form;
     }
-    setData(await apiRequest<Chat>(`${path}/send`, "POST", body));
+    const query = new URLSearchParams({ since: latest.current.cursor });
+    pendingSend.current = true;
+    pollGeneration.current++;
+    try {
+      const response = await apiRequest<ChatResponse>(`${path}/send?${query}`, "POST", body);
+      const value = applyChatResponse(latest.current.data, response);
+      latest.current = { data: value, cursor: "cursor" in response ? response.cursor : "" };
+      setData(value);
+    } finally {
+      pendingSend.current = false;
+    }
     setOperation("edit");
   }
 
@@ -425,6 +492,19 @@ function Conversation({
         {data?.available && (
           <WorkerDeckComposer
             chatKey={path}
+            projectFiles={project.files}
+            skills={options.skills ?? noOptions.skills}
+            commands={
+              running
+                ? data.canInterrupt
+                  ? [{ name: "stop", description: "Остановить запрос агента" }]
+                  : []
+                : [
+                    ...operations.map(({ value, description }) => ({ name: value, description })),
+                    { name: "review", description: "Проверить проект и перечислить проблемы" },
+                    ...(data.undo ? [{ name: "undo", description: "Отменить правку агента" }] : []),
+                  ]
+            }
             actions={
               <Menu
                 onAction={(value) => {
@@ -472,8 +552,14 @@ function Conversation({
             running={Boolean(data.canInterrupt)}
             accepts={options.accepts}
             models={options.models}
-            model={model ?? options.model}
-            onModelChange={setModel}
+            model={selectedModel}
+            onModelChange={(value) => {
+              setModel(value);
+              if (!selectedEffort || !effortsFor(value).includes(selectedEffort)) setEffort(null);
+            }}
+            efforts={efforts}
+            effort={selectedEffort && efforts.includes(selectedEffort) ? selectedEffort : undefined}
+            onEffortChange={setEffort}
             onSend={send}
             onInterrupt={() => void act("interrupt", {})}
           />

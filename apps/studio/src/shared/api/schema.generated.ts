@@ -194,6 +194,134 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projects/{id}/watch": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Поток событий ready при подключении и changed при изменении файлов проекта */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "text/event-stream": string;
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Проект не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/preview/{projectId}/{revision}/player-ready": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          projectId: string;
+          revision: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** @enum {string} */
+            mode: "html" | "video";
+            loadMs: number;
+          };
+        };
+      };
+      responses: {
+        /** @description Замер готовности плеера записан */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Некорректный замер */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Ревизия не найдена */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projects/open": {
     parameters: {
       query?: never;
@@ -236,6 +364,7 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
+              videoPreviewUrl?: string;
             };
           };
         };
@@ -403,7 +532,10 @@ export interface paths {
     };
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description Непустое значение запрашивает состояние WebM вместо готового файла. */
+          status?: string;
+        };
         header?: never;
         path: {
           projectId: string;
@@ -415,14 +547,31 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description HTML композиции или вложенный файл */
+        /** @description HTML композиции, вложенный файл или состояние готового WebM */
         200: {
           headers: {
             [name: string]: unknown;
           };
           content: {
             "text/html": string;
+            "video/webm": string;
+            "application/json": {
+              /** @enum {string} */
+              status: "ready";
+            };
             "*/*": string;
+          };
+        };
+        /** @description Кадры предпросмотра готовятся */
+        202: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              /** @enum {string} */
+              status: "preparing";
+            };
           };
         };
         /** @description Файл не найден */
@@ -431,6 +580,17 @@ export interface paths {
             [name: string]: unknown;
           };
           content?: never;
+        };
+        /** @description Кадры предпросмотра недоступны */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
         };
       };
     };
@@ -880,6 +1040,7 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
+              videoPreviewUrl?: string;
             };
           };
         };
@@ -1007,6 +1168,7 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
+              videoPreviewUrl?: string;
             };
           };
         };
@@ -1069,6 +1231,155 @@ export interface paths {
     };
     trace?: never;
   };
+  "/narration/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Настройки озвучки */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              /** @enum {string} */
+              provider: "routerai" | "polza";
+              providers: {
+                routerai: {
+                  model: string;
+                  voice: string;
+                  hasKey: boolean;
+                };
+                polza: {
+                  model: string;
+                  voice: string;
+                  hasKey: boolean;
+                };
+              };
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Настройки озвучки недоступны */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            model: string;
+            voice: string;
+            apiKey?: string;
+            /** @enum {string} */
+            provider: "routerai" | "polza";
+          };
+        };
+      };
+      responses: {
+        /** @description Настройки озвучки */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              /** @enum {string} */
+              provider: "routerai" | "polza";
+              providers: {
+                routerai: {
+                  model: string;
+                  voice: string;
+                  hasKey: boolean;
+                };
+                polza: {
+                  model: string;
+                  voice: string;
+                  hasKey: boolean;
+                };
+              };
+            };
+          };
+        };
+        /** @description Недопустимые настройки озвучки */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Настройки озвучки недоступны */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projects/{id}/narration/synthesize": {
     parameters: {
       query?: never;
@@ -1104,6 +1415,7 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
+              videoPreviewUrl?: string;
             };
           };
         };
@@ -1201,6 +1513,7 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
+              videoPreviewUrl?: string;
             };
           };
         };
@@ -1473,6 +1786,7 @@ export interface paths {
                 files: string[];
                 revision: string;
                 previewUrl: string;
+                videoPreviewUrl?: string;
               };
             };
           };
@@ -1605,8 +1919,13 @@ export interface paths {
     };
     get: {
       parameters: {
-        query?: never;
-        header?: never;
+        query?: {
+          /** @description Курсор истории чата. Пустая строка запрашивает начальный снимок. */
+          since?: string;
+        };
+        header?: {
+          "if-none-match"?: string;
+        };
         path: {
           id: string;
           engine: "codex" | "claude";
@@ -1615,54 +1934,167 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description Состояние чата */
+        /** @description Состояние чата и изменения истории */
         200: {
           headers: {
+            ETag?: string;
             [name: string]: unknown;
           };
           content: {
-            "application/json": {
-              messages: (
-                | {
+            "application/json":
+              | {
+                  messages?: (
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        role: "author" | "agent";
+                        text: string;
+                        turn?: string;
+                        attachmentNames?: string[];
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "tool";
+                        name: string;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        input?: unknown;
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "result";
+                        failed: boolean;
+                        durationMs: number;
+                        totalCostUsd: number;
+                      }
+                  )[];
+                  running: boolean;
+                  available: boolean;
+                  canInterrupt?: boolean;
+                  streamingText?: string;
+                  issue?: string;
+                  reload?: string;
+                  exportId?: string;
+                  permission?: {
                     id: string;
-                    /** @enum {string} */
-                    role: "author" | "agent";
-                    text: string;
-                    turn?: string;
-                    attachmentNames?: string[];
-                  }
-                | {
-                    id: string;
-                    /** @enum {string} */
-                    kind: "tool";
                     name: string;
-                    /** @enum {string} */
-                    status: "running" | "settled" | "failed";
-                  }
-                | {
+                    description?: string;
+                  };
+                  undo?: string;
+                  cursor: string;
+                  changes?: (
+                    | {
+                        index: number;
+                        entry:
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              role: "author" | "agent";
+                              text: string;
+                              turn?: string;
+                              attachmentNames?: string[];
+                            }
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              kind: "tool";
+                              name: string;
+                              /** @enum {string} */
+                              status: "running" | "settled" | "failed";
+                              input?: unknown;
+                              result?: {
+                                text: string;
+                                isError: boolean;
+                                truncated?: boolean;
+                                totalChars?: number;
+                              };
+                            }
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              kind: "result";
+                              failed: boolean;
+                              durationMs: number;
+                              totalCostUsd: number;
+                            };
+                      }
+                    | {
+                        index: number;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                  )[];
+                }
+              | {
+                  messages: (
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        role: "author" | "agent";
+                        text: string;
+                        turn?: string;
+                        attachmentNames?: string[];
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "tool";
+                        name: string;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        input?: unknown;
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "result";
+                        failed: boolean;
+                        durationMs: number;
+                        totalCostUsd: number;
+                      }
+                  )[];
+                  running: boolean;
+                  available: boolean;
+                  canInterrupt?: boolean;
+                  streamingText?: string;
+                  issue?: string;
+                  reload?: string;
+                  exportId?: string;
+                  permission?: {
                     id: string;
-                    /** @enum {string} */
-                    kind: "result";
-                    failed: boolean;
-                    durationMs: number;
-                    totalCostUsd: number;
-                  }
-              )[];
-              running: boolean;
-              available: boolean;
-              canInterrupt?: boolean;
-              streamingText?: string;
-              issue?: string;
-              reload?: string;
-              exportId?: string;
-              permission?: {
-                id: string;
-                name: string;
-                description?: string;
-              };
-              undo?: string;
-            };
+                    name: string;
+                    description?: string;
+                  };
+                  undo?: string;
+                };
           };
+        };
+        /** @description Состояние чата и история не изменились */
+        304: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
         };
         /** @description Проект или агент не найден */
         404: {
@@ -1692,7 +2124,10 @@ export interface paths {
     put?: never;
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description Курсор истории чата. Пустая строка запрашивает начальный снимок. */
+          since?: string;
+        };
         header?: never;
         path: {
           id: string;
@@ -1709,6 +2144,7 @@ export interface paths {
             operation?: "edit" | "narrate" | "export" | "narrate-and-export";
             duration?: number;
             model?: string;
+            reasoningEffort?: string | null;
             publish?: {
               folder: string;
               /** Format: uuid */
@@ -1734,47 +2170,152 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            "application/json": {
-              messages: (
-                | {
+            "application/json":
+              | {
+                  messages?: (
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        role: "author" | "agent";
+                        text: string;
+                        turn?: string;
+                        attachmentNames?: string[];
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "tool";
+                        name: string;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        input?: unknown;
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "result";
+                        failed: boolean;
+                        durationMs: number;
+                        totalCostUsd: number;
+                      }
+                  )[];
+                  running: boolean;
+                  available: boolean;
+                  canInterrupt?: boolean;
+                  streamingText?: string;
+                  issue?: string;
+                  reload?: string;
+                  exportId?: string;
+                  permission?: {
                     id: string;
-                    /** @enum {string} */
-                    role: "author" | "agent";
-                    text: string;
-                    turn?: string;
-                    attachmentNames?: string[];
-                  }
-                | {
-                    id: string;
-                    /** @enum {string} */
-                    kind: "tool";
                     name: string;
-                    /** @enum {string} */
-                    status: "running" | "settled" | "failed";
-                  }
-                | {
+                    description?: string;
+                  };
+                  undo?: string;
+                  cursor: string;
+                  changes?: (
+                    | {
+                        index: number;
+                        entry:
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              role: "author" | "agent";
+                              text: string;
+                              turn?: string;
+                              attachmentNames?: string[];
+                            }
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              kind: "tool";
+                              name: string;
+                              /** @enum {string} */
+                              status: "running" | "settled" | "failed";
+                              input?: unknown;
+                              result?: {
+                                text: string;
+                                isError: boolean;
+                                truncated?: boolean;
+                                totalChars?: number;
+                              };
+                            }
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              kind: "result";
+                              failed: boolean;
+                              durationMs: number;
+                              totalCostUsd: number;
+                            };
+                      }
+                    | {
+                        index: number;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                  )[];
+                }
+              | {
+                  messages: (
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        role: "author" | "agent";
+                        text: string;
+                        turn?: string;
+                        attachmentNames?: string[];
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "tool";
+                        name: string;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        input?: unknown;
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "result";
+                        failed: boolean;
+                        durationMs: number;
+                        totalCostUsd: number;
+                      }
+                  )[];
+                  running: boolean;
+                  available: boolean;
+                  canInterrupt?: boolean;
+                  streamingText?: string;
+                  issue?: string;
+                  reload?: string;
+                  exportId?: string;
+                  permission?: {
                     id: string;
-                    /** @enum {string} */
-                    kind: "result";
-                    failed: boolean;
-                    durationMs: number;
-                    totalCostUsd: number;
-                  }
-              )[];
-              running: boolean;
-              available: boolean;
-              canInterrupt?: boolean;
-              streamingText?: string;
-              issue?: string;
-              reload?: string;
-              exportId?: string;
-              permission?: {
-                id: string;
-                name: string;
-                description?: string;
-              };
-              undo?: string;
-            };
+                    name: string;
+                    description?: string;
+                  };
+                  undo?: string;
+                };
           };
         };
         /** @description Запрос не из локальной студии */
@@ -1865,9 +2406,16 @@ export interface paths {
               models: {
                 value: string;
                 displayName: string;
+                reasoningEfforts?: string[];
               }[];
               model?: string;
+              reasoningEffort?: string;
+              reasoningEfforts: string[];
               accepts: string[];
+              skills: {
+                name: string;
+                description?: string;
+              }[];
             };
           };
         };
@@ -2105,6 +2653,7 @@ export interface paths {
                     files: string[];
                     revision: string;
                     previewUrl: string;
+                    videoPreviewUrl?: string;
                   };
                 }
               | {

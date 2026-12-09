@@ -2,14 +2,13 @@
 
 import {
   Dialog,
-  DialogBackdrop,
   DialogClose,
   DialogContent,
   DialogTitle,
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import { Input } from "@ui-sdk/react/input";
-import { Bookmark, Copy, FolderOpen, Plus, RefreshCw, Settings2, Upload, X } from "lucide-react";
+import { Copy, FolderOpen, Plus, RefreshCw, Settings2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { type OpenProject, pickProjectFolder } from "@/shared/api/projects";
 import { apiRequest } from "@/shared/api/request";
@@ -119,15 +118,9 @@ export function LibraryPanel({
   return (
     <section
       className="overflow-hidden rounded-xl border border-edge bg-panel"
-      aria-labelledby="library-heading"
+      aria-label="Материалы библиотеки"
     >
-      <div className="flex min-h-11 items-center gap-1 border-b border-edge px-3">
-        <h2
-          id="library-heading"
-          className="mr-auto flex min-w-0 items-center gap-2 text-sm font-semibold"
-        >
-          <Bookmark aria-hidden="true" className="size-4 shrink-0 text-subtle" /> Библиотека
-        </h2>
+      <div className="flex min-h-11 items-center justify-end gap-1 border-b border-edge px-3">
         {folder && (
           <ActionButton
             intent="quiet"
@@ -154,8 +147,10 @@ export function LibraryPanel({
             <Settings2 aria-hidden="true" className="size-3.5" />
             {!folder && "Подключить"}
           </DialogTrigger>
-          <DialogBackdrop className="fixed inset-0 z-40 bg-black/60" />
-          <DialogContent className="fixed inset-0 z-40 m-auto h-fit transform-none max-h-[85svh] w-[min(37rem,calc(100vw-2rem))] space-y-4 overflow-auto rounded-xl border border-edge bg-panel p-5 text-ink shadow-2xl">
+          <DialogContent
+            data-studio-overlay
+            className="fixed inset-0 z-40 m-auto h-fit transform-none max-h-[85svh] w-[min(37rem,calc(100vw-2rem))] space-y-4 overflow-auto rounded-xl border border-edge bg-panel p-5 text-ink shadow-2xl"
+          >
             <div className="flex items-center justify-between">
               <DialogTitle className="text-lg font-semibold">Управление библиотекой</DialogTitle>
               <DialogClose

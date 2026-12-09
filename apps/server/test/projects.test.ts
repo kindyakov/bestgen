@@ -41,6 +41,31 @@ test("an empty directory becomes a project with an isolated preview", async () =
   }
 });
 
+test("player timing accepts only the local studio and a published revision", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-player-timing-"));
+  try {
+    const project = await (await open(folder)).json();
+    const base = `/preview/${project.projectId}`;
+    const origin = process.env.BESTGEN_STUDIO_ORIGIN ?? "http://127.0.0.1:3000";
+    const sample = { mode: "html", loadMs: 42 };
+    const report = (revision: string, from: string, body: object = sample) =>
+      api.request(`${base}/${revision}/player-ready`, {
+        method: "POST",
+        headers: { origin: from, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    expect((await report(project.revision, origin)).status).toBe(204);
+    expect((await report(project.revision, "https://example.com")).status).toBe(403);
+    expect((await report("unknown", origin)).status).toBe(404);
+    expect((await report(project.revision, origin, { ...sample, details: "extra" })).status).toBe(
+      400,
+    );
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 test("a new landscape project keeps its authored dimensions when reopened", async () => {
   const folder = await mkdtemp(join(tmpdir(), "bestgen-landscape-"));
   try {

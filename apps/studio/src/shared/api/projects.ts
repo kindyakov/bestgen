@@ -25,9 +25,13 @@ async function postProjectRequest<T>(
   return response.json();
 }
 
-export async function requestProject(folder: string, format?: ProjectFormat): Promise<OpenProject> {
+export async function requestProject(
+  folder: string,
+  format?: ProjectFormat,
+  signal?: AbortSignal,
+): Promise<OpenProject> {
   const body: OpenProjectBody = { folder, format };
-  return postProjectRequest<OpenProject>("open", body);
+  return postProjectRequest<OpenProject>("open", body, signal);
 }
 
 export async function pickProjectFolder(signal?: AbortSignal) {

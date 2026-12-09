@@ -3,13 +3,12 @@
 import type { HyperframesPlayer } from "@bestgen/hyperframes/player";
 import {
   Dialog,
-  DialogBackdrop,
   DialogClose,
   DialogContent,
   DialogTitle,
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
-import { Clapperboard, FolderOpen, RefreshCw, X } from "lucide-react";
+import { FolderOpen, RefreshCw, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ChatPanel } from "@/features/agent-chat/chat-panel";
@@ -23,6 +22,9 @@ import {
 } from "@/shared/api/projects";
 import { ThemeControl } from "@/shared/theme/theme-control";
 import { ActionButton } from "@/shared/ui/action-button";
+import { SettingsDrawer } from "./settings-drawer";
+import { StudioLoader } from "./studio-loader";
+import { browserVideoPreview, isYandexBrowser } from "./video-preview";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import { restoreWorkspace, useWorkspaceStore } from "./workspace-store";
 
@@ -34,6 +36,9 @@ const PreviewPane = dynamic(() => import("./preview-pane").then((value) => value
   ssr: false,
 });
 
+const workspaceLoadingWindow = 2800;
+type StartupPart = "preview" | "timeline" | "chat";
+
 export function EditorScreen() {
   const [project, setProject] = useState<OpenProject>();
   const folders = useWorkspaceStore((state) => state.recentFolders);
@@ -43,31 +48,82 @@ export function EditorScreen() {
   const [problem, setProblem] = useState("");
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const [restoring, setRestoring] = useState(true);
+  const [startup, setStartup] = useState({ preview: false, timeline: false, chat: false });
+  const [startupElapsed, setStartupElapsed] = useState(false);
   const folderDialog = useRef<AbortController | null>(null);
+  const markStartupPart = useCallback((part: StartupPart) => {
+    setStartup((current) => (current[part] ? current : { ...current, [part]: true }));
+  }, []);
   const updateCurrentProject = useCallback((updated: OpenProject) => {
     setProject((current) => (current?.projectId === updated.projectId ? updated : current));
   }, []);
+  const projectId = project?.projectId;
+  const folder = project?.folder;
+  const revision = project?.revision;
+  const watchPreview = Boolean(browserVideoPreview(project?.videoPreviewUrl));
+  const openingWorkspace =
+    Boolean(projectId) && !startupElapsed && !(startup.preview && startup.timeline && startup.chat);
+  const showStartup = restoring || openingWorkspace || (!project && pending === "project");
 
   useEffect(() => {
+    if (!openingWorkspace || restoring) return;
+    const timer = window.setTimeout(() => setStartupElapsed(true), workspaceLoadingWindow);
+    return () => window.clearTimeout(timer);
+  }, [openingWorkspace, restoring]);
+
+  useEffect(() => {
+    if (!watchPreview || !projectId || !folder) return;
+    const changes = new EventSource(`/api/bestgen/projects/${projectId}/watch`);
     let active = true;
+    let latest = 0;
+    changes.onmessage = () => {
+      const request = ++latest;
+      void requestProject(folder)
+        .then((updated) => {
+          if (active && request === latest && updated.revision !== revision) {
+            setProject((current) =>
+              current?.projectId === projectId && current.revision === revision ? updated : current,
+            );
+          }
+        })
+        .catch(() => undefined);
+    };
+    return () => {
+      active = false;
+      changes.close();
+    };
+  }, [watchPreview, projectId, folder, revision]);
+
+  useEffect(() => {
+    const restore = new AbortController();
+    const deadline = AbortSignal.timeout(15_000);
     void (async () => {
       try {
         const folder = await restoreWorkspace();
-        if (!active || !folder) return;
-        const opened = await requestProject(folder);
-        if (active) {
+        if (restore.signal.aborted || !folder) return;
+        const opened = await requestProject(
+          folder,
+          undefined,
+          AbortSignal.any([restore.signal, deadline]),
+        );
+        if (!restore.signal.aborted) {
           rememberFolder(opened.folder);
           setProject(opened);
         }
       } catch (error) {
-        if (active)
-          setProblem(error instanceof Error ? error.message : "Не удалось восстановить проект.");
+        if (!restore.signal.aborted) {
+          setProblem(
+            deadline.aborted || !(error instanceof Error)
+              ? "Не удалось восстановить проект. Попробуйте открыть папку ещё раз."
+              : error.message,
+          );
+        }
       } finally {
-        if (active) setRestoring(false);
+        if (!restore.signal.aborted) setRestoring(false);
       }
     })();
     return () => {
-      active = false;
+      restore.abort();
       folderDialog.current?.abort();
     };
   }, [rememberFolder]);
@@ -124,7 +180,7 @@ export function EditorScreen() {
     <ProjectPicker
       compact={Boolean(project)}
       folders={project ? [] : folders}
-      pending={restoring ? "project" : pending}
+      pending={pending}
       problem={problem}
       onOpen={loadProject}
       onChoose={pickFolder}
@@ -149,8 +205,10 @@ export function EditorScreen() {
         <FolderOpen aria-hidden="true" className="size-3.5" />
         Открыть
       </DialogTrigger>
-      <DialogBackdrop className="fixed inset-0 z-40 bg-black/60" />
-      <DialogContent className="fixed inset-0 z-40 m-auto h-fit transform-none max-h-[85svh] w-[min(39rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-edge bg-panel p-5 text-ink shadow-2xl sm:p-6">
+      <DialogContent
+        data-studio-overlay
+        className="fixed inset-0 z-40 m-auto h-fit transform-none max-h-[85svh] w-[min(39rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-edge bg-panel p-5 text-ink shadow-2xl sm:p-6"
+      >
         <div className="mb-5 flex items-center justify-between gap-3">
           <DialogTitle className="text-lg font-semibold">Открыть проект</DialogTitle>
           <DialogClose render={<ActionButton intent="quiet" />} aria-label="Закрыть">
@@ -163,62 +221,72 @@ export function EditorScreen() {
   );
 
   return (
-    <div className="min-h-svh bg-canvas text-ink">
-      <header className="border-b border-edge bg-panel">
-        <div className="mx-auto flex min-h-16 max-w-[112rem] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
-          <div className="mr-auto flex min-w-0 items-center gap-3">
-            <div className="flex shrink-0 items-center gap-2.5 font-bold tracking-tight">
-              <span className="grid size-8 place-items-center rounded-lg bg-action text-on-action">
-                <Clapperboard aria-hidden="true" className="size-[1.1rem]" />
-              </span>
-              Bestgen
-            </div>
-            {project && (
-              <div className="min-w-0 border-l border-edge pl-3">
-                <h1
-                  className="max-w-[38vw] truncate text-sm font-semibold leading-tight"
-                  title={project.name}
-                >
-                  {project.name}
-                </h1>
-                <p
-                  className="hidden max-w-[38vw] truncate text-[0.7rem] leading-4 text-subtle sm:block"
-                  title={project.folder}
-                >
-                  {project.folder}
-                </p>
+    <>
+      {!restoring && (
+        <div inert={showStartup} className="min-h-svh bg-canvas text-ink">
+          <header className="border-b border-edge bg-panel lg:sticky lg:top-0 lg:z-30">
+            <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
+              <div className="mr-auto flex min-w-0 items-center gap-3">
+                <div className="flex shrink-0 items-center gap-2.5 font-bold tracking-tight">
+                  <img
+                    src="/bestgen-wordmark.png"
+                    alt="Bestgen"
+                    className="h-8 w-auto rounded-md"
+                  />
+                </div>
+                {project && (
+                  <div className="min-w-0 border-l border-edge pl-3">
+                    <h1
+                      className="max-w-[38vw] truncate text-sm font-semibold leading-tight"
+                      title={project.name}
+                    >
+                      {project.name}
+                    </h1>
+                    <p
+                      className="hidden max-w-[38vw] truncate text-[0.7rem] leading-4 text-subtle sm:block"
+                      title={project.folder}
+                    >
+                      {project.folder}
+                    </p>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          <ThemeControl />
-          {project && (
-            <ExportControls
-              key={`${project.projectId}/${project.revision}`}
-              projectId={project.projectId}
-              revision={project.revision}
+              <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+                <SettingsDrawer />
+                <ThemeControl />
+                {project && (
+                  <ExportControls
+                    key={`${project.projectId}/${project.revision}`}
+                    projectId={project.projectId}
+                    revision={project.revision}
+                  />
+                )}
+              </div>
+            </div>
+          </header>
+          {!project ? (
+            <main className="mx-auto max-w-5xl px-5 pt-[clamp(2.5rem,10svh,7.5rem)] pb-12 sm:px-8">
+              {projectPicker}
+            </main>
+          ) : (
+            <Workspace
+              key={project.projectId}
+              project={project}
+              onUpdated={updateCurrentProject}
+              previewAttempt={previewAttempt}
+              folders={folders}
+              openProjectAction={openProjectAction}
+              refreshing={pending === "project" && !picker}
+              reloadError={picker ? "" : problem}
+              onStartupPart={markStartupPart}
+              onReload={() => loadProject(project.folder)}
+              onOpen={loadProject}
             />
           )}
         </div>
-      </header>
-      {!project ? (
-        <main className="mx-auto max-w-5xl px-5 pt-[clamp(2.5rem,10svh,7.5rem)] pb-12 sm:px-8">
-          {projectPicker}
-        </main>
-      ) : (
-        <Workspace
-          key={project.projectId}
-          project={project}
-          onUpdated={updateCurrentProject}
-          previewAttempt={previewAttempt}
-          folders={folders}
-          openProjectAction={openProjectAction}
-          refreshing={pending === "project" && !picker}
-          reloadError={picker ? "" : problem}
-          onReload={() => loadProject(project.folder)}
-          onOpen={loadProject}
-        />
       )}
-    </div>
+      <StudioLoader visible={showStartup} />
+    </>
   );
 }
 
@@ -230,6 +298,7 @@ function Workspace({
   previewAttempt,
   refreshing,
   reloadError,
+  onStartupPart,
   onReload,
   onOpen,
 }: {
@@ -240,6 +309,7 @@ function Workspace({
   previewAttempt: number;
   refreshing: boolean;
   reloadError: string;
+  onStartupPart: (part: StartupPart) => void;
   onReload: () => void;
   onOpen: (folder: string) => void;
 }) {
@@ -248,7 +318,7 @@ function Workspace({
   const [player, setPlayer] = useState<HyperframesPlayer | null>(null);
 
   return (
-    <main className="mx-auto grid max-w-[112rem] items-start gap-3 px-3 py-3 sm:px-5 md:grid-cols-[minmax(13rem,0.42fr)_minmax(0,1fr)] lg:h-[max(42rem,calc(100svh-4rem-1px))] lg:grid-cols-[minmax(11.5rem,0.7fr)_minmax(0,1.9fr)_minmax(17.5rem,1fr)] lg:items-stretch xl:grid-cols-[minmax(13rem,0.65fr)_minmax(0,2.2fr)_minmax(20rem,1fr)]">
+    <main className="grid items-start gap-3 px-3 py-3 sm:px-5 md:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] lg:h-[max(42rem,calc(100svh-4rem-1px))] lg:grid-cols-[3.25rem_minmax(0,2.2fr)_minmax(17.5rem,1fr)] lg:items-stretch lg:pl-0 xl:grid-cols-[3.25rem_minmax(0,2.65fr)_minmax(20rem,1fr)]">
       <WorkspaceSidebar
         project={project}
         folders={folders}
@@ -257,14 +327,16 @@ function Workspace({
         onOpen={onOpen}
         onUpdated={onUpdated}
       />
-      <div className="flex min-w-0 flex-col gap-3 lg:min-h-0">
+      <div className="flex min-w-0 flex-col gap-3 md:col-span-2 lg:col-span-1 lg:min-h-0">
         <PreviewPane
-          key={`${project.revision}/${previewAttempt}`}
+          key={isYandexBrowser() ? project.projectId : `${project.revision}/${previewAttempt}`}
           project={project}
+          attempt={previewAttempt}
           onUpdated={onUpdated}
           resumePick={resumePick}
           resumeAt={resumeAt}
           onPlayer={setPlayer}
+          onStartupPart={onStartupPart}
           actions={
             <ActionButton
               intent="quiet"
@@ -285,9 +357,14 @@ function Workspace({
             {reloadError}
           </p>
         )}
-        <TimelinePanel project={project} player={player} onUpdated={onUpdated} />
+        <TimelinePanel
+          project={project}
+          player={player}
+          onUpdated={onUpdated}
+          onStartupPart={onStartupPart}
+        />
       </div>
-      <ChatPanel project={project} onUpdated={onUpdated} />
+      <ChatPanel project={project} onUpdated={onUpdated} onStartupPart={onStartupPart} />
     </main>
   );
 }

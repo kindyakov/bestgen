@@ -4,19 +4,15 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ActionButton } from "../ui/action-button";
+import { themeStorageKey } from "./theme-preference";
 
-const storageKey = "bestgen.theme";
 type Theme = "light" | "dark";
 
 export function ThemeControl() {
   const [theme, setTheme] = useState<Theme>("light");
 
   useEffect(() => {
-    const saved = localStorage.getItem(storageKey);
-    const preferred = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    const selected = saved === "dark" || saved === "light" ? saved : preferred;
-    document.documentElement.dataset.theme = selected;
-    setTheme(selected);
+    setTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
   }, []);
 
   const ThemeIcon = theme === "dark" ? Sun : Moon;
@@ -30,7 +26,7 @@ export function ThemeControl() {
         onClick={() => {
           const next = theme === "dark" ? "light" : "dark";
           document.documentElement.dataset.theme = next;
-          localStorage.setItem(storageKey, next);
+          localStorage.setItem(themeStorageKey, next);
           setTheme(next);
         }}
       >

@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
 import { z, type OpenAPIHono } from "@hono/zod-openapi";
 import { chatFileLimit, chatFileProblem, chatUploadSize } from "@bestgen/workerdeck/attachments";
+import type { ChatState } from "@bestgen/workerdeck/chat";
 import { bodyLimit } from "hono/body-limit";
 import { allowsLocalRequest } from "../../infrastructure/local-origin";
 import { binary, jsonBody, jsonResponse, problem } from "../../infrastructure/openapi";
 import { openProjectSchema } from "../projects/project.contract";
 import { findProject } from "../projects/project.service";
+import { chatHistoryUpdate } from "./chat-history";
 import {
   chatAgentOptions,
   decidePermission,
@@ -21,6 +24,7 @@ const send = z.object({
   operation: z.enum(["edit", "narrate", "export", "narrate-and-export"]).optional(),
   duration: z.number().positive().max(7200).optional(),
   model: z.string().trim().min(1).max(200).optional(),
+  reasoningEffort: z.string().trim().min(1).max(80).nullable().optional(),
   publish: z
     .object({
       folder: z.string(),
@@ -33,6 +37,13 @@ const send = z.object({
 });
 const permission = z.object({ permission: z.string(), allow: z.boolean() });
 const undo = z.object({ turn: z.uuid(), force: z.boolean() });
+const toolStatus = z.enum(["running", "settled", "failed"]);
+const toolResult = z.object({
+  text: z.string(),
+  isError: z.boolean(),
+  truncated: z.boolean().optional(),
+  totalChars: z.number().optional(),
+});
 const chatState = z.object({
   messages: z.array(
     z.union([
@@ -47,7 +58,9 @@ const chatState = z.object({
         id: z.string(),
         kind: z.literal("tool"),
         name: z.string(),
-        status: z.enum(["running", "settled", "failed"]),
+        status: toolStatus,
+        input: z.unknown().optional(),
+        result: toolResult.optional(),
       }),
       z.object({
         id: z.string(),
@@ -69,6 +82,31 @@ const chatState = z.object({
     .object({ id: z.string(), name: z.string(), description: z.string().optional() })
     .optional(),
   undo: z.string().optional(),
+});
+const chatPoll = chatState.extend({
+  cursor: z.string(),
+  messages: chatState.shape.messages.optional(),
+  changes: z
+    .array(
+      z.union([
+        z.object({
+          index: z.number().int().nonnegative(),
+          entry: chatState.shape.messages.element,
+        }),
+        z.object({
+          index: z.number().int().nonnegative(),
+          status: toolStatus,
+          result: toolResult.optional(),
+        }),
+      ]),
+    )
+    .optional(),
+});
+const historyQuery = z.object({
+  since: z
+    .string()
+    .optional()
+    .openapi({ description: "Курсор истории чата. Пустая строка запрашивает начальный снимок." }),
 });
 const params = z.object({ id: z.string(), engine: engineSchema });
 const notFound = { description: "Проект или агент не найден" };
@@ -97,6 +135,12 @@ async function claudeAvailable() {
   return claudeAuth;
 }
 
+function chatPollState(chat: ChatState, available: boolean, since: string) {
+  const { messages: _messages, ...state } = chat;
+  const { cursor, ...history } = chatHistoryUpdate(chat, since);
+  return { status: { ...state, available, cursor }, history };
+}
+
 export function registerChatRoutes(api: OpenAPIHono) {
   api.use(
     "/projects/:id/chat/:engine/send",
@@ -109,14 +153,26 @@ export function registerChatRoutes(api: OpenAPIHono) {
   api.openAPIRegistry.registerPath({
     method: "get",
     path: "/projects/{id}/chat/{engine}",
-    request: { params },
-    responses: { 200: jsonResponse(chatState, "Состояние чата"), 404: notFound },
+    request: {
+      params,
+      query: historyQuery,
+      headers: z.object({ "if-none-match": z.string().optional() }),
+    },
+    responses: {
+      200: {
+        ...jsonResponse(z.union([chatPoll, chatState]), "Состояние чата и изменения истории"),
+        headers: { ETag: { schema: { type: "string" } } },
+      },
+      304: { description: "Состояние чата и история не изменились" },
+      404: notFound,
+    },
   });
   api.openAPIRegistry.registerPath({
     method: "post",
     path: "/projects/{id}/chat/{engine}/send",
     request: {
       params,
+      query: historyQuery,
       body: {
         required: true,
         content: {
@@ -132,7 +188,7 @@ export function registerChatRoutes(api: OpenAPIHono) {
     },
     responses: {
       ...failures,
-      202: jsonResponse(chatState, "Запрос принят"),
+      202: jsonResponse(z.union([chatPoll, chatState]), "Запрос принят"),
       409: problem("Claude Code требует локального входа"),
       413: problem("Превышен допустимый размер вложений"),
     },
@@ -144,9 +200,18 @@ export function registerChatRoutes(api: OpenAPIHono) {
     responses: {
       200: jsonResponse(
         z.object({
-          models: z.array(z.object({ value: z.string(), displayName: z.string() })),
+          models: z.array(
+            z.object({
+              value: z.string(),
+              displayName: z.string(),
+              reasoningEfforts: z.array(z.string()).optional(),
+            }),
+          ),
           model: z.string().optional(),
+          reasoningEffort: z.string().optional(),
+          reasoningEfforts: z.array(z.string()),
           accepts: z.array(z.string()),
+          skills: z.array(z.object({ name: z.string(), description: z.string().optional() })),
         }),
         "Доступные модели агента",
       ),
@@ -184,11 +249,12 @@ export function registerChatRoutes(api: OpenAPIHono) {
   api.get("/projects/:id/chat/:engine/options", async (c) => {
     const engine = engineSchema.safeParse(c.req.param("engine"));
     const id = c.req.param("id");
-    if (!engine.success || !findProject(id)) return c.notFound();
+    const project = findProject(id);
+    if (!engine.success || !project) return c.notFound();
     if (engine.data === "claude" && !(await claudeAvailable()))
       return c.json({ message: "Claude Code требует локального входа." }, 409);
     try {
-      return c.json(await chatAgentOptions(id, engine.data));
+      return c.json(await chatAgentOptions(id, engine.data, project.folder));
     } catch {
       return c.json({ message: "Не удалось получить модели WorkerDeck." }, 503);
     }
@@ -198,7 +264,23 @@ export function registerChatRoutes(api: OpenAPIHono) {
     const id = c.req.param("id");
     if (!engine.success || !findProject(id)) return c.notFound();
     const available = engine.data !== "claude" || (await claudeAvailable());
-    return c.json({ ...(await readChat(id, engine.data)), available });
+    const chat = await readChat(id, engine.data);
+    const since = c.req.query("since");
+    if (since === undefined) return c.json({ ...chat, available });
+
+    const { status, history } = chatPollState(chat, available, since);
+    const etag = `W/"${createHash("sha256").update(JSON.stringify(status)).digest("hex")}"`;
+    c.header("ETag", etag);
+    c.header("Cache-Control", "no-store");
+    if (
+      since === status.cursor &&
+      c.req
+        .header("If-None-Match")
+        ?.split(",")
+        .some((tag) => tag.trim() === etag)
+    )
+      return c.body(null, 304);
+    return c.json({ ...status, ...history });
   });
   api.post("/projects/:id/chat/:engine/:action", async (c) => {
     if (!allowsLocalRequest(c.req.header("Origin")))
@@ -227,10 +309,11 @@ export function registerChatRoutes(api: OpenAPIHono) {
         const { text, ...options } = send.parse(parameters);
         if (!text && !files.length)
           return c.json({ message: "Введите задачу или прикрепите файл." }, 422);
-        return c.json(
-          { ...(await sendChat(id, engine.data, text, { ...options, files })), available: true },
-          202,
-        );
+        const chat = await sendChat(id, engine.data, text, { ...options, files });
+        const since = c.req.query("since");
+        if (since === undefined) return c.json({ ...chat, available: true }, 202);
+        const { status, history } = chatPollState(chat, true, since);
+        return c.json({ ...status, ...history }, 202);
       }
       const body = await c.req.json();
       if (action === "permission") {

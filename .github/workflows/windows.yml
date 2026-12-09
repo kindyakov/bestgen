@@ -23,6 +23,7 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: bun run verify
+      - run: bun run test:browser
       - name: Package Windows build
         run: ./.github/scripts/package-windows.ps1
       - name: Verify the extracted package

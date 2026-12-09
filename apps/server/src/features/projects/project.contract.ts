@@ -7,4 +7,5 @@ export const openProjectSchema = z.object({
   files: z.array(z.string()),
   revision: z.string(),
   previewUrl: z.string(),
+  videoPreviewUrl: z.string().optional(),
 });

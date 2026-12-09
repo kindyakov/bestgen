@@ -6,7 +6,7 @@ import { allowsLocalRequest } from "../../infrastructure/local-origin";
 import { jsonBody, jsonResponse, problem } from "../../infrastructure/openapi";
 import { openProjectSchema } from "../projects/project.contract";
 import { writeProjectFile } from "../projects/project-files";
-import { findProject, openProject } from "../projects/project.service";
+import { findProject, openProject, openSavedProject } from "../projects/project.service";
 import { compositionSnapshot } from "./composition-revisions";
 
 const patch = z.object({
@@ -63,9 +63,10 @@ export function registerCanvasRoutes(api: OpenAPIHono) {
       if (matches.length !== 1)
         return c.json({ message: "Не удалось однозначно найти элемент в исходном HTML." }, 404);
       const [{ file, source, updated }] = matches as [(typeof matches)[number]];
+      const savingAt = performance.now();
       if (!(await writeProjectFile(project.folder, file, updated, source)))
         return c.json({ message: "Исходник изменился во время сохранения." }, 409);
-      return c.json(await openProject(project.folder), 200);
+      return c.json(await openSavedProject(project.folder, "canvas", savingAt), 200);
     } catch (error) {
       return c.json(
         {

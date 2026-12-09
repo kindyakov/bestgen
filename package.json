@@ -5,17 +5,19 @@
   "packageManager": "bun@1.4.5",
   "scripts": {
     "api:types": "bun apps/server/src/emit-openapi.ts",
-    "format": "bun fmt package.json tsconfig*.json bunfig.toml \"{src,scripts,tests}/**/*\" \"{apps,packages}/*/{package.json,tsconfig.json}\" \"{apps,packages}/*/{src,test}/**/*\"",
-    "format:check": "bun fmt --check package.json tsconfig*.json bunfig.toml \"{src,scripts,tests}/**/*\" \"{apps,packages}/*/{package.json,tsconfig.json}\" \"{apps,packages}/*/{src,test}/**/*\"",
+    "format": "bun fmt --ignore-unknown package.json tsconfig*.json bunfig.toml \"{src,scripts,tests}/**/*\" \"{apps,packages}/*/{package.json,tsconfig.json}\" \"{apps,packages}/*/{src,test}/**/*\"",
+    "format:check": "bun fmt --check --ignore-unknown package.json tsconfig*.json bunfig.toml \"{src,scripts,tests}/**/*\" \"{apps,packages}/*/{package.json,tsconfig.json}\" \"{apps,packages}/*/{src,test}/**/*\"",
     "lint": "bun x --package bun@1.4.5-canary.20261207.1 bun lint --no-script --max-warnings 0 apps/server/src apps/server/test apps/studio/src packages scripts tests",
     "typecheck": "bun check -p tsconfig.json && bun check -p apps/server && bun check -p apps/studio",
     "test": "bun test ./apps ./packages ./tests",
+    "test:browser": "bun scripts/test-browser.ts",
     "build": "bun scripts/build.ts",
     "verify": "bun run format:check && bun run lint && bun run typecheck && bun run test && bun run build",
     "dev": "bun run --parallel --filter \"./apps/*\" dev"
   },
   "devDependencies": {
-    "@types/bun": "1.4.4"
+    "@types/bun": "1.4.4",
+    "puppeteer-core": "25.19.0"
   },
   "workspaces": [
     "apps/*",

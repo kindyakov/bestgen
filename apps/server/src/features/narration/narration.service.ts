@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { narrationCues, withNarration } from "@bestgen/hyperframes/editing";
+import { mp3Duration } from "@bestgen/hyperframes/media";
 import { errorKind, logger } from "@bestgen/logging";
 import createClient from "openapi-fetch";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField } from "../video-brief/brief.service";
 import { prepareNarrationWave } from "./narration-wave";
-import { speechProvider } from "./speech-provider";
+import { defaultSpeechVoice, speechProvider } from "./speech-provider";
 import { resolveSpeechCues, speechWords } from "./speech-timing";
 
 const log = logger("narration");
@@ -33,27 +34,31 @@ type SpeechApi = {
   };
 };
 
-export async function synthesizeSpeech(text: string, fetcher: typeof fetch = fetch) {
-  const { name: provider, baseUrl, token, tokenName, defaultVoiceModel } = speechProvider();
-  const model = process.env.BESTGEN_TTS_MODEL ?? defaultVoiceModel;
-  if (!token) throw new Error(`Укажите ${tokenName} в окружении сервера.`);
+export async function synthesizeSpeech(
+  text: string,
+  fetcher: typeof fetch = fetch,
+  settings = speechProvider(),
+  signal?: AbortSignal,
+) {
+  const { name: provider, baseUrl, token, model, voice } = settings;
+  if (!token) throw new Error(`Укажите API-ключ ${provider} в настройках озвучки.`);
   const client = createClient<SpeechApi>({
     baseUrl,
     headers: { Authorization: `Bearer ${token}` },
     fetch: fetcher,
   });
   const started = performance.now();
+  const timeout = AbortSignal.timeout(90_000);
   const result = await client
     .POST("/audio/speech", {
       body: {
         model,
-        voice:
-          process.env.BESTGEN_TTS_VOICE ?? (model === "x-ai/grok-voice-tts-1.0" ? "eve" : "alloy"),
+        voice,
         input: text,
         response_format: "mp3",
       },
       parseAs: "arrayBuffer",
-      signal: AbortSignal.timeout(90_000),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
     .catch((error: unknown) => {
       log.warn({ provider, errorType: errorKind(error) }, "speech.request_failed");
@@ -113,6 +118,40 @@ async function writeAudio(folder: string, bytes: Uint8Array, extension: "wav" | 
   return filename;
 }
 
+export async function createVoiceClips(
+  folder: string,
+  lines: readonly { id: string; text: string; model?: string; voice?: string }[],
+  signal: AbortSignal,
+  fetcher: typeof fetch = fetch,
+) {
+  const settings = speechProvider();
+  if (!settings.token) throw new Error(`Укажите API-ключ ${settings.name} в настройках озвучки.`);
+  const results: (
+    | { id: string; file: string; duration: number; model: string; voice: string }
+    | { id: string; error: string }
+  )[] = [];
+  for (const line of lines) {
+    const { id, text, model = settings.model } = line;
+    const voice =
+      line.voice ?? (model === settings.model ? settings.voice : defaultSpeechVoice(model));
+    signal.throwIfAborted();
+    try {
+      const bytes = await synthesizeSpeech(text, fetcher, { ...settings, model, voice }, signal);
+      const duration = await mp3Duration(bytes);
+      signal.throwIfAborted();
+      const file = await writeAudio(folder, bytes, "mp3");
+      results.push({ id, file, duration, model, voice });
+    } catch (error) {
+      signal.throwIfAborted();
+      results.push({
+        id,
+        error: error instanceof Error ? error.message : "Не удалось озвучить реплику.",
+      });
+    }
+  }
+  return results;
+}
+
 async function saveComposition(folder: string, source: string, updated: string) {
   if (!(await writeProjectFile(folder, "index.html", updated, source)))
     throw new Error("Композиция изменилась во время подключения записи. Повторите операцию.");
@@ -148,10 +187,11 @@ async function synthesizeNarration(folder: string, requestedDuration?: number) {
   if (!initial.text.trim()) throw new Error("Сначала сохраните текст диктора.");
   const source = await readFile(join(folder, "index.html"), "utf8");
   const cues = narrationCues(source);
-  const mp3 = await synthesizeSpeech(initial.text);
+  const settings = speechProvider();
+  const mp3 = await synthesizeSpeech(initial.text, fetch, settings);
   const { bytes, duration } = await prepareNarrationWave(mp3, requestedDuration);
   const cueStarts = cues.length
-    ? resolveSpeechCues(cues, await speechWords(bytes), duration)
+    ? resolveSpeechCues(cues, await speechWords(bytes, fetch, settings), duration)
     : new Map<string, number>();
   if ((await readBriefField(folder, "narration")).version !== initial.version)
     throw new Error("Текст диктора изменился во время синтеза. Повторите операцию.");

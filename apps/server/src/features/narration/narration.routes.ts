@@ -1,10 +1,16 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { z } from "@hono/zod-openapi";
+import { createRoute, z } from "@hono/zod-openapi";
 import { allowsLocalRequest } from "../../infrastructure/local-origin";
-import { binary, jsonResponse, problem } from "../../infrastructure/openapi";
+import { binary, jsonBody, jsonResponse, problem } from "../../infrastructure/openapi";
 import { openProjectSchema } from "../projects/project.contract";
 import { findProject, openProject } from "../projects/project.service";
 import { attachNarration, createNarration } from "./narration.service";
+import {
+  narrationSettings,
+  narrationSettingsInput,
+  narrationSettingsOutput,
+  saveNarrationSettings,
+} from "./speech-provider";
 
 const duration = z.coerce.number().finite().positive().max(7200).optional();
 const request = { params: z.object({ id: z.string() }), query: z.object({ duration }) };
@@ -17,6 +23,34 @@ const responses = {
 };
 
 export function registerNarrationRoutes(api: OpenAPIHono) {
+  const settingsPath = "/narration/settings";
+  const settingsResponses = {
+    200: jsonResponse(narrationSettingsOutput, "Настройки озвучки"),
+    403: problem("Запрос не из локальной студии"),
+    500: problem("Настройки озвучки недоступны"),
+  };
+  api.use(settingsPath, async (c, next) => {
+    c.header("Cache-Control", "no-store");
+    if (!allowsLocalRequest(c.req.header("Origin")))
+      return c.json({ message: "Откройте настройки озвучки в Bestgen." }, 403);
+    await next();
+  });
+  api.openapi(
+    createRoute({ method: "get", path: settingsPath, responses: settingsResponses }),
+    (c) => c.json(narrationSettings(), 200),
+  );
+  api.openapi(
+    createRoute({
+      method: "put",
+      path: settingsPath,
+      request: { body: jsonBody(narrationSettingsInput) },
+      responses: { ...settingsResponses, 400: problem("Недопустимые настройки озвучки") },
+    }),
+    (c) => c.json(saveNarrationSettings(c.req.valid("json")), 200),
+    (result, c) => {
+      if (!result.success) return c.json({ message: "Проверьте настройки озвучки." }, 400);
+    },
+  );
   api.openAPIRegistry.registerPath({
     method: "post",
     path: "/projects/{id}/narration/synthesize",

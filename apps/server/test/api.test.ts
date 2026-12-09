@@ -9,6 +9,7 @@ test("the published API describes the local health endpoint", async () => {
   expect(document.paths["/health"].get.responses["200"]).toBeDefined();
   for (const [path, method] of [
     ["/preview/{projectId}/{revision}/{file}", "get"],
+    ["/preview/{projectId}/{revision}/player-ready", "post"],
     ["/projects/{id}/timeline/{revision}", "get"],
     ["/projects/{id}/timeline", "put"],
     ["/projects/{id}/narration/import", "post"],
@@ -28,6 +29,33 @@ test("the published API describes the local health endpoint", async () => {
     expect(document.paths[path]?.[method]).toBeDefined();
   const response = await api.request("/health");
   expect(await response.json()).toEqual({ status: "ok" });
+});
+
+test("the published API describes WebM status and project file events", async () => {
+  const document = await (await api.request("/openapi.json")).json();
+  const preview = document.paths["/preview/{projectId}/{revision}/{file}"].get;
+
+  expect(preview.parameters).toContainEqual(
+    expect.objectContaining({ name: "status", in: "query", required: false }),
+  );
+  expect(preview.responses["200"].content).toMatchObject({
+    "text/html": { schema: { type: "string" } },
+    "video/webm": { schema: { type: "string", format: "binary" } },
+    "application/json": {
+      schema: { required: ["status"], properties: { status: { enum: ["ready"] } } },
+    },
+    "*/*": { schema: { type: "string", format: "binary" } },
+  });
+  expect(preview.responses["202"].content).toMatchObject({
+    "application/json": {
+      schema: { required: ["status"], properties: { status: { enum: ["preparing"] } } },
+    },
+  });
+
+  const watch = document.paths["/projects/{id}/watch"].get;
+  expect(watch.responses["200"].content).toMatchObject({
+    "text/event-stream": { schema: { type: "string" } },
+  });
 });
 
 test("HTTP diagnostics use the request ID and route template without copying request data", () => {

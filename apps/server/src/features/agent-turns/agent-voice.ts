@@ -1,0 +1,137 @@
+import { lstat, mkdir, readFile, readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { errorKind, logger } from "@bestgen/logging";
+import { z } from "zod";
+import { createVoiceClips } from "../narration/narration.service";
+import { writeProjectFile } from "../projects/project-files";
+
+const log = logger("agent-voice");
+const requestFile = /^([a-f0-9-]{36})\.request\.json$/;
+const requestLimit = 256 * 1024;
+const requestSchema = z.object({
+  lines: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(200),
+        text: z.string().trim().min(1),
+        model: z.string().trim().min(1).max(200).optional(),
+        voice: z.string().trim().min(1).max(200).optional(),
+      }),
+    )
+    .min(1),
+});
+
+const script = `
+import { randomUUID } from "node:crypto";
+import { rename, rm } from "node:fs/promises";
+
+const input = Bun.argv[2];
+if (!input) {
+  console.error("Укажи путь к JSON-файлу с массивом lines.");
+  process.exit(1);
+}
+const id = randomUUID();
+const request = new URL(id + ".request.json", import.meta.url);
+const temporary = new URL(id + ".tmp", import.meta.url);
+const response = new URL(id + ".response.json", import.meta.url);
+try {
+  const file = Bun.file(input);
+  if (file.size > ${requestLimit}) throw new Error("Список реплик слишком большой. Раздели его на несколько запросов.");
+  await Bun.write(temporary, await file.text());
+  await rename(temporary, request);
+  const deadline = Date.now() + 12 * 60 * 1000;
+  while (!(await Bun.file(response).exists())) {
+    if (!(await Bun.file(import.meta.path).exists())) throw new Error("Запрос к агенту завершён.");
+    if (Date.now() >= deadline) throw new Error("Bestgen не вернул результат озвучки вовремя.");
+    await Bun.sleep(200);
+  }
+  const result = await Bun.file(response).json();
+  console.log(JSON.stringify(result, null, 2));
+  if (result.error || result.lines.every(line => line.error)) process.exitCode = 1;
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+} finally {
+  await Promise.all([request, temporary, response].map(path => rm(path, { force: true }).catch(() => undefined)));
+}
+`;
+
+export async function startAgentVoice(
+  workspace: string,
+  turn: string,
+  generate = createVoiceClips,
+) {
+  const directory = `.bestgen-voice-${turn}`;
+  const folder = join(workspace, directory);
+  const helper = `${directory}/narration.mjs`;
+  await mkdir(folder);
+  const cleanup = () =>
+    rm(folder, { recursive: true, force: true }).catch((error: unknown) => {
+      log.warn({ errorType: errorKind(error) }, "agent_voice.cleanup_failed");
+    });
+  try {
+    if (!(await writeProjectFile(workspace, helper, script)))
+      throw new Error("Не удалось подготовить озвучку для агента.");
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+  const controller = new AbortController();
+  const { signal } = controller;
+  const seen = new Set<string>();
+
+  async function serve() {
+    while (!signal.aborted) {
+      if (!(await lstat(folder)).isDirectory()) throw new Error("Папка озвучки изменена.");
+      for (const name of await readdir(folder)) {
+        if (signal.aborted) break;
+        const id = requestFile.exec(name)?.[1];
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        let response;
+        try {
+          const path = join(folder, name);
+          const info = await lstat(path);
+          if (!info.isFile() || info.size > requestLimit)
+            throw new Error("Некорректный файл запроса озвучки.");
+          const input = requestSchema.safeParse(JSON.parse(await readFile(path, "utf8")));
+          if (
+            !input.success ||
+            new Set(input.data.lines.map(({ id }) => id)).size !== input.data.lines.length
+          )
+            throw new Error(
+              "Передай непустой массив lines. У каждой реплики должны быть уникальный id и текст text. Поля model и voice необязательны.",
+            );
+          response = { lines: await generate(workspace, input.data.lines, signal) };
+        } catch (error) {
+          response = {
+            error: error instanceof Error ? error.message : "Не удалось создать озвучку.",
+          };
+        }
+        if (signal.aborted) break;
+        if (
+          !(await writeProjectFile(
+            workspace,
+            `${directory}/${id}.response.json`,
+            JSON.stringify(response),
+          ))
+        )
+          throw new Error("Не удалось сохранить результат озвучки.");
+      }
+      if (!signal.aborted) await Bun.sleep(200);
+    }
+  }
+
+  const task = serve().catch(async (error: unknown) => {
+    log.warn({ errorType: errorKind(error) }, "agent_voice.bridge_failed");
+    await cleanup();
+  });
+  return {
+    helper,
+    async close() {
+      controller.abort();
+      await task;
+      await cleanup();
+    },
+  };
+}

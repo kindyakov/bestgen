@@ -23,14 +23,19 @@ function parseWithDom<T>(operation: () => T) {
 }
 
 export const parseHtml = (...args: Parameters<typeof parse>) => parseWithDom(() => parse(...args));
+
+type SceneClip = Pick<TimelineElement, "id" | "name" | "startTime" | "duration" | "zIndex"> & {
+  type: "scene";
+};
+
 export function parseEditableTimeline(html: string) {
   const source = stampHfIdsInPlace(html);
   const timeline = parseHtml(source);
   const document = new SourceParser().parseFromString(source, "text/html");
-  const elements = document.querySelectorAll("audio[data-hf-id],video[data-hf-id]") as Iterable<{
-    getAttribute(name: string): string | null;
-  }>;
-  const media = new Map(
+  const elements = document.querySelectorAll(
+    "audio[data-hf-id],video[data-hf-id],div[data-hf-id][data-bestgen-scene]",
+  ) as Iterable<{ getAttribute(name: string): string | null }>;
+  const authored = new Map(
     Array.from(elements, (element) => [element.getAttribute("data-hf-id"), element]),
   );
   return {
@@ -38,12 +43,18 @@ export function parseEditableTimeline(html: string) {
     elements: timeline.elements.map(
       (
         clip,
-      ): TimelineElement & {
+      ): (TimelineElement | SceneClip) & {
         playbackStart?: number;
         playbackRate?: number;
       } => {
-        const element = media.get(clip.id);
+        const element = authored.get(clip.id);
         if (!element) return clip;
+        const sceneName = element.getAttribute("data-bestgen-scene")?.trim();
+        if (sceneName && clip.type === "text") {
+          const { id, startTime, duration, zIndex } = clip;
+          return { id, type: "scene", name: sceneName, startTime, duration, zIndex };
+        }
+        if (clip.type !== "audio" && clip.type !== "video") return clip;
         const readAttribute = (name: string) => element.getAttribute(name);
         return {
           ...clip,

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstat, realpath, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, parse } from "node:path";
-import { publishComposition } from "../compositions/composition-revisions";
+import { publishComposition, type CompositionSave } from "../compositions/composition-revisions";
 import { briefFiles } from "../video-brief/brief.service";
 import { type ProjectFormat, starterComposition } from "./starter-composition";
 
@@ -21,7 +21,20 @@ export class ProjectError extends Error {
   }
 }
 
-export async function openProject(input: string, format: ProjectFormat = "9:16") {
+export function openSavedProject(
+  folder: string,
+  source: CompositionSave["source"],
+  startedAt: number,
+  finishedAt = performance.now(),
+) {
+  return openProject(folder, undefined, { source, startedAt, finishedAt });
+}
+
+export async function openProject(
+  input: string,
+  format: ProjectFormat = "9:16",
+  save?: CompositionSave,
+) {
   if (
     !isAbsolute(input) ||
     (process.platform === "win32" && !/^(?:[a-z]:[\\/]|\\\\)/i.test(input))
@@ -64,7 +77,7 @@ export async function openProject(input: string, format: ProjectFormat = "9:16")
         }
       }),
     );
-    const composition = await publishComposition(projectId, root);
+    const composition = await publishComposition(projectId, root, { save });
     const project = { name: basename(root), folder: root };
     openedProjects.set(projectId, project);
     return { projectId, ...project, ...composition };

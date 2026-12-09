@@ -9,6 +9,26 @@ const cli = join(
 );
 const log = logger("hyperframes");
 
+export async function resolveRenderBrowser() {
+  const env = {
+    ...process.env,
+    HYPERFRAMES_NO_TELEMETRY: "1",
+    DO_NOT_TRACK: "1",
+  };
+  for (const command of ["path", "ensure", "path"] as const) {
+    const processResult = Bun.spawn([process.execPath, cli, "browser", command], {
+      env,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+    const path = (await new Response(processResult.stdout).text()).trim();
+    if ((await processResult.exited) === 0 && command === "path" && (await Bun.file(path).exists()))
+      return path;
+  }
+  throw new Error("Не удалось подготовить Chromium для предпросмотра.");
+}
+
 export async function renderMp4(projectFolder: string, output: string) {
   const ffmpegDir = process.env.BESTGEN_FFMPEG_DIR;
   const env: NodeJS.ProcessEnv = {

@@ -1,102 +1,22 @@
 "use client";
 
-import type { ChatEntry, ChatState } from "@bestgen/workerdeck/chat";
 import { chatFileLimit, chatFileProblem, chatUploadSize } from "@bestgen/workerdeck/attachments";
 import {
-  initialTranscriptState,
-  type TranscriptItem,
-  type UseAttachmentsResult,
-} from "@workerdeck/react";
-import { Composer, ModelSelect, Transcript, type ModelSelectProps } from "@workerdeck/ui";
-import { MessageSquareText } from "lucide-react";
-import { type ReactNode, useCallback, useState } from "react";
+  EffortSelect,
+  ModelSelect,
+  PromptArea,
+  commandTrigger,
+  mentionTrigger,
+  usePromptAreaState,
+  type ModelSelectProps,
+  type TriggerSuggestion,
+} from "@workerdeck/ui";
+import { ArrowUp, Paperclip, Square, X } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActionButton } from "@/shared/ui/action-button";
 import { emptyDraft, useChatDrafts } from "./draft-store";
 
-function transcriptItem(entry: ChatEntry): TranscriptItem {
-  if ("role" in entry) {
-    if (entry.role === "author")
-      return {
-        id: entry.id,
-        kind: "user",
-        text: entry.attachmentNames?.length
-          ? [entry.text, `Вложения: ${entry.attachmentNames.join(", ")}`]
-              .filter(Boolean)
-              .join("\n\n")
-          : entry.text,
-      };
-    return {
-      id: entry.id,
-      kind: "assistant_text",
-      text: entry.text,
-      streaming: false,
-      parentToolUseId: null,
-    };
-  }
-  if (entry.kind === "tool") {
-    return {
-      id: entry.id,
-      kind: "tool_call",
-      name: entry.name,
-      status: entry.status,
-      input: null,
-      parentToolUseId: null,
-    };
-  }
-  return {
-    id: entry.id,
-    kind: "turn_result",
-    subtype: entry.failed ? "error_during_execution" : "success",
-    isError: entry.failed,
-    durationMs: entry.durationMs,
-    totalCostUsd: entry.totalCostUsd,
-  };
-}
-
-export function WorkerDeckTranscript({ chat }: { chat?: ChatState }) {
-  return (
-    <Transcript
-      className="min-h-0 flex-1"
-      state={{
-        ...initialTranscriptState,
-        status: !chat
-          ? "starting"
-          : chat.permission
-            ? "awaiting_approval"
-            : chat.running
-              ? "running"
-              : "idle",
-        items: [
-          ...(chat?.messages.map(transcriptItem) ?? []),
-          ...(chat?.streamingText
-            ? [
-                {
-                  kind: "assistant_text" as const,
-                  id: "streaming-reply",
-                  text: chat.streamingText,
-                  streaming: true,
-                  parentToolUseId: null,
-                },
-              ]
-            : []),
-        ],
-      }}
-      affordances={false}
-      emptyState={
-        <div className="grid min-h-64 place-items-center px-5 text-center">
-          <div className="max-w-56 space-y-2">
-            <span className="mx-auto mb-3 grid size-11 place-items-center rounded-xl border border-edge bg-raised text-focus">
-              <MessageSquareText aria-hidden="true" className="size-5" />
-            </span>
-            <h3 className="font-semibold text-ink">Начните с задачи</h3>
-            <p className="text-sm leading-5 text-subtle">
-              Опишите сцену, попросите изменить кадр или собрать видео с озвучкой.
-            </p>
-          </div>
-        </div>
-      }
-    />
-  );
-}
+type ChatShortcut = { name: string; description?: string };
 
 export function WorkerDeckComposer({
   chatKey,
@@ -107,17 +27,29 @@ export function WorkerDeckComposer({
   models,
   model,
   onModelChange,
+  efforts,
+  effort,
+  onEffortChange,
   actions,
+  commands,
+  projectFiles,
+  skills,
 }: {
   chatKey: string;
   running: boolean;
-  onSend: (text: string, files: File[]) => Promise<void>;
+  onSend: (text: string, files: File[]) => Promise<"keep-files" | void>;
   onInterrupt: () => void;
   accepts: string[];
   models: ModelSelectProps["models"];
   model?: string;
   onModelChange: (model: string) => void;
+  efforts: string[];
+  effort?: string;
+  onEffortChange: (effort: string | null) => void;
   actions: ReactNode;
+  commands: readonly ChatShortcut[];
+  projectFiles: readonly string[];
+  skills: readonly ChatShortcut[];
 }) {
   const draft = useChatDrafts((state) => state.drafts[chatKey] ?? emptyDraft);
   const update = useChatDrafts((state) => state.update);
@@ -132,68 +64,38 @@ export function WorkerDeckComposer({
     [chatKey, update, version],
   );
   const [attachmentError, setAttachmentError] = useState("");
-  const attachments: UseAttachmentsResult | undefined = accepts.length
-    ? {
-        items: staged.map(({ key, file }) => ({
-          key,
-          id: key,
-          name: file.name,
-          mediaType: file.type,
-          bytes: file.size,
-          status: "ready",
-        })),
-        readyIds: staged.map(({ key }) => key),
-        uploading: false,
-        hasFailure: false,
-        accept: accepts.join(","),
-        disabled: sending,
-        add: (incoming) => {
-          const files = Array.from(incoming);
-          const invalid = files
-            .map(
-              (file) =>
-                chatFileProblem(file) ??
-                (!accepts.includes(file.type)
-                  ? "Этот агент не поддерживает формат вложения."
-                  : undefined),
-            )
-            .find(Boolean);
-          if (invalid) {
-            setAttachmentError(invalid);
-            return;
-          }
-          const combined = [
-            ...staged,
-            ...files.map((file) => ({ key: crypto.randomUUID(), file })),
-          ];
-          if (
-            combined.length > chatFileLimit ||
-            combined.reduce((size, { file }) => size + file.size, 0) > chatUploadSize
-          ) {
-            setAttachmentError("Можно приложить до пяти файлов общим размером до 20 МБ.");
-            return;
-          }
-          setAttachmentError("");
-          update(chatKey, (current) => ({ ...current, files: combined }));
-        },
-        retry: () => undefined,
-        remove: (key) =>
-          update(chatKey, (current) =>
-            current.sending
-              ? current
-              : { ...current, files: current.files.filter((item) => item.key !== key) },
-          ),
-        // Composer clears optimistically. Keep the staged files until Bestgen accepts the request.
-        clear: () => undefined,
-        error: attachmentError || undefined,
-        dismissError: () => setAttachmentError(""),
-      }
-    : undefined;
+  const fileInput = useRef<HTMLInputElement>(null);
 
-  async function submit(text: string, ids: string[]) {
+  function addFiles(incoming: Iterable<File>) {
+    const current = useChatDrafts.getState().drafts[chatKey] ?? emptyDraft;
+    if (current.sending || !accepts.length) return;
+    const files = Array.from(incoming);
+    for (const file of files) {
+      const problem = chatFileProblem(file);
+      if (problem || !accepts.includes(file.type)) {
+        setAttachmentError(problem ?? "Этот агент не поддерживает формат вложения.");
+        return;
+      }
+    }
+    const combined = [
+      ...current.files,
+      ...files.map((file) => ({ key: crypto.randomUUID(), file })),
+    ];
+    if (
+      combined.length > chatFileLimit ||
+      combined.reduce((size, { file }) => size + file.size, 0) > chatUploadSize
+    ) {
+      setAttachmentError("Можно приложить до пяти файлов общим размером до 20 МБ.");
+      return;
+    }
+    setAttachmentError("");
+    update(chatKey, (draft) => ({ ...draft, files: combined }));
+  }
+
+  async function submit(text: string) {
     const current = useChatDrafts.getState().drafts[chatKey] ?? emptyDraft;
     if (current.sending) return;
-    const files = current.files.filter(({ key }) => ids.includes(key)).map(({ file }) => file);
+    const files = current.files.map(({ file }) => file);
     update(chatKey, (draft) => ({
       ...draft,
       text: draft.text.trim() === text ? draft.text : text,
@@ -201,10 +103,10 @@ export function WorkerDeckComposer({
       error: undefined,
     }));
     try {
-      await onSend(text, files);
+      const result = await onSend(text, files);
       update(chatKey, (draft) => ({
         text: "",
-        files: draft.files.filter(({ key }) => !ids.includes(key)),
+        files: result === "keep-files" ? draft.files : [],
         sending: false,
         version: draft.version + 1,
       }));
@@ -219,6 +121,65 @@ export function WorkerDeckComposer({
     }
   }
 
+  const triggers = useMemo(() => {
+    function search(query: string, suggestions: TriggerSuggestion[]) {
+      const term = query.toLowerCase();
+      const matches = suggestions.filter(
+        ({ value, description }) =>
+          value.toLowerCase().includes(term) || description?.toLowerCase().includes(term),
+      );
+      return matches
+        .sort(
+          (left, right) =>
+            Number(right.value.toLowerCase().startsWith(term)) -
+            Number(left.value.toLowerCase().startsWith(term)),
+        )
+        .slice(0, 12);
+    }
+    return [
+      commandTrigger({
+        position: "start",
+        accessibilityLabel: "Команды чата",
+        emptyMessage: "Команды не найдены",
+        onSearch: (query) =>
+          search(
+            query,
+            commands.map(({ name, description }) => ({
+              value: name,
+              label: `/${name}`,
+              description,
+            })),
+          ),
+        insertAsText: ({ value }) => `/${value} `,
+      }),
+      mentionTrigger({
+        accessibilityLabel: "Файлы проекта",
+        emptyMessage: "Файлы не найдены",
+        onSearch: (query) =>
+          search(
+            query,
+            projectFiles.map((file) => ({ value: file, label: file })),
+          ),
+        insertAsText: ({ value }) => `@${/[\s"\\]/.test(value) ? JSON.stringify(value) : value} `,
+      }),
+      mentionTrigger({
+        char: "$",
+        accessibilityLabel: "Навыки агента",
+        emptyMessage: "Навыки не найдены",
+        onSearch: (query) =>
+          search(
+            query,
+            skills.map(({ name, description }) => ({
+              value: name,
+              label: `$${name}`,
+              description,
+            })),
+          ),
+        insertAsText: ({ value }) => `$${value} `,
+      }),
+    ];
+  }, [commands, projectFiles, skills]);
+
   return (
     <>
       {draft.error && (
@@ -231,25 +192,194 @@ export function WorkerDeckComposer({
           Отправляем сообщение…
         </p>
       )}
-      <Composer
-        key={version}
-        draft={{ initialText: draft.text, save: saveText, clear: () => undefined }}
-        disabled={sending}
-        placeholder="Напишите задачу агенту…"
-        busy={running}
-        affordances={false}
-        attachments={attachments}
-        toolbar={
-          <>
+      {attachmentError && (
+        <p role="alert" className="px-2 py-1 text-xs text-danger">
+          {attachmentError}
+        </p>
+      )}
+      <div
+        data-slot="composer"
+        className="rounded-lg border border-edge bg-canvas focus-within:border-focus"
+        onDragOver={(event) => {
+          if (accepts.length && !sending && event.dataTransfer.types.includes("Files"))
+            event.preventDefault();
+        }}
+        onDrop={(event) => {
+          if (!accepts.length || !event.dataTransfer.files.length) return;
+          event.preventDefault();
+          addFiles(event.dataTransfer.files);
+        }}
+      >
+        {staged.length > 0 && (
+          <ul className="flex flex-wrap gap-1 px-2 pt-2">
+            {staged.map(({ key, file }) => (
+              <li
+                key={key}
+                className="flex max-w-full items-center gap-1 rounded bg-raised pl-2 text-xs"
+              >
+                <span className="truncate">{file.name}</span>
+                <ActionButton
+                  intent="quiet"
+                  aria-label={`Убрать вложение ${file.name}`}
+                  disabled={sending}
+                  className="size-6 min-h-6 shrink-0 px-0"
+                  onClick={() =>
+                    update(chatKey, (current) => ({
+                      ...current,
+                      files: current.files.filter((item) => item.key !== key),
+                    }))
+                  }
+                >
+                  <X aria-hidden className="size-3" />
+                </ActionButton>
+              </li>
+            ))}
+          </ul>
+        )}
+        <ComposerEntry
+          key={version}
+          initialText={draft.text}
+          saveText={saveText}
+          triggers={triggers}
+          sending={sending}
+          running={running}
+          hasFiles={staged.length > 0}
+          onSubmit={(text) => void submit(text)}
+          onInterrupt={onInterrupt}
+          onImagePaste={accepts.length ? (file) => addFiles([file]) : undefined}
+        >
+          <div className="bestgen-chat-controls flex min-w-0 flex-wrap items-center gap-1">
+            {accepts.length > 0 && (
+              <>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  hidden
+                  multiple
+                  accept={accepts.join(",")}
+                  onChange={(event) => {
+                    if (event.target.files) addFiles(event.target.files);
+                    event.target.value = "";
+                  }}
+                />
+                <ActionButton
+                  intent="quiet"
+                  aria-label="Прикрепить файлы"
+                  title="Прикрепить файлы"
+                  disabled={sending}
+                  className="size-8 min-h-8 px-0"
+                  onClick={() => fileInput.current?.click()}
+                >
+                  <Paperclip aria-hidden className="size-4" />
+                </ActionButton>
+              </>
+            )}
             {actions}
             {models.length > 0 && (
               <ModelSelect models={models} model={model} onModelChange={onModelChange} />
             )}
-          </>
-        }
-        onSend={(text, ids) => void submit(text, ids)}
-        onInterrupt={onInterrupt}
+            {efforts.length > 0 && (
+              <EffortSelect
+                efforts={efforts}
+                effort={effort}
+                onEffortChange={(value) => onEffortChange(value ?? null)}
+                className="shrink-0"
+              />
+            )}
+          </div>
+        </ComposerEntry>
+      </div>
+    </>
+  );
+}
+
+function ComposerEntry({
+  initialText,
+  saveText,
+  triggers,
+  sending,
+  running,
+  hasFiles,
+  onSubmit,
+  onInterrupt,
+  onImagePaste,
+  children,
+}: {
+  initialText: string;
+  saveText: (text: string) => void;
+  triggers: React.ComponentProps<typeof PromptArea>["triggers"];
+  sending: boolean;
+  running: boolean;
+  hasFiles: boolean;
+  onSubmit: (text: string) => void;
+  onInterrupt: () => void;
+  onImagePaste?: (file: File) => void;
+  children: ReactNode;
+}) {
+  const [shortcutsVisible, setShortcutsVisible] = useState(false);
+  const { bind, plainText, isEmpty } = usePromptAreaState({
+    initialValue: initialText ? [{ type: "text", text: initialText }] : [],
+  });
+  useEffect(() => saveText(plainText), [plainText, saveText]);
+  const canSend = !sending && (!isEmpty || hasFiles);
+  const interrupt = running && !canSend && !sending;
+  function submit() {
+    if (canSend) onSubmit(plainText.trim());
+  }
+  return (
+    <>
+      <PromptArea
+        {...bind}
+        triggers={triggers}
+        markdown={false}
+        normalizeBullets={false}
+        disabled={sending}
+        placeholder="Напишите задачу агенту…"
+        aria-label="Сообщение агенту"
+        minHeight={28}
+        maxHeight={192}
+        onSubmit={submit}
+        onEscape={shortcutsVisible ? () => setShortcutsVisible(false) : undefined}
+        onKeyDown={(event) => {
+          if (event.key === "?" && isEmpty && !event.ctrlKey && !event.metaKey) {
+            event.preventDefault();
+            setShortcutsVisible(true);
+          } else if (shortcutsVisible) {
+            setShortcutsVisible(false);
+          }
+        }}
+        onImagePaste={onImagePaste}
+        className="px-3 pt-2.5 text-sm text-ink"
       />
+      {shortcutsVisible && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 px-3 py-1 text-xs text-subtle">
+          <span>
+            <kbd className="text-ink">/</kbd> команды
+          </span>
+          <span>
+            <kbd className="text-ink">@</kbd> файлы проекта
+          </span>
+          <span>
+            <kbd className="text-ink">$</kbd> навыки
+          </span>
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-2 px-2 pb-2">
+        {children}
+        <ActionButton
+          intent={interrupt ? "secondary" : "primary"}
+          aria-label={interrupt ? "Остановить агента" : "Отправить"}
+          className="size-8 min-h-8 shrink-0 rounded-full px-0"
+          disabled={!interrupt && !canSend}
+          onClick={interrupt ? onInterrupt : submit}
+        >
+          {interrupt ? (
+            <Square aria-hidden className="size-3" />
+          ) : (
+            <ArrowUp aria-hidden className="size-4" />
+          )}
+        </ActionButton>
+      </div>
     </>
   );
 }

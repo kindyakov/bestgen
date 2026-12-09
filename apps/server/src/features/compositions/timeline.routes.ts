@@ -12,7 +12,7 @@ import { allowsLocalRequest } from "../../infrastructure/local-origin";
 import { jsonBody, jsonResponse, problem } from "../../infrastructure/openapi";
 import { openProjectSchema } from "../projects/project.contract";
 import { writeProjectFile } from "../projects/project-files";
-import { findProject, openProject } from "../projects/project.service";
+import { findProject, openProject, openSavedProject } from "../projects/project.service";
 import { compositionSnapshot } from "./composition-revisions";
 
 const edit = z.object({
@@ -119,9 +119,10 @@ export function registerTimelineRoutes(api: OpenAPIHono) {
           ...(original.type === "text" && content !== undefined && { content }),
         });
       }
+      const savingAt = performance.now();
       if (!(await writeProjectFile(project.folder, "index.html", updated, source)))
         return c.json({ message: "Файл композиции изменился во время сохранения." }, 409);
-      return c.json(await openProject(project.folder));
+      return c.json(await openSavedProject(project.folder, "timeline", savingAt));
     } catch {
       return c.json({ message: "Не удалось применить правку таймлайна." }, 422);
     }

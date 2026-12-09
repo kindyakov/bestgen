@@ -4,8 +4,25 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { bundleToSingleHtml } from "@bestgen/hyperframes/compiler";
+import { logger } from "@bestgen/logging";
 import { isProjectInput } from "../projects/project-files";
-const revisions = new Map<string, { folder: string; files: ReadonlySet<string>; html: string }>();
+
+type CompositionRevision = {
+  folder: string;
+  files: ReadonlySet<string>;
+  html: string;
+  videoPreview: boolean;
+  publishedAt?: number;
+};
+export type CompositionSave = {
+  source: "agent" | "undo" | "timeline" | "canvas";
+  startedAt: number;
+  finishedAt: number;
+};
+
+const log = logger("composition");
+const revisions = new Map<string, CompositionRevision>();
+export const videoPreviewFile = ".bestgen-preview.webm";
 let cacheRoot: string | undefined;
 
 function snapshotRoot() {
@@ -46,13 +63,25 @@ async function copyInputs(root: string, snapshot: string) {
   return { files, revision: hash.digest("hex") };
 }
 
-export async function publishComposition(projectId: string, root: string) {
+export async function publishComposition(
+  projectId: string,
+  root: string,
+  { validation = false, save }: { validation?: boolean; save?: CompositionSave } = {},
+) {
+  const startedAt = performance.now();
   const folder = await mkdtemp(join(snapshotRoot(), "revision-"));
   let retained = false;
+  let completed:
+    | { revision: string; snapshotMs: number; bundleMs: number; entry: CompositionRevision }
+    | undefined;
   try {
     const { files, revision } = await copyInputs(root, folder);
+    const snapshotMs = Math.round(performance.now() - startedAt);
+    let bundleMs = 0;
     const identity = `${projectId}/${revision}`;
-    if (!revisions.has(identity)) {
+    let entry = revisions.get(identity);
+    if (!entry) {
+      const bundlingAt = performance.now();
       const source = await readFile(join(folder, "index.html"), "utf8");
       if (!/\bdata-composition-id\s*=/.test(source)) {
         throw new Error("В index.html отсутствует композиция HyperFrames (data-composition-id).");
@@ -62,19 +91,61 @@ export async function publishComposition(projectId: string, root: string) {
         inlineAssets: true,
         stampHfIds: true,
       });
-      if (!revisions.has(identity)) {
-        revisions.set(identity, { folder, files, html });
+      bundleMs = Math.round(performance.now() - bundlingAt);
+      entry = revisions.get(identity);
+      if (!entry) {
+        const videoPreview = /<canvas\b[^>]*\sdata-bestgen-video-preview(?=[\s=>])/i.test(source);
+        entry = { folder, files, html, videoPreview };
+        revisions.set(identity, entry);
         retained = true;
       }
     }
+    completed = { revision, snapshotMs, bundleMs, entry };
     return {
       files: [...files],
       revision,
       previewUrl: `/api/bestgen/preview/${identity}/index.html`,
+      ...(entry.videoPreview && {
+        videoPreviewUrl: `/api/bestgen/preview/${identity}/${videoPreviewFile}`,
+      }),
     };
   } finally {
     if (!retained) await rm(folder, { force: true, recursive: true, maxRetries: 2 });
+    if (completed) {
+      const { revision, entry, snapshotMs, bundleMs } = completed;
+      const now = performance.now();
+      const fields = {
+        projectId,
+        revision,
+        durationMs: Math.round(now - startedAt),
+        snapshotMs,
+        bundleMs,
+        reusedSnapshot: !retained,
+      };
+      if (validation) {
+        log.info(fields, "composition.validated");
+      } else if (entry.publishedAt === undefined || save) {
+        const firstPublication = entry.publishedAt === undefined;
+        entry.publishedAt ??= now;
+        log.info(
+          {
+            ...fields,
+            firstPublication,
+            ...(save && {
+              saveSource: save.source,
+              saveMs: Math.round(save.finishedAt - save.startedAt),
+              sinceSaveMs: Math.round(now - save.finishedAt),
+            }),
+          },
+          "composition.published",
+        );
+      }
+    }
   }
+}
+
+export function compositionPublishedAt(projectId: string, revision: string) {
+  return revisions.get(`${projectId}/${revision}`)?.publishedAt;
 }
 
 // The composition iframe has an opaque origin. Resolve the saved source identity inside it.
@@ -96,14 +167,47 @@ addEventListener("message", (event) => {
 });
 </script>`;
 
+// The parent cannot inspect decoded frames inside the opaque-origin composition.
+const videoFrameScript = `<script>
+addEventListener("message", (event) => {
+  if (event.source !== parent || event.data?.type !== "bestgen:watch-preview-frame") return;
+  const { time } = event.data;
+  const url = new URL("./${videoPreviewFile}", location.href).href;
+  const checkFrame = () => {
+    const video = Array.from(document.querySelectorAll("video")).find(video =>
+      (video.currentSrc || video.src) === url
+    );
+    if (video?.error) {
+      parent.postMessage({ type: "bestgen:preview-frame", failed: true }, "*");
+      return;
+    }
+    if (video && video.readyState >= 2 && !video.seeking &&
+        (time == null || Math.abs(video.currentTime - Math.min(time, video.duration)) <= 0.125)) {
+      parent.postMessage({ type: "bestgen:preview-frame" }, "*");
+      return;
+    }
+    setTimeout(checkFrame, 50);
+  };
+  checkFrame();
+});
+</script>`;
+
 export function readPreview(projectId: string, revision: string, file: string) {
   const published = revisions.get(`${projectId}/${revision}`);
   if (!published) return undefined;
-  if (file === "index.html") return published.html + restoreSelectionScript;
+  if (file === "index.html")
+    return (
+      published.html + restoreSelectionScript + (published.videoPreview ? videoFrameScript : "")
+    );
   if (published.files.has(file)) return Bun.file(join(published.folder, file));
   return undefined;
 }
 
 export function compositionSnapshot(projectId: string, revision: string) {
   return revisions.get(`${projectId}/${revision}`)?.folder;
+}
+
+export function videoPreviewSnapshot(projectId: string, revision: string) {
+  const published = revisions.get(`${projectId}/${revision}`);
+  return published?.videoPreview ? published.folder : undefined;
 }

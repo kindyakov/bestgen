@@ -1,3 +1,4 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { formatTime } from "@bestgen/hyperframes/timeline";
 import {
   Slider,
@@ -25,15 +26,28 @@ export function PlaybackControls({
   const PlaybackIcon = paused ? Play : Pause;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-edge px-3 py-2 sm:px-4">
-      <ActionButton
-        intent="quiet"
-        onClick={onToggle}
-        aria-label={paused ? "Воспроизвести" : "Пауза"}
-        title={paused ? "Воспроизвести" : "Пауза"}
-        className="size-9 bg-raised px-0"
-      >
-        <PlaybackIcon aria-hidden="true" className="size-4 shrink-0" />
-      </ActionButton>
+      <Tooltip delay={250}>
+        <TooltipTrigger
+          render={
+            <ActionButton
+              intent="quiet"
+              onClick={onToggle}
+              aria-label={paused ? "Воспроизвести" : "Пауза"}
+
+              className="size-9 bg-raised px-0"
+            >
+              <PlaybackIcon aria-hidden="true" className="size-4 shrink-0" />
+            </ActionButton>
+          }
+        />
+        <TooltipContent
+          side="top"
+          sideOffset={8}
+          className="z-50 rounded-md border border-edge bg-raised px-2.5 py-1.5 text-xs text-ink"
+        >
+          {paused ? "Воспроизвести" : "Пауза"}
+        </TooltipContent>
+      </Tooltip>
       <p
         className="whitespace-nowrap font-mono text-xs tabular-nums"
         aria-label="Текущее время и длительность"

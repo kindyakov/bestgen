@@ -6,6 +6,8 @@
     "./player": "./src/player.ts",
     "./compiler": "./src/compiler.ts",
     "./render": "./src/render.ts",
+    "./preview-video": "./src/preview-video.ts",
+    "./media": "./src/media.ts",
     "./timeline": "./src/timeline.ts",
     "./editing": "./src/editing.ts",
     "./canvas": "./src/canvas.ts"
@@ -16,8 +18,10 @@
     "@hyperframes/parsers": "0.10.23",
     "@hyperframes/player": "0.10.23",
     "@hyperframes/studio": "0.10.23",
+    "hyperframes": "0.10.23",
     "linkedom": "0.18.15",
+    "mediabunny": "1.66.5",
     "parse5": "8.1.1",
-    "hyperframes": "0.10.23"
+    "puppeteer-core": "25.19.0"
   }
 }

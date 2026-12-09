@@ -1,12 +1,40 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
+import { logger } from "@bestgen/logging";
 import { allowsLocalRequest, isStudioOrigin } from "../../infrastructure/local-origin";
 import { chooseFolder, FolderDialogError } from "../../infrastructure/windows-folder-dialog";
-import { readPreview } from "../compositions/composition-revisions";
-import { binary } from "../../infrastructure/openapi";
+import {
+  compositionPublishedAt,
+  readPreview,
+  videoPreviewFile,
+} from "../compositions/composition-revisions";
+import { prepareVideoPreview, videoPreviewReadyAt } from "../compositions/video-preview.service";
+import { binary, jsonBody, jsonResponse } from "../../infrastructure/openapi";
 import { openProjectSchema } from "./project.contract";
 import { registerProjectAssetRoutes } from "./project-asset.routes";
+import { registerProjectWatchRoutes } from "./project-watch.routes";
 import { openProject, ProjectError } from "./project.service";
 import { projectFormats } from "./starter-composition";
+
+const previewLog = logger("preview");
+const playerReady = createRoute({
+  method: "post",
+  path: "/preview/{projectId}/{revision}/player-ready",
+  request: {
+    params: z.object({ projectId: z.string(), revision: z.string() }),
+    body: jsonBody(
+      z.strictObject({
+        mode: z.enum(["html", "video"]),
+        loadMs: z.number().int().min(0).max(180_000),
+      }),
+    ),
+  },
+  responses: {
+    204: { description: "Замер готовности плеера записан" },
+    400: errorResponse("Некорректный замер"),
+    403: errorResponse("Запрос не из локальной студии"),
+    404: errorResponse("Ревизия не найдена"),
+  },
+});
 
 const pickFolder = createRoute({
   method: "post",
@@ -77,6 +105,30 @@ const previewPolicy = [
 
 export function registerProjectRoutes(api: OpenAPIHono) {
   registerProjectAssetRoutes(api);
+  registerProjectWatchRoutes(api);
+  api.openapi(playerReady, (c) => {
+    const origin = c.req.header("Origin");
+    if (!origin || !isStudioOrigin(origin))
+      return c.json({ message: "Откройте плеер из локальной студии Bestgen." }, 403);
+    const { projectId, revision } = c.req.valid("param");
+    const publishedAt = compositionPublishedAt(projectId, revision);
+    if (publishedAt === undefined) return c.json({ message: "Ревизия не найдена." }, 404);
+    const { mode, loadMs } = c.req.valid("json");
+    const readyAt = mode === "video" ? videoPreviewReadyAt(projectId, revision) : undefined;
+    const now = performance.now();
+    previewLog.info(
+      {
+        projectId,
+        revision,
+        mode,
+        loadMs,
+        sincePublishedMs: Math.round(now - publishedAt),
+        ...(readyAt !== undefined && { sinceVideoReadyMs: Math.round(now - readyAt) }),
+      },
+      "preview.player_ready",
+    );
+    return c.body(null, 204);
+  });
   api.openapi(open, async (c) => {
     const origin = c.req.header("Origin");
     if (!allowsLocalRequest(origin)) {
@@ -116,16 +168,29 @@ export function registerProjectRoutes(api: OpenAPIHono) {
           .string()
           .openapi({ description: "Путь файла внутри ревизии, включая вложенные папки." }),
       }),
+      query: z.object({
+        status: z.string().optional().openapi({
+          description: "Непустое значение запрашивает состояние WebM вместо готового файла.",
+          example: "1",
+        }),
+      }),
     },
     responses: {
       200: {
-        description: "HTML композиции или вложенный файл",
+        description: "HTML композиции, вложенный файл или состояние готового WebM",
         content: {
           "text/html": { schema: z.string() },
+          "video/webm": { schema: binary },
+          "application/json": { schema: z.object({ status: z.literal("ready") }) },
           "*/*": { schema: binary },
         },
       },
+      202: jsonResponse(
+        z.object({ status: z.literal("preparing") }),
+        "Кадры предпросмотра готовятся",
+      ),
       404: { description: "Файл не найден" },
+      422: errorResponse("Кадры предпросмотра недоступны"),
     },
   });
   api.get("/preview/:projectId/:revision/*", (c) => {
@@ -139,7 +204,20 @@ export function registerProjectRoutes(api: OpenAPIHono) {
     } catch {
       return c.notFound();
     }
-    const content = readPreview(projectId, revision, file);
+    let content: ReturnType<typeof readPreview>;
+    if (file === videoPreviewFile) {
+      const video = prepareVideoPreview(projectId, revision);
+      if (!video) return c.notFound();
+      if (c.req.query("status") || video.status !== "ready") {
+        c.header("Cache-Control", "no-store");
+        c.header("Access-Control-Allow-Origin", "*");
+        if (video.status === "failed") return c.json({ message: video.message }, 422);
+        return c.json({ status: video.status }, video.status === "ready" ? 200 : 202);
+      }
+      content = video.file;
+    } else {
+      content = readPreview(projectId, revision, file);
+    }
     if (!content) return c.notFound();
     return new Response(content, {
       headers: {

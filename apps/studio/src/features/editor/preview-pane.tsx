@@ -2,43 +2,105 @@
 
 import { HyperframesLoader, type HyperframesPlayer } from "@bestgen/hyperframes/player";
 import { useElementPicker } from "@bestgen/hyperframes/canvas";
-import { MousePointer2, Monitor } from "lucide-react";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { AlertCircle, LoaderCircle, MousePointer2, Monitor } from "lucide-react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import type { OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { usePlayerStore } from "@bestgen/hyperframes/timeline";
 import { CanvasHandles } from "./canvas-handles";
 import { CanvasProperties } from "./canvas-properties";
 import { PlaybackControls } from "./playback-controls";
+import {
+  browserVideoPreview,
+  reportPreviewReady,
+  waitForPreviewFrame,
+  waitForVideoPreview,
+} from "./video-preview";
 
 const defaultRatio = 9 / 16;
 const initialPlayback = { ready: false, time: 0, duration: 0, paused: true, ratio: defaultRatio };
+const playerLoadError = "Композиция не загрузилась в плеере. Попробуйте обновить превью.";
+const playbackEvents = ["durationchange", "timeupdate", "play", "pause", "ended"];
+
+function loadPlayer(element: HyperframesPlayer, source: string, signal: AbortSignal) {
+  const listeners = new AbortController();
+  return new Promise<void>((resolve, reject) => {
+    signal.throwIfAborted();
+    const ready = () => {
+      if (element.ready && Number.isFinite(element.duration) && element.duration > 0) resolve();
+    };
+    for (const event of ["ready", "durationchange", "timeupdate"]) {
+      element.addEventListener(event, ready, { signal: listeners.signal });
+    }
+    element.addEventListener("error", () => reject(new Error(playerLoadError)), {
+      signal: listeners.signal,
+    });
+    signal.addEventListener("abort", () => reject(signal.reason), { signal: listeners.signal });
+    element.setAttribute("src", source);
+  }).finally(() => listeners.abort());
+}
 
 export function PreviewPane({
   project,
+  attempt,
   onUpdated,
   resumeAt,
   resumePick,
   onPlayer,
+  onStartupPart,
   actions,
 }: {
   project: OpenProject;
+  attempt: number;
   onUpdated: (project: OpenProject) => void;
   resumeAt: { current: number };
   resumePick: { current: { hfId?: string; id: string | null; properties: boolean } | null };
   onPlayer?: (player: HyperframesPlayer | null) => void;
+  onStartupPart: (part: "preview") => void;
   actions?: ReactNode;
 }) {
   const [properties, setProperties] = useState(resumePick.current?.properties ?? false);
   const [gestureError, setGestureError] = useState("");
   const source = project.previewUrl;
+  const { projectId, revision } = project;
+  const version = `${revision}/${attempt}`;
+  const videoPreview = browserVideoPreview(project.videoPreviewUrl);
+  const [load, setLoad] = useState<{
+    version: string;
+    phase: "player" | "ready" | "failed";
+    message?: string;
+  }>();
+  const phase = load?.version === version ? load.phase : videoPreview ? "webm" : "player";
+  const updating = phase !== "ready";
   const frame = useRef<HTMLIFrameElement>(null);
   const picker = useElementPicker(frame);
   const selected = picker.pickedElement;
   const container = useRef<HTMLDivElement>(null);
   const player = useRef<HyperframesPlayer | null>(null);
   const [playback, setPlayback] = useState(initialPlayback);
-  const [problem, setProblem] = useState("");
+
+  const restoreSelection = useEffectEvent((nextFrame: HTMLIFrameElement) => {
+    const target =
+      resumePick.current ??
+      (selected && {
+        id: selected.id,
+        hfId: selected.dataAttributes["data-hf-id"],
+      });
+    resumePick.current = null;
+    if (selected) picker.clearPick();
+    if (target)
+      nextFrame.contentWindow?.postMessage(
+        { type: "bestgen:restore-selection", id: target.id, hfId: target.hfId },
+        "*",
+      );
+  });
 
   function commitEdit(updated: OpenProject) {
     if (selected && updated.revision !== project.revision) {
@@ -52,81 +114,119 @@ export function PreviewPane({
     onUpdated(updated);
   }
 
+  useEffect(
+    () => () => {
+      player.current?.remove();
+      player.current = null;
+      frame.current = null;
+      onPlayer?.(null);
+    },
+    [onPlayer],
+  );
+
   useEffect(() => {
     const host = container.current;
     if (!host) return;
-    let active = true;
-    const reportError = () =>
-      setProblem("Композиция не загрузилась в плеере. Проверьте проект и обновите превью.");
-    const timeout = window.setTimeout(reportError, 15000);
+    const request = new AbortController();
+    let pending: HyperframesPlayer | undefined;
 
-    void import("@bestgen/hyperframes/player")
-      .then(({ HyperframesPlayer }) => {
-        if (!active) return;
-        const element = new HyperframesPlayer();
-        element.className = "absolute inset-0 block size-full";
-        element.setAttribute("sandbox-origin", "opaque");
-        element.setAttribute("src-carries-runtime", "");
-        element.setAttribute("disable-click-to-play", "");
-        let initial = true;
-        const update = () => {
-          if (element.ready && Number.isFinite(element.duration) && element.duration > 0) {
-            clearTimeout(timeout);
-            setProblem("");
-            if (initial) {
-              initial = false;
-              usePlayerStore.getState().markPreviewBooted();
-              if (resumeAt.current > 0) element.seek(Math.min(element.duration, resumeAt.current));
-              resumeAt.current = 0;
-              const target = resumePick.current;
-              resumePick.current = null;
-              if (target)
-                element.iframeElement?.contentWindow?.postMessage(
-                  {
-                    type: "bestgen:restore-selection",
-                    id: target.id,
-                    hfId: target.hfId,
-                  },
-                  "*",
-                );
-            }
-            const ratio = element.compositionWidth / element.compositionHeight;
-            setPlayback({
-              ready: true,
-              time: Math.min(element.duration, Math.max(0, element.currentTime)),
-              duration: element.duration,
-              paused: element.paused,
-              ratio: Number.isFinite(ratio) && ratio > 0 ? ratio : defaultRatio,
-            });
-          }
-        };
+    async function preparePlayer() {
+      if (videoPreview) {
+        await waitForVideoPreview(videoPreview, request.signal);
+        request.signal.throwIfAborted();
+      }
+      setLoad({ version, phase: "player" });
+      const loadingAt = performance.now();
+      const { HyperframesPlayer } = await import("@bestgen/hyperframes/player");
+      request.signal.throwIfAborted();
+      const element = new HyperframesPlayer();
+      pending = element;
+      element.className = "absolute inset-0 block size-full";
+      element.style.opacity = "0";
+      element.inert = true;
+      element.setAttribute("sandbox-origin", "opaque");
+      element.setAttribute("src-carries-runtime", "");
+      element.setAttribute("disable-click-to-play", "");
+      host?.append(element);
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
+      await loadPlayer(
+        element,
+        videoPreview ? `${source}?bestgen-preview-frame=1` : source,
+        signal,
+      );
+      const nextFrame = element.iframeElement;
+      if (videoPreview) await waitForPreviewFrame(nextFrame, signal);
 
-        for (const event of ["ready", "durationchange", "timeupdate", "play", "pause", "ended"]) {
-          element.addEventListener(event, update);
-        }
-        element.addEventListener("error", reportError);
-        player.current = element;
-        onPlayer?.(element);
-        host.replaceChildren(element);
-        frame.current = element.iframeElement;
-        element.setAttribute("src", source);
-      })
-      .catch(() => {
-        if (active) reportError();
+      const previous = player.current;
+      const time = Math.min(element.duration, previous?.currentTime ?? resumeAt.current);
+      if (time > 0) {
+        element.seek(time);
+        if (videoPreview) await waitForPreviewFrame(nextFrame, signal, time);
+      }
+      signal.throwIfAborted();
+
+      const update = () => {
+        if (player.current !== element) return;
+        const ratio = element.compositionWidth / element.compositionHeight;
+        setPlayback({
+          ready: true,
+          time: Math.min(element.duration, Math.max(0, element.currentTime)),
+          duration: element.duration,
+          paused: element.paused,
+          ratio: Number.isFinite(ratio) && ratio > 0 ? ratio : defaultRatio,
+        });
+      };
+      for (const event of playbackEvents) element.addEventListener(event, update);
+      element.addEventListener("error", () => {
+        if (!request.signal.aborted && player.current === element)
+          setLoad({ version, phase: "failed", message: playerLoadError });
       });
 
+      const wasPlaying = previous && !previous.paused;
+      previous?.pause();
+      element.style.removeProperty("opacity");
+      element.inert = false;
+      player.current = element;
+      frame.current = nextFrame;
+      pending = undefined;
+      previous?.remove();
+      onPlayer?.(element);
+      update();
+      if (wasPlaying) element.play();
+      setLoad({ version, phase: "ready" });
+      reportPreviewReady(
+        projectId,
+        revision,
+        videoPreview ? "video" : "html",
+        Math.round(performance.now() - loadingAt),
+      );
+      onStartupPart("preview");
+      usePlayerStore.getState().markPreviewBooted();
+      resumeAt.current = 0;
+      restoreSelection(nextFrame);
+    }
+
+    void preparePlayer().catch((error: unknown) => {
+      pending?.remove();
+      if (request.signal.aborted) return;
+      setLoad({
+        version,
+        phase: "failed",
+        message:
+          error instanceof Error && error.name !== "TimeoutError" ? error.message : playerLoadError,
+      });
+      onStartupPart("preview");
+    });
+
     return () => {
-      active = false;
-      clearTimeout(timeout);
-      player.current?.remove();
-      player.current = null;
-      onPlayer?.(null);
+      request.abort();
+      pending?.remove();
     };
-  }, [source, onPlayer, resumeAt, resumePick]);
+  }, [source, projectId, revision, version, onPlayer, onStartupPart, resumeAt, videoPreview]);
 
   useEffect(() => {
-    player.current?.toggleAttribute("interactive", picker.isPickMode && !selected);
-  }, [picker.isPickMode, selected]);
+    player.current?.toggleAttribute("interactive", !updating && picker.isPickMode && !selected);
+  }, [picker.isPickMode, selected, updating]);
 
   return (
     <section
@@ -140,7 +240,7 @@ export function PreviewPane({
         <div className="flex items-center gap-1">
           <ActionButton
             intent={selected || picker.isPickMode ? "primary" : "quiet"}
-            disabled={!playback.ready}
+            disabled={!playback.ready || updating}
             aria-pressed={Boolean(selected || picker.isPickMode)}
             onClick={() => {
               if (selected || picker.isPickMode) {
@@ -155,7 +255,7 @@ export function PreviewPane({
           >
             <MousePointer2 aria-hidden className="size-4" /> Править кадр
           </ActionButton>
-          {selected && (
+          {selected && !updating && (
             <ActionButton aria-expanded={properties} onClick={() => setProperties(!properties)}>
               Свойства
             </ActionButton>
@@ -163,13 +263,13 @@ export function PreviewPane({
           {actions}
         </div>
       </div>
-      <div className="grid min-h-44 place-items-center overflow-hidden bg-monitor p-2 sm:p-3 lg:min-h-0 lg:flex-1 lg:[container-type:size]">
+      <div className="relative grid min-h-44 place-items-center overflow-hidden bg-monitor p-2 sm:p-3 lg:min-h-0 lg:flex-1 lg:[container-type:size]">
         <div
           className="relative col-start-1 row-start-1 w-full max-w-[calc(clamp(13rem,47svh,39rem)*var(--preview-ratio))] [aspect-ratio:var(--preview-ratio)] overflow-hidden rounded-sm bg-black lg:w-[min(100cqw,calc(100cqh*var(--preview-ratio)))] lg:max-w-none"
           style={{ "--preview-ratio": playback.ratio } as CSSProperties}
         >
           <div className="absolute inset-0" ref={container} />
-          {selected && (
+          {selected && !updating && (
             <CanvasHandles
               frame={frame}
               picked={selected}
@@ -179,9 +279,37 @@ export function PreviewPane({
             />
           )}
         </div>
-        {!playback.ready && !problem && (
+        {videoPreview && (phase === "webm" || phase === "player") && (
+          <div
+            data-preview-loading={phase}
+            role="status"
+            className="pointer-events-none absolute start-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-3 rounded-xl border border-edge bg-panel py-2 pe-4 ps-2 text-start shadow-lg"
+          >
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-action text-on-action">
+              <LoaderCircle aria-hidden="true" className="size-5 motion-safe:animate-spin" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-ink">
+                {phase === "webm" ? "Собираем WebM" : "Загружаем новое превью"}
+              </p>
+              {playback.ready && (
+                <p className="text-xs text-subtle">Показываем предыдущую версию</p>
+              )}
+            </div>
+          </div>
+        )}
+        {!videoPreview && !playback.ready && phase === "player" && (
           <div className="pointer-events-none col-start-1 row-start-1 self-center justify-self-center text-white">
             <HyperframesLoader title="Загружаем предпросмотр…" size={36} />
+          </div>
+        )}
+        {phase === "failed" && (
+          <div
+            role="alert"
+            className="absolute start-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-lg border border-edge bg-panel px-3 py-2 text-sm text-danger shadow-lg"
+          >
+            <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
+            {load?.message}
           </div>
         )}
       </div>
@@ -190,7 +318,7 @@ export function PreviewPane({
           {gestureError}
         </p>
       )}
-      {selected && properties && (
+      {selected && properties && !updating && (
         <div className="absolute top-12 right-2 z-30 w-[min(22rem,95%)] rounded-lg border border-edge bg-panel shadow-xl">
           <CanvasProperties
             key={selected.selector}
@@ -203,11 +331,7 @@ export function PreviewPane({
           />
         </div>
       )}
-      {problem ? (
-        <p role="alert" className="px-5 py-4 text-danger">
-          {problem}
-        </p>
-      ) : playback.ready ? (
+      {playback.ready ? (
         <PlaybackControls
           {...playback}
           onToggle={() => {

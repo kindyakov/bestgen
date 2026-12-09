@@ -32,9 +32,13 @@ type TranscriptionApi = {
   };
 };
 
-export async function speechWords(audio: Uint8Array<ArrayBuffer>, fetcher: typeof fetch = fetch) {
-  const { name: provider, baseUrl, token, tokenName } = speechProvider();
-  if (!token) throw new Error(`Укажите ${tokenName} для синхронизации с речью.`);
+export async function speechWords(
+  audio: Uint8Array<ArrayBuffer>,
+  fetcher: typeof fetch = fetch,
+  settings = speechProvider(),
+) {
+  const { name: provider, baseUrl, token } = settings;
+  if (!token) throw new Error(`Укажите API-ключ ${provider} в настройках озвучки.`);
   const model = process.env.BESTGEN_ASR_MODEL ?? "openai/whisper-1";
   const client = createClient<TranscriptionApi>({
     baseUrl,
