@@ -29,6 +29,7 @@ document.querySelector("main").append(video);
 }
 
 export async function checkVideoPreview(browser: Browser, origin: string, folder: string) {
+  const previewPath = `${apiPrefix}/preview/`;
   const context = await browser.createBrowserContext();
   try {
     const page = await context.newPage();
@@ -47,18 +48,38 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
       idleTimeout: 0,
       async fetch(request) {
         const url = new URL(request.url);
+        if (url.pathname.startsWith(previewPath)) {
+          if (url.pathname.endsWith("/.bestgen-preview.webm")) {
+            await decode.promise;
+            return new Response(media, {
+              headers: {
+                "Content-Type": "video/webm",
+                "Access-Control-Allow-Origin": "*",
+                "X-Content-Type-Options": "nosniff",
+              },
+            });
+          }
+          url.pathname = url.pathname.slice(apiPrefix.length);
+          return api.fetch(new Request(url, { signal: request.signal }));
+        }
         if (!url.pathname.endsWith("/watch")) return new Response(null, { status: 404 });
         const response = await api.fetch(new Request(url, { signal: request.signal }));
         response.headers.set("Access-Control-Allow-Origin", origin);
         return response;
       },
     });
+    // Let Chromium navigate the cross-site frame and load its media over HTTP.
+    const frameUrl = new URL(proxy.url);
+    if (new URL(origin).hostname === frameUrl.hostname) frameUrl.hostname = "localhost";
+    const frameOrigin = frameUrl.origin;
     const failures: string[] = [];
 
     async function respond(request: HTTPRequest) {
       const url = new URL(request.url());
       if (url.protocol === "data:" || url.protocol === "blob:") return request.continue();
       if (url.origin === proxy.url.origin && url.pathname.endsWith("/watch"))
+        return request.continue();
+      if (url.origin === frameOrigin && url.pathname.startsWith(previewPath))
         return request.continue();
       if (url.origin !== origin) return request.abort();
       if (!url.pathname.startsWith(`${apiPrefix}/`)) return request.continue();
@@ -89,40 +110,36 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
         if (path.endsWith("/chat/codex/options")) {
           return Response.json({ models: [], accepts: [], reasoningEfforts: [], skills: [] });
         }
-        if (path.endsWith("/.bestgen-preview.webm")) {
-          if (url.searchParams.has("status")) {
-            return Response.json(
-              { status: built ? "ready" : "preparing" },
-              {
-                status: built ? 200 : 202,
-                headers: {
-                  "Cache-Control": "no-store",
-                  "Access-Control-Allow-Origin": "*",
-                },
+        if (path.endsWith("/.bestgen-preview.webm") && url.searchParams.has("status")) {
+          return Response.json(
+            { status: built ? "ready" : "preparing" },
+            {
+              status: built ? 200 : 202,
+              headers: {
+                "Cache-Control": "no-store",
+                "Access-Control-Allow-Origin": "*",
               },
-            );
-          }
-          await decode.promise;
-          return new Response(media, {
-            headers: {
-              "Content-Type": "video/webm",
-              "Access-Control-Allow-Origin": "*",
-              "X-Content-Type-Options": "nosniff",
             },
-          });
+          );
         }
 
         const headers = new Headers(request.headers());
         if (headers.has("Origin")) {
           headers.set("Origin", process.env.BESTGEN_STUDIO_ORIGIN ?? "http://127.0.0.1:3030");
         }
-        return api.fetch(
+        const upstream = await api.fetch(
           new Request(new URL(`${path}${url.search}`, url), {
             body: /^(GET|HEAD)$/.test(request.method()) ? undefined : await request.fetchPostData(),
             headers,
             method: request.method(),
           }),
         );
+        if (path !== "/projects/open" || !upstream.ok) return upstream;
+        const project = (await upstream.json()) as { previewUrl: string };
+        return Response.json({
+          ...project,
+          previewUrl: new URL(project.previewUrl, frameOrigin).href,
+        });
       })();
       if (!page.isClosed())
         await request.respond({
@@ -142,9 +159,9 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
         });
       });
       await page.evaluateOnNewDocument(
-        (site, activeFolder) => {
-          if (window.location.origin !== site) return;
+        (site, previewSite, activeFolder) => {
           if (window.parent !== window) {
+            if (window.location.origin !== previewSite) return;
             // A probe can arrive before the composition installs its message bridge.
             const dropFirstProbe = (event: MessageEvent) => {
               if (event.source !== parent || event.data?.type !== "bestgen:watch-preview-frame")
@@ -156,6 +173,7 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
             window.addEventListener("message", dropFirstProbe, true);
             return;
           }
+          if (window.location.origin !== site) return;
           localStorage.setItem(
             "bestgen.workspace",
             JSON.stringify({
@@ -165,9 +183,18 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
           );
         },
         origin,
+        frameOrigin,
         folder,
       );
-      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await Promise.all([
+        page.waitForResponse((response) => {
+          const url = new URL(response.url());
+          return (
+            url.origin === origin && url.pathname === `${apiPrefix}/projects/open` && response.ok()
+          );
+        }),
+        page.goto(origin, { waitUntil: "domcontentloaded" }),
+      ]);
       const original = await page.waitForSelector(activePlayer, { visible: true });
       assert.ok(original);
       await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
