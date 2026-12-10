@@ -1,6 +1,8 @@
 "use client";
 
 import { chatFileLimit, chatFileProblem, chatUploadSize } from "@bestgen/workerdeck/attachments";
+import type { ChatContextUsage } from "@bestgen/workerdeck/chat";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import {
   EffortSelect,
   ModelSelect,
@@ -27,6 +29,7 @@ export function WorkerDeckComposer({
   accepts,
   models,
   model,
+  contextUsage,
   onModelChange,
   efforts,
   effort,
@@ -44,6 +47,7 @@ export function WorkerDeckComposer({
   accepts: string[];
   models: ModelSelectProps["models"];
   model?: string;
+  contextUsage?: ChatContextUsage;
   onModelChange: (model: string) => void;
   efforts: string[];
   effort?: string;
@@ -283,9 +287,22 @@ export function WorkerDeckComposer({
               </>
             )}
             {actions}
-            {models.length > 0 && (
-              <ModelSelect models={models} model={model} onModelChange={onModelChange} />
-            )}
+            <div className="flex min-w-0 items-center gap-1">
+              {models.length > 0 && (
+                <ModelSelect
+                  models={models.map((option) => ({
+                    ...option,
+                    // Bestgen sends model IDs, so WorkerDeck should not match by family.
+                    resolvedModel: option.resolvedModel ?? option.value,
+                  }))}
+                  model={model}
+                  onModelChange={onModelChange}
+                />
+              )}
+              {contextUsage && (!contextUsage.model || !model || contextUsage.model === model) && (
+                <ContextIndicator usage={contextUsage} />
+              )}
+            </div>
             {efforts.length > 0 && (
               <EffortSelect
                 efforts={efforts}
@@ -298,6 +315,49 @@ export function WorkerDeckComposer({
         </ComposerEntry>
       </div>
     </>
+  );
+}
+
+const tokenCount = new Intl.NumberFormat("ru");
+
+function ContextIndicator({ usage }: { usage: ChatContextUsage }) {
+  const percent = Math.round((usage.totalTokens / usage.maxTokens) * 100);
+  const detail = `Контекст: ${tokenCount.format(usage.totalTokens)} из ${tokenCount.format(usage.maxTokens)} токенов`;
+  return (
+    <Tooltip delay={250}>
+      <TooltipTrigger
+        render={
+          <span
+            tabIndex={0}
+            role="meter"
+            aria-label="Заполненность контекста"
+            aria-valuemin={0}
+            aria-valuemax={usage.maxTokens}
+            aria-valuenow={Math.min(usage.totalTokens, usage.maxTokens)}
+            aria-valuetext={detail}
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-edge px-1.5 font-mono text-[0.6875rem] tabular-nums text-subtle focus-visible:outline-2 focus-visible:outline-focus"
+          />
+        }
+      >
+        <span
+          aria-hidden="true"
+          className="grid size-3.5 shrink-0 place-items-center rounded-full"
+          style={{
+            background: `conic-gradient(var(--bestgen-focus) ${Math.min(percent, 100)}%, var(--bestgen-edge) 0)`,
+          }}
+        >
+          <span className="size-2.5 rounded-full bg-panel" />
+        </span>
+        <span>{percent}%</span>
+      </TooltipTrigger>
+      <TooltipContent
+        side="top"
+        sideOffset={6}
+        className="z-50 rounded-md border border-edge bg-raised px-2.5 py-1.5 text-xs text-ink shadow-lg"
+      >
+        {detail}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

@@ -1113,6 +1113,8 @@ export interface paths {
     get: {
       parameters: {
         query?: {
+          /** @description Вернуть исходный index.html как текст. */
+          source?: "1";
           /** @description Непустое значение запрашивает состояние WebM вместо готового файла. */
           status?: string;
         };
@@ -1134,6 +1136,7 @@ export interface paths {
           };
           content: {
             "text/html": string;
+            "text/plain": string;
             "video/webm": string;
             "application/json": {
               /** @enum {string} */
@@ -2610,6 +2613,55 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projects/{id}/chat/{engine}/images/{imageId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+          engine: "codex" | "claude";
+          imageId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Изображение из истории чата */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "image/png": string;
+            "image/jpeg": string;
+            "image/webp": string;
+            "image/gif": string;
+          };
+        };
+        /** @description Проект или агент не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projects/{id}/chat/{engine}": {
     parameters: {
       query?: never;
@@ -2651,6 +2703,10 @@ export interface paths {
                         text: string;
                         turn?: string;
                         attachmentNames?: string[];
+                        attachments?: {
+                          name: string;
+                          imageId?: string;
+                        }[];
                       }
                     | {
                         id: string;
@@ -2680,6 +2736,11 @@ export interface paths {
                   available: boolean;
                   canInterrupt?: boolean;
                   streamingText?: string;
+                  contextUsage?: {
+                    totalTokens: number;
+                    maxTokens: number;
+                    model?: string;
+                  };
                   issue?: string;
                   reload?: string;
                   exportId?: string;
@@ -2701,6 +2762,10 @@ export interface paths {
                               text: string;
                               turn?: string;
                               attachmentNames?: string[];
+                              attachments?: {
+                                name: string;
+                                imageId?: string;
+                              }[];
                             }
                           | {
                               id: string;
@@ -2748,6 +2813,10 @@ export interface paths {
                         text: string;
                         turn?: string;
                         attachmentNames?: string[];
+                        attachments?: {
+                          name: string;
+                          imageId?: string;
+                        }[];
                       }
                     | {
                         id: string;
@@ -2777,6 +2846,11 @@ export interface paths {
                   available: boolean;
                   canInterrupt?: boolean;
                   streamingText?: string;
+                  contextUsage?: {
+                    totalTokens: number;
+                    maxTokens: number;
+                    model?: string;
+                  };
                   issue?: string;
                   reload?: string;
                   exportId?: string;
@@ -2884,6 +2958,10 @@ export interface paths {
                         text: string;
                         turn?: string;
                         attachmentNames?: string[];
+                        attachments?: {
+                          name: string;
+                          imageId?: string;
+                        }[];
                       }
                     | {
                         id: string;
@@ -2913,6 +2991,11 @@ export interface paths {
                   available: boolean;
                   canInterrupt?: boolean;
                   streamingText?: string;
+                  contextUsage?: {
+                    totalTokens: number;
+                    maxTokens: number;
+                    model?: string;
+                  };
                   issue?: string;
                   reload?: string;
                   exportId?: string;
@@ -2934,6 +3017,10 @@ export interface paths {
                               text: string;
                               turn?: string;
                               attachmentNames?: string[];
+                              attachments?: {
+                                name: string;
+                                imageId?: string;
+                              }[];
                             }
                           | {
                               id: string;
@@ -2981,6 +3068,10 @@ export interface paths {
                         text: string;
                         turn?: string;
                         attachmentNames?: string[];
+                        attachments?: {
+                          name: string;
+                          imageId?: string;
+                        }[];
                       }
                     | {
                         id: string;
@@ -3010,6 +3101,11 @@ export interface paths {
                   available: boolean;
                   canInterrupt?: boolean;
                   streamingText?: string;
+                  contextUsage?: {
+                    totalTokens: number;
+                    maxTokens: number;
+                    model?: string;
+                  };
                   issue?: string;
                   reload?: string;
                   exportId?: string;
@@ -3113,6 +3209,11 @@ export interface paths {
                 reasoningEfforts?: string[];
               }[];
               model?: string;
+              contextUsage?: {
+                totalTokens: number;
+                maxTokens: number;
+                model?: string;
+              };
               reasoningEffort?: string;
               reasoningEfforts: string[];
               accepts: string[];

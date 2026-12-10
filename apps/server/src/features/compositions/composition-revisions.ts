@@ -207,10 +207,10 @@ addEventListener("message", (event) => {
 });
 </script>`;
 
-export function readPreview(projectId: string, revision: string, file: string) {
+export function readPreview(projectId: string, revision: string, file: string, source = false) {
   const published = revisions.get(`${projectId}/${revision}`);
   if (!published) return undefined;
-  if (file === "index.html")
+  if (file === "index.html" && !source)
     return (
       published.html +
       restoreSelectionScript +

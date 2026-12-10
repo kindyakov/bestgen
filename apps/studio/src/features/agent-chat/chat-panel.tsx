@@ -7,6 +7,7 @@ import { BookmarkPlus, Download, Plus, X, MessageSquareText, Undo2 } from "lucid
 import dynamic from "next/dynamic";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ProjectFileDialog } from "@/features/projects/project-file-dialog";
 import type { BriefField } from "@/shared/api/brief";
 import { apiRequest } from "@/shared/api/request";
 import { exportStatus, type ExportState } from "@/shared/api/exports";
@@ -132,6 +133,7 @@ function Conversation({
   const [data, setData] = useState<Chat>();
   const transcript = useDeferredValue(data);
   const [audio, setAudio] = useState<ChatAudio>();
+  const [file, setFile] = useState<string>();
   const [options, setOptions] = useState<ChatOptions>(noOptions);
   const [model, setModel] = useState<string>();
   const [effort, setEffort] = useState<string | null>();
@@ -390,8 +392,16 @@ function Conversation({
         )}
       <WorkerDeckTranscript
         chat={transcript}
+        chatPath={path}
+        project={project}
         onOpenDocument={onOpenDocument}
         onOpenAudio={setAudio}
+        onOpenFile={setFile}
+      />
+      <ProjectFileDialog
+        file={file}
+        previewUrl={project.previewUrl}
+        onClose={() => setFile(undefined)}
       />
       <ChatAudioDialog
         audio={audio}
@@ -621,6 +631,7 @@ function Conversation({
             accepts={options.accepts}
             models={options.models}
             model={selectedModel}
+            contextUsage={data.contextUsage ?? options.contextUsage}
             onModelChange={(value) => {
               setModel(value);
               if (!selectedEffort || !effortsFor(value).includes(selectedEffort)) setEffort(null);

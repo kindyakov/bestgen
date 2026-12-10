@@ -2,6 +2,13 @@
 
 import type { ChatEntry, ChatState } from "@bestgen/workerdeck/chat";
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@ui-sdk/react/dialog";
+import {
   Conversation,
   ConversationContent,
   ConversationScrollButton,
@@ -14,9 +21,10 @@ import {
   formatDuration,
   type ToolCallItem,
 } from "@workerdeck/ui";
-import { ChevronDown, List, MessageSquareText } from "lucide-react";
+import { ChevronDown, List, MessageSquareText, X } from "lucide-react";
 import { memo, type MouseEvent, useId, useMemo, useState } from "react";
 import type { BriefField } from "@/shared/api/brief";
+import { projectFileUrl, type OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import type { ChatAudio } from "./chat-audio-dialog";
 
@@ -29,9 +37,9 @@ const documentByPath = new Map<string, BriefField>([
   ["/design.md", "design"],
   ["/narration.md", "narration"],
 ]);
+const localStudioHosts = new Set(["127.0.0.1", "localhost"]);
 
-function audioPath(pathname: string) {
-  if (!/\.(mp3|wav)$/i.test(pathname)) return;
+function projectLinkPath(pathname: string) {
   try {
     const parts = pathname.slice(1).split("/").map(decodeURIComponent);
     if (parts.some((part) => !part || part === "." || part === ".." || /[/\\]/.test(part))) return;
@@ -126,31 +134,60 @@ function TurnResult({ entry }: { entry: SummaryEntry }) {
 
 export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
   chat,
+  chatPath,
+  project,
   onOpenDocument,
   onOpenAudio,
+  onOpenFile,
 }: {
   chat?: ChatState;
+  chatPath: string;
+  project: Pick<OpenProject, "previewUrl" | "files">;
   onOpenDocument: (field: BriefField) => void;
   onOpenAudio: (audio: ChatAudio) => void;
+  onOpenFile: (file: string) => void;
 }) {
   const rows = useMemo(() => groupTools(chat?.messages ?? []), [chat?.messages]);
 
   function openProjectLink(event: MouseEvent<HTMLDivElement>) {
-    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-      return;
-    }
+    if (event.button !== 0 || event.altKey || event.shiftKey) return;
     const link =
       event.target instanceof Element && event.target.closest<HTMLAnchorElement>("a[href]");
-    if (!link || link.origin !== window.location.origin) return;
+    if (!link || link.pathname.startsWith("/api/bestgen/")) return;
 
-    const field = documentByPath.get(link.pathname);
-    const file = audioPath(link.pathname);
-    if (!field && !file) return;
+    const file = projectLinkPath(link.pathname);
+    if (!file) return;
+    const field = documentByPath.get("/" + file);
+    const audio = /\.(mp3|wav)$/i.test(file);
+    const listed = project.files.includes(file);
+    if (link.origin !== window.location.origin) {
+      // Desktop may reopen the chat on a different local port.
+      if (
+        !listed ||
+        link.protocol !== "http:" ||
+        !localStudioHosts.has(link.hostname) ||
+        !localStudioHosts.has(window.location.hostname)
+      )
+        return;
+    }
+    const inBrowser = event.ctrlKey || event.metaKey;
+    if (!field && !audio && !listed) return;
 
     event.preventDefault();
     event.stopPropagation();
-    if (field) onOpenDocument(field);
-    else if (file) onOpenAudio({ file, label: link.textContent?.trim() || "Аудиозапись" });
+    if (inBrowser) {
+      window.open(
+        projectFileUrl(project.previewUrl, file) + link.search + link.hash,
+        "_blank",
+        "noopener",
+      );
+    } else if (field) {
+      onOpenDocument(field);
+    } else if (audio) {
+      onOpenAudio({ file, label: link.textContent?.trim() || "Аудиозапись" });
+    } else {
+      onOpenFile(file);
+    }
   }
 
   return (
@@ -178,13 +215,27 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
                 {entry.role === "agent" ? (
                   <Response>{entry.text}</Response>
                 ) : (
-                  [
-                    entry.text,
-                    entry.attachmentNames?.length &&
-                      `Вложения: ${entry.attachmentNames.join(", ")}`,
-                  ]
-                    .filter(Boolean)
-                    .join("\n\n")
+                  <>
+                    {entry.text && <div className="whitespace-pre-wrap">{entry.text}</div>}
+                    {entry.attachments?.length ? (
+                      <ul aria-label="Вложения" className="mt-2 flex flex-wrap gap-2">
+                        {entry.attachments.map(({ name, imageId }, index) => (
+                          <li key={imageId ?? `${index}:${name}`} className="min-w-0 max-w-full">
+                            {imageId ? (
+                              <ChatImage
+                                name={name}
+                                src={`/api/bestgen${chatPath}/images/${imageId}`}
+                              />
+                            ) : (
+                              <span className="break-all text-xs text-subtle">{name}</span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : entry.attachmentNames?.length ? (
+                      <p className="mt-2 text-sm">Вложения: {entry.attachmentNames.join(", ")}</p>
+                    ) : null}
+                  </>
                 )}
               </MessageContent>
             </Message>
@@ -205,3 +256,48 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
     </Conversation>
   );
 });
+
+function ChatImage({ name, src }: { name: string; src: string }) {
+  return (
+    <Dialog>
+      <DialogTrigger
+        aria-label={`Открыть изображение ${name}`}
+        render={
+          <ActionButton
+            intent="quiet"
+            className="group grid w-28 max-w-full gap-0 overflow-hidden rounded-lg border-edge bg-canvas p-0 text-left"
+          />
+        }
+      >
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="block h-20 w-full object-contain group-hover:bg-raised"
+        />
+        <span
+          title={name}
+          className="block min-w-0 truncate border-t border-edge px-1.5 py-1 text-[0.6875rem] font-normal text-subtle"
+        >
+          {name}
+        </span>
+      </DialogTrigger>
+      <DialogContent
+        data-studio-overlay
+        className="fixed inset-0 z-50 m-auto h-fit max-h-[90svh] w-fit max-w-[calc(100vw-1.5rem)] transform-none overflow-auto rounded-xl border border-edge bg-panel p-0 text-ink shadow-2xl"
+      >
+        <header className="flex items-center justify-between gap-3 border-b border-edge px-3 py-2">
+          <DialogTitle className="min-w-0 truncate text-sm font-semibold">{name}</DialogTitle>
+          <DialogClose
+            aria-label="Закрыть изображение"
+            render={<ActionButton intent="quiet" className="size-8 min-h-8 shrink-0 px-0" />}
+          >
+            <X aria-hidden="true" className="size-4" />
+          </DialogClose>
+        </header>
+        <img src={src} alt={name} className="block max-h-[75svh] max-w-full object-contain" />
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -8,7 +8,12 @@ import {
   stateDirectory,
   workerDeck,
 } from "@bestgen/workerdeck";
-import type { ChatOperation, ChatState } from "@bestgen/workerdeck/chat";
+import type {
+  ChatAttachment,
+  ChatContextUsage,
+  ChatOperation,
+  ChatState,
+} from "@bestgen/workerdeck/chat";
 import { recordToolCalls, recordToolResults } from "./tool-activity";
 import { chatFileKind, chatFileTypes } from "@bestgen/workerdeck/attachments";
 import { errorKind, logger } from "@bestgen/logging";
@@ -25,6 +30,7 @@ import {
 } from "../projects/project.service";
 import { assistantStream } from "./assistant-stream";
 import { trackAppendedMessages, trackChangedMessages } from "./chat-history";
+import { readChatImage, saveChatAttachments } from "./chat-images";
 import { startAgentVoice } from "./agent-voice";
 import { chatSkills } from "./chat-skills";
 import {
@@ -63,6 +69,19 @@ const interruptions = new Set<string>();
 const log = logger("agent-turns");
 const key = (id: string, engine: Engine) => `${id}-${engine}`;
 
+function contextReading(usage: Omit<ChatContextUsage, "model"> | undefined, model?: string) {
+  if (!usage) return undefined;
+  const { totalTokens, maxTokens } = usage;
+  if (
+    !Number.isSafeInteger(totalTokens) ||
+    totalTokens < 0 ||
+    !Number.isSafeInteger(maxTokens) ||
+    maxTokens <= 0
+  )
+    return undefined;
+  return { totalTokens, maxTokens, model };
+}
+
 export async function chatAgentOptions(id: string, engine: Engine, folder: string) {
   const client = await workerDeck();
   const workspace = agentWorkspace(id, engine).toLowerCase();
@@ -81,6 +100,7 @@ export async function chatAgentOptions(id: string, engine: Engine, folder: strin
       reasoningEfforts,
     })),
     model: session?.model ?? profile.defaultModel,
+    contextUsage: contextReading(session?.contextUsage, session?.model),
     reasoningEffort: session?.effort ?? undefined,
     reasoningEfforts: profile.capabilities?.reasoningEfforts ?? [],
     skills,
@@ -92,6 +112,10 @@ export async function chatAgentOptions(id: string, engine: Engine, folder: strin
 
 function conversationDirectory(id: string, engine: Engine) {
   return join(stateDirectory, "chats", key(id, engine));
+}
+
+export function chatImage(id: string, engine: Engine, imageId: string) {
+  return readChatImage(conversationDirectory(id, engine), imageId);
 }
 
 async function persist(id: string, engine: Engine, chat: Chat) {
@@ -201,6 +225,10 @@ async function runAgent(
       reasoningEffort: options.reasoningEffort ?? undefined,
       includePartialMessages: true,
     }));
+  chat.contextUsage =
+    session.model === chosenModel || !chosenModel
+      ? contextReading(session.contextUsage, session.model)
+      : undefined;
   const attachmentIds: string[] = [];
   for (const file of options.files ?? []) {
     const attachment = await client.uploadAttachment(session.id, {
@@ -270,6 +298,10 @@ async function runAgent(
     );
     handle.on("event", (event) => {
       if (completed || sentAt === undefined || event.ts < sentAt) return;
+      if (event.type === "context_usage") {
+        const usage = contextReading(event.usage, chosenModel ?? session.model);
+        if (usage) chat.contextUsage = usage;
+      }
       if (event.type === "stream_delta" && !event.parentToolUseId)
         chat.streamingText = stream.push(event.seq, event.event) || undefined;
       if (event.type === "assistant_message" && !event.parentToolUseId && !event.replay) {
@@ -431,8 +463,11 @@ export async function sendChat(id: string, engine: Engine, text: string, options
   const unlock = tryLockProject(id);
   if (!unlock) throw new Error("Предыдущая правка проекта ещё выполняется.");
   let chat: Chat;
+  let attachments: ChatAttachment[] | undefined;
   try {
     chat = await readChat(id, engine);
+    if (options.files?.length)
+      attachments = await saveChatAttachments(conversationDirectory(id, engine), options.files);
   } catch (error) {
     unlock();
     throw error;
@@ -445,7 +480,7 @@ export async function sendChat(id: string, engine: Engine, text: string, options
     id: randomUUID(),
     role: "author",
     text,
-    attachmentNames: options.files?.map((file) => file.name),
+    attachments,
   });
   trackAppendedMessages(chat, previousLength);
   chats.set(key(id, engine), chat);

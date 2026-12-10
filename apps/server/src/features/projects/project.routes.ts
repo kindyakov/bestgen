@@ -383,6 +383,9 @@ export function registerProjectRoutes(api: OpenAPIHono) {
           .openapi({ description: "Путь файла внутри ревизии, включая вложенные папки." }),
       }),
       query: z.object({
+        source: z.literal("1").optional().openapi({
+          description: "Вернуть исходный index.html как текст.",
+        }),
         status: z.string().optional().openapi({
           description: "Непустое значение запрашивает состояние WebM вместо готового файла.",
           example: "1",
@@ -394,6 +397,7 @@ export function registerProjectRoutes(api: OpenAPIHono) {
         description: "HTML композиции, вложенный файл или состояние готового WebM",
         content: {
           "text/html": { schema: z.string() },
+          "text/plain": { schema: z.string() },
           "video/webm": { schema: binary },
           "application/json": { schema: z.object({ status: z.literal("ready") }) },
           "*/*": { schema: binary },
@@ -419,6 +423,7 @@ export function registerProjectRoutes(api: OpenAPIHono) {
       return c.notFound();
     }
     let content: ReturnType<typeof readPreview>;
+    const source = file === "index.html" && c.req.query("source") === "1";
     if (file === videoPreviewFile) {
       const video = prepareVideoPreview(projectId, revision);
       if (!video) return c.notFound();
@@ -430,12 +435,16 @@ export function registerProjectRoutes(api: OpenAPIHono) {
       }
       content = video.file;
     } else {
-      content = readPreview(projectId, revision, file);
+      content = readPreview(projectId, revision, file, source);
     }
     if (!content) return c.notFound();
     return new Response(content, {
       headers: {
-        "Content-Type": typeof content === "string" ? "text/html; charset=utf-8" : content.type,
+        "Content-Type": source
+          ? "text/plain; charset=utf-8"
+          : typeof content === "string"
+            ? "text/html; charset=utf-8"
+            : content.type,
         "Content-Security-Policy": previewPolicy,
         "Access-Control-Allow-Origin": "*",
         "X-Content-Type-Options": "nosniff",

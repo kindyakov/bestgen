@@ -9,8 +9,10 @@ import { binary, jsonBody, jsonResponse, problem } from "../../infrastructure/op
 import { openProjectSchema } from "../projects/project.contract";
 import { findProject } from "../projects/project.service";
 import { chatHistoryUpdate } from "./chat-history";
+import { chatImageId } from "./chat-images";
 import {
   chatAgentOptions,
+  chatImage,
   decidePermission,
   interruptChat,
   readChat,
@@ -46,6 +48,11 @@ const toolResult = z.object({
   truncated: z.boolean().optional(),
   totalChars: z.number().optional(),
 });
+const contextUsage = z.object({
+  totalTokens: z.number().int().nonnegative(),
+  maxTokens: z.number().int().positive(),
+  model: z.string().optional(),
+});
 const chatState = z.object({
   messages: z.array(
     z.union([
@@ -55,6 +62,9 @@ const chatState = z.object({
         text: z.string(),
         turn: z.string().optional(),
         attachmentNames: z.array(z.string()).optional(),
+        attachments: z
+          .array(z.object({ name: z.string(), imageId: z.string().optional() }))
+          .optional(),
       }),
       z.object({
         id: z.string(),
@@ -77,6 +87,7 @@ const chatState = z.object({
   available: z.boolean(),
   canInterrupt: z.boolean().optional(),
   streamingText: z.string().optional(),
+  contextUsage: contextUsage.optional(),
   issue: z.string().optional(),
   reload: z.string().optional(),
   exportId: z.string().optional(),
@@ -111,6 +122,7 @@ const historyQuery = z.object({
     .openapi({ description: "Курсор истории чата. Пустая строка запрашивает начальный снимок." }),
 });
 const params = z.object({ id: z.string(), engine: engineSchema });
+const imageParams = params.extend({ imageId: z.string().regex(chatImageId) });
 const notFound = { description: "Проект или агент не найден" };
 const failures = {
   403: problem("Запрос не из локальной студии"),
@@ -125,6 +137,38 @@ function chatPollState(chat: ChatState, available: boolean, since: string, issue
 }
 
 export function registerChatRoutes(api: OpenAPIHono) {
+  api.openAPIRegistry.registerPath({
+    method: "get",
+    path: "/projects/{id}/chat/{engine}/images/{imageId}",
+    request: { params: imageParams },
+    responses: {
+      200: {
+        description: "Изображение из истории чата",
+        content: {
+          "image/png": { schema: binary },
+          "image/jpeg": { schema: binary },
+          "image/webp": { schema: binary },
+          "image/gif": { schema: binary },
+        },
+      },
+      404: notFound,
+    },
+  });
+  api.get("/projects/:id/chat/:engine/images/:imageId", async (c) => {
+    const request = imageParams.safeParse(c.req.param());
+    if (!request.success || !findProject(request.data.id)) return c.notFound();
+    const { id, engine, imageId } = request.data;
+    const image = await chatImage(id, engine, imageId);
+    if (!image) return c.notFound();
+    return new Response(image, {
+      headers: {
+        "Content-Type": image.type,
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  });
   api.use(
     "/projects/:id/chat/:engine/send",
     bodyLimit({
@@ -191,6 +235,7 @@ export function registerChatRoutes(api: OpenAPIHono) {
             }),
           ),
           model: z.string().optional(),
+          contextUsage: contextUsage.optional(),
           reasoningEffort: z.string().optional(),
           reasoningEfforts: z.array(z.string()),
           accepts: z.array(z.string()),

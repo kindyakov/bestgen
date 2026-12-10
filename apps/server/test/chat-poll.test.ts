@@ -10,6 +10,7 @@ import {
   trackAppendedMessages,
   trackChangedMessages,
 } from "../src/features/agent-turns/chat-history";
+import { readChatImage, saveChatAttachments } from "../src/features/agent-turns/chat-images";
 import { readChat } from "../src/features/agent-turns/chat.service";
 import { recordToolResults } from "../src/features/agent-turns/tool-activity";
 import { openProject } from "../src/features/projects/project.service";
@@ -108,6 +109,7 @@ test("chat HTTP polling supports snapshots, empty 304 responses and legacy full 
     const state = await readChat(projectId, "codex");
     state.running = true;
     state.streamingText = "Новый фрагмент";
+    state.contextUsage = { totalTokens: 42, maxTokens: 100, model: "test-model" };
     const changed = await api.request(current, { headers: { "If-None-Match": etag } });
     expect(changed.status).toBe(200);
     expect(changed.headers.get("ETag")).not.toBe(etag);
@@ -115,9 +117,32 @@ test("chat HTTP polling supports snapshots, empty 304 responses and legacy full 
       available: true,
       running: true,
       streamingText: state.streamingText,
+      contextUsage: state.contextUsage,
       cursor: initial.cursor,
     });
   } finally {
     await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("chat images are stored privately under generated names and survive a new read", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bestgen-chat-images-"));
+  try {
+    const bytes = Uint8Array.of(137, 80, 78, 71);
+    const files = [
+      new File([bytes], "кадр 01.png", { type: "image/png" }),
+      new File(["notes"], "notes.md", { type: "text/markdown" }),
+    ];
+    const [image, document] = await saveChatAttachments(directory, files);
+    expect(image?.name).toBe("кадр 01.png");
+    const imageId = image?.imageId;
+    expect(imageId).toBeDefined();
+    const saved = await readChatImage(directory, imageId!);
+    expect(saved?.type).toBe("image/png");
+    expect(new Uint8Array(await saved!.arrayBuffer())).toEqual(bytes);
+    expect(document).toEqual({ name: "notes.md" });
+    expect(await readChatImage(directory, "../messages.json")).toBeUndefined();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });

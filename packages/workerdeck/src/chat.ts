@@ -1,9 +1,14 @@
+export type ChatAttachment = { name: string; imageId?: string };
+
+export type ChatContextUsage = { totalTokens: number; maxTokens: number; model?: string };
+
 export type ChatMessage = {
   id: string;
   role: "author" | "agent";
   text: string;
   turn?: string;
   attachmentNames?: string[];
+  attachments?: ChatAttachment[];
 };
 
 export type ChatEntry =
@@ -21,6 +26,7 @@ export type ChatEntry =
 export interface ChatState {
   messages: ChatEntry[];
   streamingText?: string;
+  contextUsage?: ChatContextUsage;
   running: boolean;
   canInterrupt?: boolean;
   issue?: string;

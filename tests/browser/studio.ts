@@ -19,6 +19,11 @@ const sampleVariant = "Короткая версия";
 const sampleCopy = "Короткая версия — копия";
 const renamedCopy = "Версия для публикации";
 const manualProjectFolder = 'button[aria-controls="manual-project-path"]';
+const chatImageFixture = "fa000000-0000-4000-8000-000000000001.png";
+const fixturePng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII=",
+  "base64",
+);
 const idleChat: ChatState & { available: boolean } = {
   available: true,
   running: false,
@@ -79,7 +84,22 @@ async function fixtureResponse(
     return Response.json(chat, { headers: { ETag: etag } });
   }
   if (request.method() === "GET" && path.endsWith("/chat/codex/options")) {
+    if (chat.contextUsage) {
+      return Response.json({
+        models: [
+          { value: "fixture-model", displayName: "Тестовая модель" },
+          { value: "fixture-alternative", displayName: "Вторая тестовая модель" },
+        ],
+        model: "fixture-model",
+        accepts: ["image/png"],
+        reasoningEfforts: [],
+        skills: [],
+      });
+    }
     return Response.json({ models: [], accepts: [], reasoningEfforts: [], skills: [] });
+  }
+  if (request.method() === "GET" && path.endsWith(`/chat/codex/images/${chatImageFixture}`)) {
+    return new Response(fixturePng, { headers: { "Content-Type": "image/png" } });
   }
   if (request.method() === "GET" && path === "/narration/settings") {
     return Response.json({
@@ -147,7 +167,7 @@ async function fixtureResponse(
     (path.startsWith("/preview/") || path.includes("/timeline/") || path.includes("/brief/"))
   ) {
     if (path.startsWith("/preview/") && path.endsWith("/index.html")) await gates?.preview;
-    return api.request(path);
+    return api.request(path + new URL(request.url()).search);
   }
   throw new Error(`Unexpected fixture request: ${request.method()} ${path}`);
 }
@@ -1068,6 +1088,34 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     },
   );
 
+  async function ctrlClickProjectFile(page: Page, selector: string, suffix: string) {
+    await page.evaluate(() => {
+      const originalOpen = window.open;
+      window.open = (url, target, features) => {
+        window.open = originalOpen;
+        document.documentElement.dataset.openedFileUrl = String(url);
+        document.documentElement.dataset.openedFileTarget = target;
+        document.documentElement.dataset.openedFileFeatures = features;
+        return null;
+      };
+    });
+    await page.keyboard.down("Control");
+    try {
+      await page.locator(selector).click();
+    } finally {
+      await page.keyboard.up("Control");
+    }
+    const { openedFileUrl, openedFileTarget, openedFileFeatures } = await page.evaluate(() => ({
+      ...document.documentElement.dataset,
+    }));
+    assert.ok(openedFileUrl && openedFileUrl.startsWith("/api/bestgen/preview/"));
+    assert.ok(openedFileUrl.endsWith(suffix), `Unexpected URL ${openedFileUrl}`);
+    assert.equal(openedFileTarget, "_blank");
+    assert.equal(openedFileFeatures, "noopener");
+    const status = await page.evaluate(async (url) => (await fetch(url)).status, openedFileUrl);
+    assert.equal(status, 200);
+  }
+
   const narrationText = "**Сегодня** отправляемся к морю.";
   const scenarioText = [
     "## Вокзал",
@@ -1089,6 +1137,12 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       await page.goto(origin, { waitUntil: "domcontentloaded" });
       await page.waitForSelector(loader, { hidden: true });
       const workspaceUrl = page.url();
+      await ctrlClickProjectFile(
+        page,
+        `${transcript} a[href="/scenario.md#L1"]`,
+        "/scenario.md#L1",
+      );
+      assert.equal(page.url(), workspaceUrl);
       const dialog = '[role="dialog"][data-open]';
       const activePanel = `${dialog} [role="tabpanel"][data-selected]`;
       const tabs = `${dialog} [role="tablist"][aria-label="Режим документа"]`;
@@ -1213,6 +1267,11 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       await page.goto(origin, { waitUntil: "domcontentloaded" });
       await page.waitForSelector(loader, { hidden: true });
       const workspaceUrl = page.url();
+      await ctrlClickProjectFile(
+        page,
+        `${transcript} a[href="/assets/narration/reply%202.mp3"]`,
+        "/assets/narration/reply%202.mp3",
+      );
       const dialog = '[role="dialog"][data-open]';
       const audio = `${dialog} audio[aria-label="Воспроизведение записи"]`;
       const expectAudio = async (label: string, file: string) => {
@@ -1265,6 +1324,128 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
           id: "generated-audio-links",
           role: "agent",
           text: "[Вступление](./assets/narration/intro.mp3) · [Ответ](./assets/narration/reply%202.mp3) · [Старая запись](./assets/narration/missing.mp3)",
+        },
+      ],
+    },
+  );
+
+  await writeFile(join(folder, "assets", "sidebar.png"), fixturePng);
+  const imageFromAnotherStudioPort = new URL("/assets/sidebar.png", origin);
+  imageFromAnotherStudioPort.port = imageFromAnotherStudioPort.port === "3030" ? "3031" : "3030";
+  await check(
+    "Chat project image links open inside the studio",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(loader, { hidden: true });
+      const workspaceUrl = page.url();
+      const imageLink = `${transcript} a[href="${origin}/assets/sidebar.png"]`;
+      await ctrlClickProjectFile(page, imageLink, "/assets/sidebar.png");
+      const image = '[role="dialog"][data-open] img[alt="sidebar.png"]';
+      for (const link of [imageLink, `${transcript} a[href="${imageFromAnotherStudioPort}"]`]) {
+        await page.locator(link).click();
+        await page.waitForFunction(
+          (selector) => Boolean(document.querySelector<HTMLImageElement>(selector)?.naturalWidth),
+          {},
+          image,
+        );
+        assert.equal(page.url(), workspaceUrl);
+        await page.keyboard.press("Escape");
+        await page.waitForSelector(image, { hidden: true });
+      }
+    },
+    {
+      ...idleChat,
+      messages: [
+        {
+          id: "project-image-link",
+          role: "agent",
+          text: `[Изображение](${origin}/assets/sidebar.png) · [Изображение из старой сессии](${imageFromAnotherStudioPort})`,
+        },
+      ],
+    },
+  );
+  await check(
+    "Chat previews image attachments and shows context next to the model",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(loader, { hidden: true });
+      const thumbnail = `${transcript} button[aria-label="Открыть изображение кадр 01.png"]`;
+      await page.waitForFunction(
+        (selector) => Boolean(document.querySelector<HTMLImageElement>(selector)?.naturalWidth),
+        {},
+        `${thumbnail} img`,
+      );
+      await page.locator(thumbnail).click();
+      const image = '[role="dialog"] img[alt="кадр 01.png"]';
+      await page.waitForSelector(image, { visible: true });
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(image, { hidden: true });
+      assert.match(
+        await page.$eval(transcript, (element) => element.textContent ?? ""),
+        /Вложения: старый.png/,
+      );
+
+      const meter = '[role="meter"][aria-label="Заполненность контекста"]';
+      await page.waitForSelector(meter, { visible: true });
+      const status = await page.$eval(meter, (element) => ({
+        text: element.textContent,
+        used: element.getAttribute("aria-valuenow"),
+        limit: element.getAttribute("aria-valuemax"),
+        group: element.parentElement?.textContent,
+      }));
+      assert.equal(status.text, "42%");
+      assert.equal(status.used, "42000");
+      assert.equal(status.limit, "100000");
+      assert.match(status.group ?? "", /Тестовая модель/);
+
+      const model = 'button[aria-label="Model"]';
+      await page.locator(model).click();
+      await page
+        .locator(() =>
+          Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+            (option) => option.textContent?.trim() === "Вторая тестовая модель",
+          ),
+        )
+        .filter((option): option is HTMLElement => option instanceof HTMLElement)
+        .click();
+      await page.waitForFunction(
+        (selector) =>
+          document.querySelector(selector)?.textContent?.trim() === "Вторая тестовая модель",
+        {},
+        model,
+      );
+      assert.equal(await page.$(meter), null, "The previous model's context should be hidden");
+
+      const sending = page.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname.endsWith("/chat/codex/send"),
+      );
+      await page
+        .locator('[aria-label="Сообщение агенту"][contenteditable]')
+        .fill("Следующий запрос");
+      await page.locator('button[aria-label="Отправить"]').click();
+      const request = await sending;
+      assert.equal(
+        JSON.parse((await request.fetchPostData()) ?? "{}").model,
+        "fixture-alternative",
+      );
+    },
+    {
+      ...idleChat,
+      contextUsage: { totalTokens: 42000, maxTokens: 100000, model: "fixture-model" },
+      messages: [
+        {
+          id: "legacy-image",
+          role: "author",
+          text: "Старый кадр",
+          attachmentNames: ["старый.png"],
+        },
+        {
+          id: "image",
+          role: "author",
+          text: "Новый кадр",
+          attachments: [{ name: "кадр 01.png", imageId: chatImageFixture }],
         },
       ],
     },
