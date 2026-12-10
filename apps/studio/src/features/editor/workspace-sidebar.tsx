@@ -7,7 +7,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@ui-sdk/react/popover";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { BookOpen, Check, ChevronRight, Clapperboard, FileStack, Folder, X } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { ProjectAssets } from "../projects/project-assets";
@@ -15,6 +14,7 @@ import { LibraryPanel } from "@/features/library/library-panel";
 import type { BriefField } from "@/shared/api/brief";
 import type { OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
+import { ActionTooltip } from "@/shared/ui/action-tooltip";
 import { projectDocuments } from "./project-document-dialogs";
 
 const sections = [
@@ -65,31 +65,25 @@ export function WorkspaceSidebar({
       <Popover>
         <div data-workspace-rail className="flex gap-1 p-1.5 lg:flex-col lg:items-center lg:py-3">
           {sections.map(({ value, label, icon: Icon }) => (
-            <Tooltip key={value} delay={250}>
-              <TooltipTrigger
-                aria-label={label}
-                render={
-                  <PopoverTrigger
-                    payload={value}
-                    render={
-                      <ActionButton
-                        intent="quiet"
-                        className="size-9 shrink-0 px-0 text-subtle aria-expanded:border-action/30 aria-expanded:bg-action/12 aria-expanded:text-focus"
-                      />
-                    }
-                  />
-                }
-              >
-                <Icon aria-hidden="true" className="size-[1.05rem]" />
-              </TooltipTrigger>
-              <TooltipContent
-                side={wide ? "right" : "bottom"}
-                sideOffset={8}
-                className="z-50 rounded-md border border-edge bg-raised px-2.5 py-1.5 text-xs text-ink"
-              >
-                {label}
-              </TooltipContent>
-            </Tooltip>
+            <ActionTooltip
+              key={value}
+              label={label}
+              side={wide ? "right" : "bottom"}
+              aria-label={label}
+              render={
+                <PopoverTrigger
+                  payload={value}
+                  render={
+                    <ActionButton
+                      intent="quiet"
+                      className="size-9 shrink-0 px-0 text-subtle aria-expanded:border-action/30 aria-expanded:bg-action/12 aria-expanded:text-focus"
+                    />
+                  }
+                />
+              }
+            >
+              <Icon aria-hidden="true" className="size-[1.05rem]" />
+            </ActionTooltip>
           ))}
         </div>
         <PopoverContent<SidebarSection>
@@ -107,24 +101,57 @@ export function WorkspaceSidebar({
             const section = sections.find(({ value }) => value === payload);
             if (!section) return null;
             const Icon = section.icon;
+            const renderHeader = (actions?: ReactNode) => (
+              <header className="flex shrink-0 items-center gap-2.5 border-b border-edge px-3 py-2.5">
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-action/20 bg-action/10 text-focus">
+                  <Icon aria-hidden="true" className="size-4" />
+                </span>
+                <PopoverTitle className="mr-auto min-w-0 text-sm font-semibold">
+                  {section.label}
+                </PopoverTitle>
+                {actions}
+                <PopoverClose
+                  aria-label="Закрыть панель"
+                  render={
+                    <ActionButton intent="quiet" className="size-8 min-h-8 px-0 text-subtle" />
+                  }
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </PopoverClose>
+              </header>
+            );
+            if (payload === "files") {
+              return (
+                <ProjectAssets
+                  key={payload}
+                  project={project}
+                  onUpdated={onUpdated}
+                  renderHeader={renderHeader}
+                >
+                  <div className="space-y-0.5">
+                    {projectDocuments.map(({ field, icon: Icon }) => (
+                      <ActionButton
+                        key={field}
+                        intent="quiet"
+                        aria-haspopup="dialog"
+                        className="group w-full justify-start gap-2.5 px-2"
+                        onClick={() => onOpenDocument(field)}
+                      >
+                        <Icon aria-hidden="true" className="size-4 text-subtle" />
+                        <span className="truncate font-mono text-xs">{field}.md</span>
+                        <ChevronRight
+                          aria-hidden="true"
+                          className="ml-auto size-3.5 text-subtle group-hover:text-focus"
+                        />
+                      </ActionButton>
+                    ))}
+                  </div>
+                </ProjectAssets>
+              );
+            }
             return (
               <>
-                <header className="flex shrink-0 items-center gap-2.5 border-b border-edge px-3 py-2.5">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-action/20 bg-action/10 text-focus">
-                    <Icon aria-hidden="true" className="size-4" />
-                  </span>
-                  <PopoverTitle className="mr-auto min-w-0 text-sm font-semibold">
-                    {section.label}
-                  </PopoverTitle>
-                  <PopoverClose
-                    aria-label="Закрыть панель"
-                    render={
-                      <ActionButton intent="quiet" className="size-8 min-h-8 px-0 text-subtle" />
-                    }
-                  >
-                    <X aria-hidden="true" className="size-4" />
-                  </PopoverClose>
-                </header>
+                {renderHeader()}
                 <div key={payload} className="min-h-0 overflow-auto overscroll-contain">
                   {payload === "projects" && (
                     <ul className="space-y-1 p-2">
@@ -167,29 +194,6 @@ export function WorkspaceSidebar({
                         );
                       })}
                     </ul>
-                  )}
-                  {payload === "files" && (
-                    <>
-                      <div className="space-y-0.5 px-2 pt-2">
-                        {projectDocuments.map(({ field, icon: Icon }) => (
-                          <ActionButton
-                            key={field}
-                            intent="quiet"
-                            aria-haspopup="dialog"
-                            className="group w-full justify-start gap-2.5 px-2"
-                            onClick={() => onOpenDocument(field)}
-                          >
-                            <Icon aria-hidden="true" className="size-4 text-subtle" />
-                            <span className="truncate font-mono text-xs">{field}.md</span>
-                            <ChevronRight
-                              aria-hidden="true"
-                              className="ml-auto size-3.5 text-subtle group-hover:text-focus"
-                            />
-                          </ActionButton>
-                        ))}
-                      </div>
-                      <ProjectAssets project={project} onUpdated={onUpdated} />
-                    </>
                   )}
                   {payload === "library" && (
                     <LibraryPanel project={project} onUpdated={onUpdated} />

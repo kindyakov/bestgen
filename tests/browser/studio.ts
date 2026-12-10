@@ -101,6 +101,18 @@ async function fixtureResponse(
   if (request.method() === "GET" && path.endsWith(`/chat/codex/images/${chatImageFixture}`)) {
     return new Response(fixturePng, { headers: { "Content-Type": "image/png" } });
   }
+  if (request.method() === "POST" && path.endsWith("/explorer")) {
+    return Response.json({ opened: true });
+  }
+  if (request.method() === "POST" && path.endsWith("/images")) {
+    const form = new FormData();
+    form.set("file", new File([fixturePng], "dropped.png", { type: "image/png" }));
+    return api.request(path, {
+      method: "POST",
+      headers: { Origin: process.env.BESTGEN_STUDIO_ORIGIN ?? "http://127.0.0.1:3030" },
+      body: form,
+    });
+  }
   if (request.method() === "GET" && path === "/narration/settings") {
     return Response.json({
       provider: "routerai",
@@ -1329,7 +1341,16 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     },
   );
 
-  await writeFile(join(folder, "assets", "sidebar.png"), fixturePng);
+  const longAssetName = `${"0123456789abcdef".repeat(6)}.png`;
+  await Promise.all([
+    writeFile(join(folder, "assets", longAssetName), fixturePng),
+    writeFile(join(folder, "assets", "sidebar.png"), fixturePng),
+    writeFile(join(folder, "assets", "notes.md"), "Текст заметки о ролике"),
+    Bun.write(
+      join(folder, "assets", "sidebar.webm"),
+      Bun.file(new URL("./fixtures/solid-color.webm", import.meta.url)),
+    ),
+  ]);
   const imageFromAnotherStudioPort = new URL("/assets/sidebar.png", origin);
   imageFromAnotherStudioPort.port = imageFromAnotherStudioPort.port === "3030" ? "3031" : "3030";
   await check(
@@ -1364,6 +1385,112 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       ],
     },
   );
+  await check(
+    "Project files open inside the studio and accept images across the panel",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(loader, { hidden: true });
+      await page.locator(`${sidebar} button[aria-label="Файлы проекта"]`).click();
+      const explorer = `${sidePanel} header button[aria-label="В Проводнике"]`;
+      await page.waitForSelector(explorer, { visible: true });
+      const longAsset = `${sidePanel} button[title="assets/${longAssetName}"]`;
+      assert.ok(
+        await page.$eval(longAsset, (row) => {
+          const label = row.querySelector("span");
+          const list = row.closest(".overflow-y-auto, .overflow-auto");
+          return (
+            label &&
+            label.clientWidth > 0 &&
+            label.scrollWidth > label.clientWidth &&
+            getComputedStyle(label).textOverflow === "ellipsis" &&
+            list?.clientWidth === list?.scrollWidth
+          );
+        }),
+        "Long filenames should truncate without scrolling the list horizontally",
+      );
+      await page.hover(explorer);
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('[role="tooltip"]')].some(
+          (tooltip) =>
+            tooltip.textContent?.includes("Открыть папку варианта в Проводнике") &&
+            tooltip.getBoundingClientRect().height > 0,
+        ),
+      );
+      const explored = page.waitForResponse(
+        (response) => response.url().endsWith("/explorer") && response.ok(),
+      );
+      await page.click(explorer);
+      await explored;
+
+      const tabs = (await page.browserContext().pages()).length;
+      const fileDialog = '[data-slot="dialog-content"]:has(button[aria-label="Закрыть файл"])';
+      const openFile = (name: string) =>
+        page.locator(`${sidePanel} button[title="${name}"]`).click();
+      const closeFile = async () => {
+        await page.locator(`${fileDialog} button[aria-label="Закрыть файл"]`).click();
+        await page.waitForSelector(fileDialog, { hidden: true });
+      };
+      await openFile("assets/sidebar.png");
+      await page.waitForFunction(
+        (selector) => Boolean(document.querySelector<HTMLImageElement>(selector)?.naturalWidth),
+        {},
+        `${fileDialog} img`,
+      );
+      await closeFile();
+      await page.locator(`${sidePanel} button[aria-label="Папка assets/narration"]`).click();
+      await openFile("assets/narration/intro.mp3");
+      await page.waitForFunction(
+        (selector) => (document.querySelector<HTMLAudioElement>(selector)?.duration ?? 0) > 0,
+        {},
+        `${fileDialog} audio`,
+      );
+      await closeFile();
+      await openFile("assets/sidebar.webm");
+      await page.waitForFunction(
+        (selector) => Boolean(document.querySelector<HTMLVideoElement>(selector)?.videoWidth),
+        {},
+        `${fileDialog} video`,
+      );
+      await closeFile();
+      await openFile("assets/notes.md");
+      await page.waitForSelector(`${fileDialog} pre`);
+      assert.match(
+        await page.$eval(`${fileDialog} pre`, (element) => element.textContent ?? ""),
+        /Текст заметки о ролике/,
+      );
+      await closeFile();
+      await openFile("index.html");
+      await page.waitForSelector(`${fileDialog} pre`);
+      const source = await readFile(join(folder, "index.html"), "utf8");
+      assert.ok(
+        await page.$eval(
+          `${fileDialog} pre`,
+          (element, expected) => element.textContent === expected,
+          source,
+        ),
+        "The file viewer displayed the compiled composition instead of the authored HTML",
+      );
+      await closeFile();
+      assert.equal((await page.browserContext().pages()).length, tabs);
+
+      await page.$eval(`${sidePanel} header`, (header) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(
+          new File([Uint8Array.of(137, 80, 78, 71)], "dropped.png", { type: "image/png" }),
+        );
+        header.dispatchEvent(
+          new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer }),
+        );
+        header.dispatchEvent(
+          new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }),
+        );
+      });
+      await page.waitForSelector(`${sidePanel} button[title="assets/dropped.png"]`, {
+        visible: true,
+      });
+    },
+  );
+
   await check(
     "Chat previews image attachments and shows context next to the model",
     async (page) => {
