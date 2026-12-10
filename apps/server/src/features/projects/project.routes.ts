@@ -19,6 +19,12 @@ import {
 } from "./project-variants";
 import { registerProjectWatchRoutes } from "./project-watch.routes";
 import { openProject, ProjectError } from "./project.service";
+import {
+  projectTemplateCatalog,
+  projectTemplateIds,
+  projectTemplatePosterFile,
+  projectTemplatePreview,
+} from "./project-templates";
 import { projectFormats } from "./starter-composition";
 
 const previewLog = logger("preview");
@@ -77,6 +83,7 @@ const open = createRoute({
             format: z.enum(projectFormats).optional().openapi({
               description: "Формат начальной композиции для пустой папки. По умолчанию 9:16.",
             }),
+            template: z.enum(projectTemplateIds).optional(),
           }),
         },
       },
@@ -109,6 +116,26 @@ const previewPolicy = [
   "form-action 'none'",
 ].join("; ");
 
+const templatePreview = createRoute({
+  method: "get",
+  path: "/projects/templates/{id}/preview",
+  request: {
+    params: z.object({ id: z.enum(projectTemplateIds) }),
+    query: z.object({ format: z.enum(projectFormats) }),
+  },
+  responses: {
+    200: {
+      description: "HTML предпросмотра шаблона",
+      content: { "text/html": { schema: z.string() } },
+    },
+    404: {
+      description: "Шаблон или формат недоступен",
+      content: { "text/plain": { schema: z.string() } },
+    },
+  },
+});
+const templateFormatUrls = z.object({ "9:16": z.string(), "16:9": z.string() });
+
 const variantsPath = "/projects/{id}/variants";
 const currentVariantPath = "/projects/{id}/variant";
 const variantParams = z.object({ id: z.string() });
@@ -124,6 +151,63 @@ const variantErrors = {
 export function registerProjectRoutes(api: OpenAPIHono) {
   registerProjectAssetRoutes(api);
   registerProjectWatchRoutes(api);
+  api.openapi(
+    createRoute({
+      method: "get",
+      path: "/projects/templates",
+      responses: {
+        200: jsonResponse(
+          z.object({
+            templates: z.array(
+              z.object({
+                id: z.enum(projectTemplateIds),
+                name: z.string(),
+                description: z.string(),
+                duration: z.number(),
+                previewUrls: templateFormatUrls,
+                posterUrls: templateFormatUrls,
+              }),
+            ),
+          }),
+          "Шаблоны новых проектов",
+        ),
+      },
+    }),
+    (c) =>
+      c.json(
+        {
+          templates: projectTemplateCatalog.map((template) => {
+            const path = `/api/bestgen${templatePreview.path.replace("{id}", template.id)}`;
+            return {
+              ...template,
+              previewUrls: {
+                "9:16": `${path}?format=9%3A16`,
+                "16:9": `${path}?format=16%3A9`,
+              },
+              posterUrls: {
+                "9:16": `/project-template-previews/${projectTemplatePosterFile(template.id, "9:16")}`,
+                "16:9": `/project-template-previews/${projectTemplatePosterFile(template.id, "16:9")}`,
+              },
+            };
+          }),
+        },
+        200,
+      ),
+  );
+  api.openapi(
+    templatePreview,
+    (c) => {
+      const { id } = c.req.valid("param");
+      const { format } = c.req.valid("query");
+      return c.html(projectTemplatePreview(id, format), 200, {
+        "Content-Security-Policy": previewPolicy,
+        "X-Content-Type-Options": "nosniff",
+      });
+    },
+    (result, c) => {
+      if (!result.success) return c.text("Шаблон или формат недоступен.", 404);
+    },
+  );
   api.openapi(
     createRoute({
       method: "patch",
@@ -261,8 +345,8 @@ export function registerProjectRoutes(api: OpenAPIHono) {
       return c.json({ message: "Откройте проект из локальной студии Bestgen." }, 403);
     }
     try {
-      const { folder, format } = c.req.valid("json");
-      return c.json(await openProject(folder, format), 200);
+      const { folder, format, template } = c.req.valid("json");
+      return c.json(await openProject(folder, { format, template }), 200);
     } catch (error) {
       if (error instanceof ProjectError) return c.json({ message: error.message }, error.status);
       return c.json({ message: "Не удалось прочитать или подготовить папку проекта." }, 500);

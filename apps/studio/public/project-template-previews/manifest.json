@@ -1,0 +1,106 @@
+{
+  "starter-1080.webp": {
+    "source": "af7585c964fc17307ee20d72c1f0d4911f44fc4d40fac1f97a3334ede38d68d8",
+    "image": "7ed427dbce3657c8ce22299120033d15c0b89f83a08f14d61c1c16c30121d572"
+  },
+  "starter-1920.webp": {
+    "source": "c275c28e5b17939e0f73d56abb95bc100c116ccde058be0bfcd23e1298b974bc",
+    "image": "602bd4ba3f3cafec4ab38af0fc7ce9b5a3d1181ee49cd3dfab2c2d2c04e29dd2"
+  },
+  "bold-signal-1080.webp": {
+    "source": "a6b69f0052a0b0d5839fcad290c8e46b418b60522efebcea3a30c2d5cdf89596",
+    "image": "66a7acfc534f6f69ed9a05ebf0746780b714457d72f87ab15d168df0a1e78cab"
+  },
+  "bold-signal-1920.webp": {
+    "source": "faa138c03e4e55f9b900a27def77c8538fef21e21edb9b3b717cc359304531f4",
+    "image": "9d8345873518319aef025d0445584193249a30b02e6f474bd5a5b3039f09e185"
+  },
+  "light-leak-cinema-1080.webp": {
+    "source": "a0e4f698050ec971d1ec5c684127926c53413efd9da0cf46a81680b52bc4ffab",
+    "image": "ecec4ad814612bdb778855cbbfe6f457f6b99113632de6d26752fd0b4945230a"
+  },
+  "light-leak-cinema-1920.webp": {
+    "source": "d6753ed161cdefe165a3481dae953ebffd1e760beb435bf0b8c77a6180322948",
+    "image": "38907b5bea8117422d2a32fec7662b095c5afcb4a3849132ce61d74cbf1e78d6"
+  },
+  "glitch-title-1080.webp": {
+    "source": "bb7a5948f56ebb2afc2c30238c7201fd021b357dd03bfefb6eb92efbb4aa74c8",
+    "image": "c3bb5a7a5e0e104b48693779d8fb68a8a6d7087aaee089ac2b83f6f3fc62d576"
+  },
+  "glitch-title-1920.webp": {
+    "source": "9eb89d07c2e72a0c7158edd7f8807086778427ec1dbba9c19c24d7ac78de9328",
+    "image": "f711da6daaecd8c113037053e0f0e7ae21c104f2f5e1550c01b5fe3ac87802a3"
+  },
+  "liquid-hero-1080.webp": {
+    "source": "23e5a1518039b3573a0cea34fa40df20cbbd5a60e80dd0ae0c7e65e14488f2b8",
+    "image": "b8b2c9a2cc9749fd6d229234d90d2d457051b18f2b6679a05477d209eb00b330"
+  },
+  "liquid-hero-1920.webp": {
+    "source": "3b542dcabcbf367a64d6f7dcfb9c592a0408f841d87cda1a600181ea39fd29d6",
+    "image": "2ac9976542f35950e0b1e57965ab5d065e2e9e03cbcf23869c0e0c532971773e"
+  },
+  "editorial-chart-1080.webp": {
+    "source": "44f1aea7ef8dd9589994e531676ad4971b33a96308cd581339827e5df238c7c7",
+    "image": "3869ea66c5f1d565c718e3282b80290835a8483359a026cdcbecaa60cc87e126"
+  },
+  "editorial-chart-1920.webp": {
+    "source": "c9bb935b935d97609ddfd6e7efb2955054253863821337a4d18a787955607577",
+    "image": "d76f666369dc2e55f60363e0b0a7116f84d1db99a9b2bfb4974d214b96bdbf41"
+  },
+  "swiss-grid-1080.webp": {
+    "source": "a75b6799bf026c0d746d09a56be4ec96e6d7c8c18960ed55876a8524d818c664",
+    "image": "390c64dd9ebd513a63e9537e9b91a6c46cda9b3105c6875801724858265580b2"
+  },
+  "swiss-grid-1920.webp": {
+    "source": "762124e1bb52bdd0b79d76b849de68415d3cf699ae8f8e0507deeca27f3e0af7",
+    "image": "a828b4027b09a56c15087f583cd7ea8cc7cca6ec46ecc6d79e16d89e0c9ddbf4"
+  },
+  "bold-poster-1080.webp": {
+    "source": "aae5386f8aa146e1ad813d06fb00add79ce31ad72c67cf478ad422c4886622dc",
+    "image": "c88c771a95a8465b3f288a8c2c2debdd7312227d5f7a150a4648bc7e8f9416dd"
+  },
+  "bold-poster-1920.webp": {
+    "source": "dde66217e136d5612c096bc28b93474a352c4bb0264fbe9bcabe18eae125266d",
+    "image": "a7b9534dbf8ca442e8e8d84d4aa43506a46f697940ea87258025427f16631f5c"
+  },
+  "text-cursor-1080.webp": {
+    "source": "2438c5b24ea9fe96d30a17b2549eb6e6e163f83747783c8d3c7c8bb018530df1",
+    "image": "0573ddd8a7cf6460b804bde03399cb63a7e16a7d1c2c6dc0a3839ecc64729105"
+  },
+  "text-cursor-1920.webp": {
+    "source": "bf24d5ef1d8de75b1e57edb3db5ead032d283937969762230f6abdfb274e25aa",
+    "image": "e3e4bc4d18e39a9f0e9e5bcbe829aba979895133c9f2e214ad262c2ec30c15b5"
+  },
+  "logo-outro-1080.webp": {
+    "source": "f9f51da2eef0fc5358bc17e62dc6a4e9debe4198a1a3f85f3006fc2510273a57",
+    "image": "0a9a274dfa23eb78a30b365229f7da2f6a6792cfeecb907f89c5de65feeb589f"
+  },
+  "logo-outro-1920.webp": {
+    "source": "194c006a12476e4cf0d897c255e0c98751db85002d223e56ea4b79722bb36216",
+    "image": "bead3e49156e28a98a347235b164f092fe83a5c8a4724081f1387e65198acaef"
+  },
+  "title-1080.webp": {
+    "source": "f61b8c0348a63148e67ad16cf8e6c34299ed5e601006ae992844177becee3f82",
+    "image": "b9e4b3ac0ec94a2185c5e890417e4d84dc038117c97f20700956a8ddde4342de"
+  },
+  "title-1920.webp": {
+    "source": "b260b1e9078328ecf11bae2c5e06b7f233e04d14e3182f4d0aaea8c6cbd5b110",
+    "image": "4a785a29d30b047e519475d77446743c1d97e38f105edce3d9ce9016d0d86367"
+  },
+  "explainer-1080.webp": {
+    "source": "617cb0a729051a01d0ded8a1d39119869624ae9ff4c0da3fc8e48741a1809001",
+    "image": "ce09e658b89fa0a1b530434a80fce9b2b6e88b692ad2685b48a27fd79df20608"
+  },
+  "explainer-1920.webp": {
+    "source": "e2b493a45fdfdf677d856a47e30e1fc822952ca9a6719f6148c30cb45dc33212",
+    "image": "a1bba7d527cffe656f352008ed5ce20d29b1c44576f65d03c1a3e49e424af47e"
+  },
+  "figures-1080.webp": {
+    "source": "597b1e058c363d1806292548ed2b1eed31dc7c5a65551b14ee0e9484209e2fd9",
+    "image": "2e0602ed1d3725a5b63c8f9a4b610b2f62d24adec80b4430e2edc3296608f4e1"
+  },
+  "figures-1920.webp": {
+    "source": "5ccdf696d9c2503eaba537b0138dcbfa7bfe57be574570e58273c7be8383f893",
+    "image": "47fbd76af7ae1bbecc6bfe856d634dc82c723506239e2600d4294feb9e5a72c6"
+  }
+}

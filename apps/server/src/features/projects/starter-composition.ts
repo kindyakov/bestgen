@@ -1,5 +1,7 @@
 export const projectFormats = ["9:16", "16:9"] as const;
 export type ProjectFormat = (typeof projectFormats)[number];
+const starterClipDuration = 4;
+export const starterDuration = starterClipDuration * 2;
 
 export function starterComposition(format: ProjectFormat) {
   const portrait = format === "9:16";
@@ -22,12 +24,12 @@ export function starterComposition(format: ProjectFormat) {
   </style>
 </head>
 <body>
-  <main data-composition-id="main" data-start="0" data-duration="8" data-width="${width}" data-height="${height}" data-fps="30" data-no-timeline>
+  <main data-composition-id="main" data-start="0" data-duration="${starterDuration}" data-width="${width}" data-height="${height}" data-fps="30" data-no-timeline>
     <div class="content">
       <div class="accent"></div>
       <h1>Начальная композиция</h1>
-      <p class="clip" data-start="0" data-duration="4" data-track-index="0">Проект готов к монтажу</p>
-      <p class="clip" data-start="4" data-duration="4" data-track-index="0">Вторая половина композиции</p>
+      <p class="clip" data-start="0" data-duration="${starterClipDuration}" data-track-index="0">Проект готов к монтажу</p>
+      <p class="clip" data-start="${starterClipDuration}" data-duration="${starterClipDuration}" data-track-index="0">Вторая половина композиции</p>
     </div>
   </main>
 </body>

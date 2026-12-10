@@ -3,6 +3,10 @@ import type { paths } from "./schema.generated";
 type OpenOperation = paths["/projects/open"]["post"];
 type OpenProjectBody = OpenOperation["requestBody"]["content"]["application/json"];
 export type ProjectFormat = NonNullable<OpenProjectBody["format"]>;
+export type NewProjectOptions = Pick<OpenProjectBody, "format" | "template">;
+type ProjectTemplates =
+  paths["/projects/templates"]["get"]["responses"][200]["content"]["application/json"];
+export type ProjectTemplate = ProjectTemplates["templates"][number];
 export type OpenProject = OpenOperation["responses"][200]["content"]["application/json"];
 type VariantsOperation = paths["/projects/{id}/variants"];
 type CurrentVariantOperation = paths["/projects/{id}/variant"];
@@ -42,11 +46,15 @@ async function projectRequest<T>(
 
 export async function requestProject(
   folder: string,
-  format?: ProjectFormat,
+  options?: NewProjectOptions,
   signal?: AbortSignal,
 ): Promise<OpenProject> {
-  const body: OpenProjectBody = { folder, format };
+  const body: OpenProjectBody = { folder, ...options };
   return projectRequest<OpenProject>("open", body, signal);
+}
+
+export async function requestProjectTemplates(signal: AbortSignal) {
+  return (await projectRequest<ProjectTemplates>("templates", undefined, signal)).templates;
 }
 
 export async function pickProjectFolder(signal?: AbortSignal) {

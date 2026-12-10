@@ -23,8 +23,8 @@ import {
   requestDeleteVariant,
   requestProject,
   requestRenameVariant,
+  type NewProjectOptions,
   type OpenProject,
-  type ProjectFormat,
 } from "@/shared/api/projects";
 import { ThemeControl } from "@/shared/theme/theme-control";
 import { ActionButton } from "@/shared/ui/action-button";
@@ -162,16 +162,16 @@ export function EditorScreen() {
     }
   }
 
-  async function loadProject(folder: string, format?: ProjectFormat) {
+  async function loadProject(folder: string, options?: NewProjectOptions) {
     if (projectRequestActive.current) return;
     try {
-      await changeProject(() => requestProject(folder, format));
+      await changeProject(() => requestProject(folder, options));
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "Не удалось открыть проект.");
     }
   }
 
-  async function pickFolder(format: ProjectFormat) {
+  async function pickFolder(options: NewProjectOptions) {
     const dialog = new AbortController();
     folderDialog.current = dialog;
     setPending("dialog");
@@ -180,7 +180,7 @@ export function EditorScreen() {
       const selected = await pickProjectFolder(dialog.signal);
       if (folderDialog.current === dialog && selected) {
         folderDialog.current = null;
-        await loadProject(selected, format);
+        await loadProject(selected, options);
       }
     } catch (error) {
       if (!dialog.signal.aborted) {

@@ -1,0 +1,159 @@
+<!doctype html>
+<!-- Adapted from nexu-io/html-video / Glitch Title (Apache-2.0). -->
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Глитч-титр</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #e6fcff;
+        background: #080915;
+        font-family: ui-monospace, monospace;
+      }
+      main {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: radial-gradient(ellipse at center, #202341, #080915 68%);
+      }
+      main::after {
+        content: "";
+        pointer-events: none;
+        position: absolute;
+        inset: 0;
+        z-index: 4;
+        background: repeating-linear-gradient(0deg, #06071180 0 2px, transparent 2px 6px);
+      }
+      .telemetry {
+        position: absolute;
+        display: flex;
+        justify-content: space-between;
+        gap: 1em;
+        inset: 8% 8% auto;
+        padding-bottom: 2vmin;
+        border-bottom: 1px solid #7990a9;
+        color: #9eb4c9;
+        font-size: 2.8vmin;
+      }
+      .signal {
+        color: #72fcff;
+      }
+      .title {
+        position: absolute;
+        inset: 22% 8%;
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        text-align: center;
+      }
+      h1 {
+        margin: 0;
+        max-width: 10ch;
+        font:
+          900 13.5vmin/0.87 system-ui,
+          sans-serif;
+        letter-spacing: -0.09em;
+        text-wrap: balance;
+        animation: glitch 5s both;
+      }
+      p {
+        margin: 4vmin 0 0;
+        color: #72fcff;
+        font-size: 3vmin;
+        letter-spacing: 0.12em;
+        animation: recover 0.45s 1.12s both;
+      }
+      .footer {
+        position: absolute;
+        inset: auto 8% 9%;
+        color: #93a2be;
+        font-size: 2.6vmin;
+      }
+      [data-format="9:16"] h1 {
+        font-size: 15vmin;
+      }
+      [data-format="9:16"] .telemetry {
+        align-items: flex-start;
+        font-size: 3vmin;
+      }
+      @keyframes glitch {
+        0% {
+          opacity: 0;
+          transform: translateX(-3%);
+        }
+        8%,
+        22%,
+        62% {
+          opacity: 1;
+          transform: translateX(0);
+          text-shadow:
+            -2px 0 #f2228c,
+            2px 0 #72fcff;
+        }
+        12%,
+        66% {
+          transform: translateX(2%);
+          text-shadow:
+            -12px 0 #f2228c,
+            10px 0 #72fcff;
+        }
+        17%,
+        71% {
+          transform: translateX(-1%);
+          text-shadow:
+            8px 0 #f2228c,
+            -5px 0 #72fcff;
+        }
+        78%,
+        100% {
+          transform: translateX(0);
+          text-shadow:
+            -2px 0 #f2228c,
+            2px 0 #72fcff;
+        }
+      }
+      @keyframes recover {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      data-format="16:9"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="5"
+      data-width="1920"
+      data-height="1080"
+      data-fps="30"
+      data-no-timeline
+    >
+      <div class="clip telemetry" id="status" data-start="0" data-duration="5" data-track-index="0">
+        <span>КАНАЛ / 01</span><span class="signal">● СИНХРОНИЗАЦИЯ</span>
+      </div>
+      <section
+        class="clip title"
+        id="glitch-title"
+        data-start="0"
+        data-duration="5"
+        data-track-index="1"
+      >
+        <h1>Сигнал найден</h1>
+        <p>СВЯЗЬ ВОССТАНОВЛЕНА</p>
+      </section>
+      <div class="clip footer" id="footer" data-start="0" data-duration="5" data-track-index="2">
+        RX ▃▅▆█ / 24 МГЦ
+      </div>
+    </main>
+  </body>
+</html>

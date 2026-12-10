@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Browser, ElementHandle, HTTPRequest, Page } from "puppeteer-core";
 import { api } from "../../apps/server/src/api";
@@ -36,6 +36,12 @@ async function fixtureResponse(
   chat: ChatState,
   gates?: { open: Promise<void>; preview: Promise<void> },
 ): Promise<Response> {
+  if (
+    request.method() === "GET" &&
+    (path === "/projects/templates" || path.startsWith("/projects/templates/"))
+  ) {
+    return api.request(path + new URL(request.url()).search);
+  }
   if (path === "/projects/open" && request.method() === "POST") {
     const body = await request.fetchPostData();
     const requested = JSON.parse(body ?? "{}").folder;
@@ -129,6 +135,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     action: (page: Page) => Promise<void>,
     chat = idleChat,
     gates?: { open: Promise<void>; preview: Promise<void> },
+    freshFolder?: string,
   ) {
     const context = await browser.createBrowserContext();
     try {
@@ -137,20 +144,24 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       page.setDefaultTimeout(12_000);
       await page.setViewport({ width: 1543, height: 900 });
       await page.evaluateOnNewDocument(
-        (site, activeFolder) => {
+        (site, fixtureFolder, restoreFolder) => {
           if (window.location.origin !== site || window.parent !== window) return;
           localStorage.setItem("bestgen.theme", "dark");
           if (localStorage.getItem("bestgen.workspace")) return;
           localStorage.setItem(
             "bestgen.workspace",
             JSON.stringify({
-              state: { activeFolder, recentFolders: [activeFolder] },
+              state: {
+                activeFolder: restoreFolder ? fixtureFolder : null,
+                recentFolders: [fixtureFolder],
+              },
               version: 0,
             }),
           );
         },
         origin,
-        folder,
+        freshFolder ?? folder,
+        !freshFolder,
       );
       await page.setRequestInterception(true);
       page.on("request", (request) => {
@@ -165,7 +176,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
             const response = await fixtureResponse(
               request,
               url.pathname.slice(prefix.length),
-              folder,
+              freshFolder ?? folder,
               chat,
               gates,
             );
@@ -197,21 +208,171 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     }
   }
 
+  const galleryFolder = await mkdtemp(join(folder, "gallery-"));
+  try {
+    await check(
+      "Project templates play in the gallery and populate a new project",
+      async (page) => {
+        await page.emulateMediaFeatures([
+          { name: "prefers-reduced-motion", value: "no-preference" },
+        ]);
+        await page.goto(origin, { waitUntil: "domcontentloaded" });
+        const gallery = () => page.locator('button[aria-label="Выбрать шаблон"]').click();
+        const figures = 'button[aria-label="Цифры"]';
+        const formatSelect = '[role="combobox"][aria-label="Формат нового проекта"]';
+        const closeGallery = 'button[aria-label="Закрыть галерею"]';
+        const hoverPlayer = `${figures} hyperframes-player`;
+        for (const format of ["16:9", "9:16"]) {
+          await page.locator(formatSelect).click();
+          await page.locator(`[role="option"][id$="-option-${format}"]`).click();
+          await page.waitForFunction(
+            (selector, format) => document.querySelector(selector)?.textContent?.startsWith(format),
+            {},
+            formatSelect,
+            format,
+          );
+          await gallery();
+          await page.waitForFunction(
+            (selector, portrait) => {
+              const poster = document.querySelector<HTMLImageElement>(selector);
+              return (
+                poster &&
+                poster.naturalWidth > 0 &&
+                (portrait
+                  ? poster.naturalHeight > poster.naturalWidth
+                  : poster.naturalWidth > poster.naturalHeight)
+              );
+            },
+            {},
+            `${figures} img`,
+            format === "9:16",
+          );
+          await page.hover(`${figures} img`);
+          await page.waitForFunction(
+            (selector, format) => {
+              const player = document.querySelector<
+                HTMLElement & { currentTime: number; muted: boolean }
+              >(selector);
+              const source = player?.getAttribute("src");
+              return (
+                player &&
+                source &&
+                new URL(source, location.href).searchParams.get("format") === format &&
+                player.muted &&
+                player.currentTime > 0.15 &&
+                player.parentElement &&
+                getComputedStyle(player.parentElement).opacity === "1"
+              );
+            },
+            {},
+            hoverPlayer,
+            format,
+          );
+          await page.hover('[data-slot="dialog-title"]');
+          await page.waitForSelector(hoverPlayer, { hidden: true });
+
+          if (format === "16:9") {
+            await page.keyboard.press("Escape");
+            await page.waitForSelector(closeGallery, { hidden: true });
+          }
+        }
+        await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+        await page.click(figures);
+        const playPreview = 'button[aria-label="Воспроизвести превью"]:enabled';
+        await page.locator(playPreview).click();
+        const frame = page
+          .frames()
+          .find((frame) => frame.url().includes("/templates/figures/preview"));
+        assert.ok(frame);
+        await frame.waitForFunction(() => {
+          const scene = document.querySelector("#scene-2");
+          return (
+            scene &&
+            getComputedStyle(scene).visibility === "visible" &&
+            getComputedStyle(scene).display !== "none"
+          );
+        });
+        await page.locator('button[aria-label="Приостановить превью"]').click();
+        const back = await page.waitForFunction(() =>
+          Array.from(document.querySelectorAll("button")).find(
+            (button) => button.textContent?.trim() === "К шаблонам",
+          ),
+        );
+        const backButton = back.asElement();
+        assert.ok(backButton);
+        await (await backButton.toElement("button")).click();
+        await page.waitForFunction(
+          () => document.activeElement?.getAttribute("aria-label") === "Цифры",
+        );
+        await page.keyboard.press("Escape");
+        await page.waitForSelector(closeGallery, { hidden: true });
+        await gallery();
+        await page.waitForSelector('button[aria-label="Начальный проект"]');
+        assert.equal(await page.$(`${figures}[aria-current="true"]`), null);
+        await page.focus('button[aria-label="Начальный проект"]');
+        await page.keyboard.press("Tab");
+        assert.equal(
+          await page.evaluate(() => document.activeElement?.getAttribute("aria-label")),
+          "Яркий анонс",
+        );
+        await page.click(figures);
+        const useTemplate = await page.waitForFunction(() =>
+          Array.from(document.querySelectorAll("button")).find(
+            (button) => button.textContent?.trim() === "Использовать шаблон",
+          ),
+        );
+        const confirm = useTemplate.asElement();
+        assert.ok(confirm);
+        await (await confirm.toElement("button")).click();
+        await page.locator('button[aria-label="Выбрать шаблон, текущий Цифры"]').wait();
+        await page.locator(manualProjectFolder).click();
+        await page.locator("#manual-project-path input").fill(galleryFolder);
+        await page.keyboard.press("Enter");
+        await page.waitForSelector('section[aria-label="Таймлайн"]', { visible: true });
+        const html = await readFile(join(galleryFolder, "index.html"), "utf8");
+        assert.match(html, /12 480/);
+        assert.match(html, /data-width="1080" data-height="1920"/);
+      },
+      idleChat,
+      undefined,
+      galleryFolder,
+    );
+  } finally {
+    await rm(galleryFolder, { recursive: true, force: true });
+  }
+
   const open = holdRequest();
   const waitingPreview = holdRequest();
   await check(
     "Saved project restores while a slow preview loads",
     async (page) => {
       try {
-        await page.goto(origin, { waitUntil: "domcontentloaded" });
-        await page.reload({ waitUntil: "domcontentloaded" });
+        const isProjectOpen = (request: HTTPRequest) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname === "/api/bestgen/projects/open";
+        await Promise.all([
+          page.waitForRequest(isProjectOpen),
+          page.goto(origin, { waitUntil: "domcontentloaded" }),
+        ]);
         await page.waitForSelector(loader, { visible: true });
         assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
         assert.equal(
           await page.evaluate(() => document.body.innerText.includes("Выбрать папку")),
           false,
         );
+        const restored = page.waitForResponse(
+          (response) => isProjectOpen(response.request()) && response.ok(),
+        );
+        const previewRequested = page.waitForRequest((request) => {
+          const path = new URL(request.url()).pathname;
+          return (
+            request.method() === "GET" &&
+            path.startsWith("/api/bestgen/preview/") &&
+            path.endsWith("/index.html")
+          );
+        });
         open.release();
+        await Promise.all([restored, previewRequested]);
         await page.waitForSelector(loader, { hidden: true });
         await page.waitForSelector('section[aria-label="Таймлайн"]', { visible: true });
         assert.equal(

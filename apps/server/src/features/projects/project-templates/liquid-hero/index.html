@@ -1,0 +1,250 @@
+<!doctype html>
+<!-- Adapted from nexu-io/html-video, frame-liquid-bg-hero (Apache-2.0). -->
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Жидкий свет</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        color: #fffaf6;
+      }
+      main {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: #19153d;
+      }
+      .field {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        background: radial-gradient(ellipse at 45% 45%, #463386, #19153d 76%);
+      }
+      .blob {
+        position: absolute;
+        width: 65vmin;
+        height: 65vmin;
+        border-radius: 50%;
+        filter: blur(9vmin);
+        mix-blend-mode: screen;
+        opacity: 0.8;
+      }
+      .one {
+        top: -25%;
+        left: -5%;
+        background: #9c76f3;
+        animation: drift-one 6s ease-in-out both;
+      }
+      .two {
+        right: -5%;
+        top: 4%;
+        background: #5253d6;
+        animation: drift-two 6s ease-in-out both;
+      }
+      .three {
+        bottom: -40%;
+        left: 34%;
+        background: #d3429c;
+        animation: drift-three 6s ease-in-out both;
+      }
+      .grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(#ffffff0b 1px, transparent 1px),
+          linear-gradient(90deg, #ffffff0b 1px, transparent 1px);
+        background-size: 7vmin 7vmin;
+      }
+      .top,
+      .bottom {
+        position: absolute;
+        left: 6%;
+        right: 6%;
+        display: flex;
+        justify-content: space-between;
+        font-size: 1.6vmin;
+        font-weight: 700;
+        letter-spacing: 0.15em;
+        text-transform: uppercase;
+        opacity: 0.72;
+      }
+      .top {
+        top: 8%;
+      }
+      .bottom {
+        bottom: 8%;
+      }
+      .hero {
+        position: absolute;
+        inset: 17% 10%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+      }
+      .eyebrow {
+        font-size: 1.8vmin;
+        letter-spacing: 0.2em;
+        font-weight: 700;
+        animation: rise 0.8s 0.15s both;
+      }
+      h1 {
+        margin: 2.5vmin 0;
+        max-width: 13ch;
+        font-size: 10vmin;
+        line-height: 0.96;
+        letter-spacing: -0.055em;
+        animation: rise 0.9s 0.35s both;
+      }
+      h1 em {
+        font-family: Georgia, serif;
+        font-weight: 400;
+      }
+      .description {
+        max-width: 34ch;
+        margin: 0;
+        font-size: 2.7vmin;
+        line-height: 1.4;
+        color: #eee3fb;
+        animation: rise 0.9s 0.65s both;
+      }
+      .pill {
+        margin-top: 4vmin;
+        padding: 1.4vmin 2.5vmin;
+        border: 1px solid #ffffff99;
+        border-radius: 100px;
+        font-size: 1.6vmin;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        animation: rise 0.8s 0.9s both;
+      }
+      [data-format="9:16"] .top,
+      [data-format="9:16"] .bottom {
+        left: 8%;
+        right: 8%;
+        font-size: 2.4vmin;
+      }
+      [data-format="9:16"] .top span:last-child,
+      [data-format="9:16"] .bottom span:last-child {
+        display: none;
+      }
+      [data-format="9:16"] .hero {
+        inset: 18% 8%;
+      }
+      [data-format="9:16"] .eyebrow {
+        font-size: 2.5vmin;
+      }
+      [data-format="9:16"] h1 {
+        font-size: 12vmin;
+      }
+      [data-format="9:16"] .description {
+        font-size: 4vmin;
+      }
+      [data-format="9:16"] .pill {
+        margin-top: 7vmin;
+        padding: 2.2vmin 4vmin;
+        font-size: 2.5vmin;
+      }
+      [data-format="9:16"] .blob {
+        width: 100vmin;
+        height: 100vmin;
+      }
+      @keyframes drift-one {
+        from {
+          transform: translate(-5%, -5%) scale(1);
+        }
+        to {
+          transform: translate(22%, 18%) scale(1.2);
+        }
+      }
+      @keyframes drift-two {
+        from {
+          transform: translate(5%, -10%);
+        }
+        to {
+          transform: translate(-18%, 15%) scale(1.12);
+        }
+      }
+      @keyframes drift-three {
+        from {
+          transform: translate(-10%, 0);
+        }
+        to {
+          transform: translate(20%, -25%) scale(1.15);
+        }
+      }
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(3vmin);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      data-format="16:9"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="6"
+      data-width="1920"
+      data-height="1080"
+      data-fps="30"
+      data-no-timeline
+    >
+      <div
+        class="clip field"
+        id="liquid-background"
+        data-start="0"
+        data-duration="6"
+        data-track-index="0"
+      >
+        <div class="blob one"></div>
+        <div class="blob two"></div>
+        <div class="blob three"></div>
+        <div class="grid"></div>
+      </div>
+      <header
+        class="clip top"
+        id="liquid-header"
+        data-start="0"
+        data-duration="6"
+        data-track-index="1"
+      >
+        <span>НОВАЯ ПЕРСПЕКТИВА</span><span>ИСТОРИИ В ДВИЖЕНИИ</span>
+      </header>
+      <section
+        class="clip hero"
+        id="liquid-hero"
+        data-start="0"
+        data-duration="6"
+        data-track-index="2"
+      >
+        <div class="eyebrow">ИДЕЯ · ФОРМА · ДВИЖЕНИЕ</div>
+        <h1>Пусть идеи <em>текут</em> свободно.</h1>
+        <p class="description">Пространство для историй, которые хочется увидеть.</p>
+        <div class="pill">НАЧНЁМ СОЗДАВАТЬ →</div>
+      </section>
+      <footer
+        class="clip bottom"
+        id="liquid-footer"
+        data-start="0"
+        data-duration="6"
+        data-track-index="3"
+      >
+        <span>СОЗДАНО ДЛЯ ВДОХНОВЕНИЯ</span><span>01 / 01</span>
+      </footer>
+    </main>
+  </body>
+</html>

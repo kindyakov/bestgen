@@ -4,7 +4,8 @@ import { basename, dirname, isAbsolute, join, parse } from "node:path";
 import { publishComposition, type CompositionSave } from "../compositions/composition-revisions";
 import { briefFiles } from "../video-brief/brief.service";
 import { isArchivedProjectFolder } from "./project-files";
-import { type ProjectFormat, starterComposition } from "./starter-composition";
+import { projectTemplateComposition, type ProjectTemplateId } from "./project-templates";
+import type { ProjectFormat } from "./starter-composition";
 
 const composeError = "Не удалось подготовить композицию HyperFrames";
 const openedProjects = new Map<string, { folder: string; name: string }>();
@@ -73,13 +74,16 @@ export function openSavedProject(
   startedAt: number,
   finishedAt = performance.now(),
 ) {
-  return openProject(folder, undefined, { source, startedAt, finishedAt });
+  return openProject(folder, { save: { source, startedAt, finishedAt } });
 }
 
 export async function openProject(
   input: string,
-  format: ProjectFormat = "9:16",
-  save?: CompositionSave,
+  {
+    format = "9:16",
+    template = "starter",
+    save,
+  }: { format?: ProjectFormat; template?: ProjectTemplateId; save?: CompositionSave } = {},
 ) {
   if (
     !isAbsolute(input) ||
@@ -99,7 +103,7 @@ export async function openProject(
   const entries = await readdir(root);
   if (entries.length === 0) {
     try {
-      await writeFile(index, starterComposition(format), { flag: "wx" });
+      await writeFile(index, projectTemplateComposition(template, format), { flag: "wx" });
     } catch (error) {
       if (!error || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST") {
         throw error;

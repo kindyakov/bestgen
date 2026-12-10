@@ -10,9 +10,10 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { ProjectFormat } from "@/shared/api/projects";
+import type { NewProjectOptions, ProjectFormat, ProjectTemplate } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { StudioSelect } from "@/shared/ui/studio-select";
+import { ProjectTemplateGallery } from "./project-template-gallery";
 
 export const projectFormats = [
   { value: "9:16", label: "9:16 · Вертикальный" },
@@ -32,14 +33,16 @@ export function ProjectPicker({
   folders: string[];
   pending?: "project" | "dialog";
   problem: string;
-  onOpen: (folder: string, format?: ProjectFormat) => void;
-  onChoose: (format: ProjectFormat) => void;
+  onOpen: (folder: string, options?: NewProjectOptions) => void;
+  onChoose: (options: NewProjectOptions) => void;
   onCancel: () => void;
 }) {
   const [path, setPath] = useState("");
   const [manual, setManual] = useState(false);
   const [format, setFormat] = useState<ProjectFormat>("9:16");
+  const [template, setTemplate] = useState<ProjectTemplate>();
   const pathInput = useRef<HTMLInputElement>(null);
+  const options = { format, template: template?.id };
   const opening = pending === "project";
 
   useEffect(() => {
@@ -90,7 +93,7 @@ export function ProjectPicker({
           <ActionButton
             intent="primary"
             disabled={Boolean(pending)}
-            onClick={() => onChoose(format)}
+            onClick={() => onChoose(options)}
             className="min-h-10"
           >
             <FolderOpen aria-hidden="true" className="size-4" /> Выбрать папку
@@ -118,7 +121,7 @@ export function ProjectPicker({
             }
             onSubmit={(event) => {
               event.preventDefault();
-              if (!opening && path.trim()) onOpen(path.trim(), format);
+              if (!opening && path.trim()) onOpen(path.trim(), options);
             }}
           >
             <Field name="folder" className="min-w-0 flex-[1_1_12rem]">
@@ -146,6 +149,12 @@ export function ProjectPicker({
               value={format}
               onChange={setFormat}
               options={projectFormats}
+            />
+            <ProjectTemplateGallery
+              disabled={Boolean(pending)}
+              format={format}
+              selected={template}
+              onSelect={setTemplate}
             />
           </div>
         </div>

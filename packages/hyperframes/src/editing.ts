@@ -3,7 +3,12 @@ import {
   extractCompositionMetadata as metadata,
   type TimelineElement,
 } from "@hyperframes/core";
-import { readMediaOffsetSeconds, readPlaybackRate, stampHfIdsInPlace } from "@hyperframes/parsers";
+import {
+  compositionRootSize,
+  readMediaOffsetSeconds,
+  readPlaybackRate,
+  stampHfIdsInPlace,
+} from "@hyperframes/parsers";
 import { DOMParser as SourceParser } from "linkedom";
 import {
   parse as parseDocument,
@@ -24,20 +29,76 @@ function parseWithDom<T>(operation: () => T) {
 
 export const parseHtml = (...args: Parameters<typeof parse>) => parseWithDom(() => parse(...args));
 
+export function compositionSize(html: string) {
+  const document = new SourceParser().parseFromString(html, "text/html");
+  return compositionRootSize(document.querySelector("[data-composition-id]"));
+}
+
+export function updateCompositionFrame(
+  html: string,
+  frame: { format: "9:16" | "16:9"; width: number; height: number },
+) {
+  const root = find(parseDocument(html, { sourceCodeLocationInfo: true }), (element) =>
+    Boolean(attribute(element, "data-composition-id")),
+  );
+  const location = root?.sourceCodeLocation;
+  if (!location?.startTag) throw new Error("Не найден корневой элемент композиции.");
+  const endOfTag =
+    location.startTag.endOffset - (html[location.startTag.endOffset - 2] === "/" ? 2 : 1);
+  return applyHtmlChanges(
+    html,
+    Object.entries({
+      "data-format": frame.format,
+      "data-width": frame.width,
+      "data-height": frame.height,
+    }).map(([name, value]) => {
+      const span = location.attrs?.[name];
+      return {
+        start: span?.startOffset ?? endOfTag,
+        end: span?.endOffset ?? endOfTag,
+        text: `${span ? "" : " "}${name}="${value}"`,
+      };
+    }),
+  );
+}
+
+export function insertHtmlBeforeClosing(html: string, tag: "body" | "html", markup: string) {
+  const document = parseDocument(html, { sourceCodeLocationInfo: true });
+  const closingOffset = (name: string) =>
+    find(document, (element) => element.tagName === name)?.sourceCodeLocation?.endTag?.startOffset;
+  const offset = closingOffset(tag) ?? closingOffset("html") ?? html.length;
+  return html.slice(0, offset) + markup + html.slice(offset);
+}
+
 type SceneClip = Pick<TimelineElement, "id" | "name" | "startTime" | "duration" | "zIndex"> & {
   type: "scene";
 };
 
 export function parseEditableTimeline(html: string) {
   const source = stampHfIdsInPlace(html);
-  const timeline = parseHtml(source);
-  const document = new SourceParser().parseFromString(source, "text/html");
-  const elements = document.querySelectorAll(
-    "audio[data-hf-id],video[data-hf-id],div[data-hf-id][data-bestgen-scene]",
-  ) as Iterable<{ getAttribute(name: string): string | null }>;
-  const authored = new Map(
-    Array.from(elements, (element) => [element.getAttribute("data-hf-id"), element]),
-  );
+  const document = parseDocument(source);
+  const authored = new Map<string, Element>();
+  const scenes = new Set<string>();
+  let normalized = false;
+  for (const element of htmlElements(document)) {
+    const id = attribute(element, "data-hf-id");
+    if (!id || attribute(element, "data-start") === undefined) continue;
+    authored.set(id, element);
+    if (attribute(element, "data-composition-id") !== undefined) continue;
+    const semanticClip =
+      ["section", "header", "footer", "article", "aside"].includes(element.tagName) &&
+      attribute(element, "class")?.split(/\s+/).includes("clip");
+    const type = attribute(element, "data-type");
+    const sceneName = attribute(element, "data-bestgen-scene");
+    if (sceneName === undefined && (!semanticClip || type !== undefined)) continue;
+    scenes.add(id);
+    if (type === undefined) {
+      // The upstream parser needs a recognized type to resolve timing for semantic HTML nodes.
+      element.attrs.push({ name: "data-type", value: "text" });
+      normalized = true;
+    }
+  }
+  const timeline = parseHtml(normalized ? serialize(document) : source);
   return {
     ...timeline,
     elements: timeline.elements.map(
@@ -49,13 +110,20 @@ export function parseEditableTimeline(html: string) {
       } => {
         const element = authored.get(clip.id);
         if (!element) return clip;
-        const sceneName = element.getAttribute("data-bestgen-scene")?.trim();
-        if (sceneName && clip.type === "text") {
-          const { id, startTime, duration, zIndex } = clip;
-          return { id, type: "scene", name: sceneName, startTime, duration, zIndex };
+        if (clip.type === "text") {
+          const text = editableTextElement(element);
+          if (scenes.has(clip.id) || !text) {
+            const { id, startTime, duration, zIndex } = clip;
+            const name = attribute(element, "data-bestgen-scene")?.trim() || clip.name;
+            return { id, type: "scene", name, startTime, duration, zIndex };
+          }
+          const content = text.childNodes
+            .map((node) => ("value" in node ? node.value : ""))
+            .join("");
+          return { ...clip, content };
         }
         if (clip.type !== "audio" && clip.type !== "video") return clip;
-        const readAttribute = (name: string) => element.getAttribute(name);
+        const readAttribute = (name: string) => attribute(element, name) ?? null;
         return {
           ...clip,
           playbackStart: readMediaOffsetSeconds(readAttribute),
@@ -93,8 +161,10 @@ export function updateElementInHtml(
     (element) => attribute(element, "data-hf-id") === id || attribute(element, "id") === id,
   );
   const location = target?.sourceCodeLocation;
-  if (!location?.startTag) throw new Error("Не найден исходный HTML элемента.");
+  if (!target || !location?.startTag) throw new Error("Не найден исходный HTML элемента.");
   const replacements: { start: number; end: number; text: string }[] = [];
+  const endOfTag =
+    location.startTag.endOffset - (source[location.startTag.endOffset - 2] === "/" ? 2 : 1);
   const offsetAttribute = location.attrs?.["data-playback-start"]
     ? "data-playback-start"
     : "data-media-start";
@@ -106,42 +176,67 @@ export function updateElementInHtml(
   ] as const) {
     if (value === undefined) continue;
     const span = location.attrs?.[name];
-    const endOfTag = location.startTag.endOffset - 1;
     replacements.push({
       start: span?.startOffset ?? endOfTag,
       end: span?.endOffset ?? endOfTag,
       text: `${span ? "" : " "}${name}="${value}"`,
     });
   }
-  if (updates.content !== undefined && location.endTag) {
+  const textLocation =
+    updates.content === undefined ? undefined : editableTextElement(target)?.sourceCodeLocation;
+  if (updates.content !== undefined && textLocation?.startTag && textLocation.endTag) {
     const escaped = updates.content
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
     replacements.push({
-      start: location.startTag.endOffset,
-      end: location.endTag.startOffset,
+      start: textLocation.startTag.endOffset,
+      end: textLocation.endTag.startOffset,
       text: escaped,
     });
   }
-  return replacements
+  return applyHtmlChanges(source, replacements);
+}
+
+function applyHtmlChanges(html: string, changes: { start: number; end: number; text: string }[]) {
+  return changes
     .sort((left, right) => right.start - left.start)
     .reduce(
       (result, change) => result.slice(0, change.start) + change.text + result.slice(change.end),
-      source,
+      html,
     );
 }
 
 type Node = DefaultTreeAdapterTypes.Node;
 type Element = DefaultTreeAdapterTypes.Element;
 
-function find(node: Node, test: (element: Element) => boolean): Element | undefined {
-  if ("attrs" in node && test(node)) return node;
+function* htmlElements(node: Node): Generator<Element> {
+  if ("attrs" in node) yield node;
   if ("childNodes" in node) {
-    for (const child of node.childNodes) {
-      const result = find(child, test);
-      if (result) return result;
-    }
+    for (const child of node.childNodes) yield* htmlElements(child);
+  }
+}
+
+function find(node: Node, test: (element: Element) => boolean): Element | undefined {
+  for (const element of htmlElements(node)) {
+    if (test(element)) return element;
+  }
+}
+
+function editableTextElement(element: Element): Element | undefined {
+  if (element.childNodes.every((node) => node.nodeName === "#text")) return element;
+  const isCaption = element.tagName === "p" || attribute(element, "data-type") === "text";
+  const children = element.childNodes.filter((node) =>
+    isCaption ? "attrs" in node : !("value" in node && !node.value.trim()),
+  );
+  const wrapper = children.length === 1 ? children[0] : undefined;
+  if (
+    wrapper &&
+    "attrs" in wrapper &&
+    ["span", "p", "strong", "em", "b", "i", "small"].includes(wrapper.tagName) &&
+    wrapper.childNodes.every((node) => node.nodeName === "#text")
+  ) {
+    return wrapper;
   }
 }
 

@@ -2,7 +2,20 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import {
+  compositionSize,
+  extractCompositionMetadata,
+  insertHtmlBeforeClosing,
+  parseEditableTimeline,
+} from "@bestgen/hyperframes/editing";
+import {
+  collectTemplatePosterManifest,
+  templatePosterManifestPath,
+} from "../../../scripts/template-preview-artifacts";
 import { api } from "../src/api";
+import { projectTemplateComposition } from "../src/features/projects/project-templates";
+import { adaptedProjectComposition } from "../src/features/projects/project-templates/adapted";
+import { projectFormats } from "../src/features/projects/starter-composition";
 import { tryLockProject } from "../src/features/projects/project.service";
 
 test("only the local studio can request the native Windows dialog", async () => {
@@ -40,6 +53,163 @@ test("an empty directory becomes a project with an isolated preview", async () =
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("the template gallery previews the composition saved to a new project", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-template-"));
+  const openTemplate = (template: string) =>
+    api.request("/projects/open", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ folder, format: "16:9", template }),
+    });
+  try {
+    const catalog = await api.request("/projects/templates");
+    expect(await catalog.json()).toMatchObject({
+      templates: expect.arrayContaining(
+        [{ id: "starter" }, { id: "title" }, { id: "explainer" }, { id: "figures" }].map(
+          (template) => expect.objectContaining(template),
+        ),
+      ),
+    });
+    const preview = await api.request("/projects/templates/figures/preview?format=16%3A9");
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get("content-security-policy")).toContain("sandbox allow-scripts;");
+    const previewHtml = await preview.text();
+    expect(previewHtml).toContain('data-width="1920" data-height="1080"');
+    expect(previewHtml).toContain('data-start="6" data-duration="3"');
+    expect((await api.request("/projects/templates/figures/preview?format=4%3A3")).status).toBe(
+      404,
+    );
+    expect((await openTemplate("unknown")).status).toBe(400);
+
+    expect((await openTemplate("figures")).status).toBe(200);
+    const index = await readFile(join(folder, "index.html"), "utf8");
+    expect(index).toContain("12 480");
+    expect(previewHtml).toContain(index.slice(0, index.lastIndexOf("</body>")));
+    expect((await openTemplate("title")).status).toBe(200);
+    expect(await readFile(join(folder, "index.html"), "utf8")).toBe(index);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("adapted templates publish both formats as standalone project HTML", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-adapted-"));
+  try {
+    const catalog = await (await api.request("/projects/templates")).json();
+    const adapted = (
+      catalog.templates as {
+        id: string;
+        duration: number;
+        previewUrls: Record<(typeof projectFormats)[number], string>;
+      }[]
+    ).filter(({ id }) => !["starter", "title", "explainer", "figures"].includes(id));
+    expect(adapted.map(({ id }) => id)).toEqual([
+      "bold-signal",
+      "light-leak-cinema",
+      "glitch-title",
+      "liquid-hero",
+      "editorial-chart",
+      "swiss-grid",
+      "bold-poster",
+      "text-cursor",
+      "logo-outro",
+    ]);
+    for (const { duration, previewUrls } of adapted) {
+      expect(duration).toBeGreaterThan(0);
+      for (const [format, width, height] of [
+        ["9:16", 1080, 1920],
+        ["16:9", 1920, 1080],
+      ] as const) {
+        const response = await api.request(previewUrls[format].replace("/api/bestgen", ""));
+        expect(response.status).toBe(200);
+        const html = await response.text();
+        const composition = html.match(/<main\b[^>]*>/i)?.[0];
+        expect(composition).toContain(`data-format="${format}"`);
+        expect(composition).toContain(`data-width="${width}"`);
+        expect(composition).toContain(`data-height="${height}"`);
+        expect(html).toContain("Apache License");
+      }
+    }
+
+    const result = await api.request("/projects/open", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ folder, format: "9:16", template: "bold-signal" }),
+    });
+    expect(result.status).toBe(200);
+    const project = await result.json();
+    expect(project.files.filter((file: string) => file.endsWith(".html"))).toEqual(["index.html"]);
+    const index = await readFile(join(folder, "index.html"), "utf8");
+    expect(index).toContain('data-format="9:16"');
+    expect(index).toContain("Пора показать главное.");
+    expect(index).toContain("Apache License");
+    expect(index).not.toContain("<script");
+    const spec = await (await api.request("/openapi.json")).json();
+    expect(
+      spec.paths["/projects/templates/{id}/preview"].get.responses["200"].content,
+    ).toHaveProperty("text/html");
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("all authored template clips are visible on the timeline in both formats", () => {
+  const clipCounts = {
+    starter: 2,
+    title: 3,
+    explainer: 3,
+    figures: 3,
+    "bold-signal": 3,
+    "light-leak-cinema": 2,
+    "glitch-title": 3,
+    "liquid-hero": 4,
+    "editorial-chart": 3,
+    "swiss-grid": 4,
+    "bold-poster": 5,
+    "text-cursor": 4,
+    "logo-outro": 3,
+  } as const;
+  for (const id of Object.keys(clipCounts) as (keyof typeof clipCounts)[]) {
+    for (const format of projectFormats) {
+      const { elements } = parseEditableTimeline(projectTemplateComposition(id, format));
+      expect(elements, `${id} ${format}`).toHaveLength(clipCounts[id]);
+    }
+  }
+});
+
+test("template dimensions are independent of attribute order and Swiss Grid carries its notice", () => {
+  const html = `<!doctype html><main data-height='1080' data-composition-id="main"
+  data-format='16:9' data-duration='7' data-width='1920'></main></html>`;
+  const portrait = adaptedProjectComposition(html, "9:16");
+  expect(compositionSize(portrait)).toMatchObject({ width: 1080, height: 1920 });
+  expect(extractCompositionMetadata(portrait).compositionDuration).toBe(7);
+  expect(portrait).toContain('data-format="9:16"');
+  expect(projectTemplateComposition("swiss-grid", "9:16")).toContain(
+    "Copyright © Hyperframes / heygen-com.",
+  );
+});
+
+test("notices and runtime markup support uppercase and omitted HTML end tags", () => {
+  const html =
+    "<!doctype html><HTML><BODY><!-- </body> --><main data-composition-id='main'></main></BODY></HTML>";
+  expect(adaptedProjectComposition(html, "16:9")).toMatch(/Apache License[\s\S]*-->\n<\/HTML>/);
+  expect(insertHtmlBeforeClosing(html, "body", "<script></script>")).toContain(
+    "<script></script></BODY>",
+  );
+  const implicitBodyEnd = "<!doctype html><html><body><main></main></html>";
+  expect(insertHtmlBeforeClosing(implicitBodyEnd, "body", "<script></script>")).toContain(
+    "<script></script></html>",
+  );
+});
+
+test("the template gallery posters match the shipped compositions", async () => {
+  const expected = await Bun.file(templatePosterManifestPath).json();
+  expect(
+    await collectTemplatePosterManifest(),
+    "Run bun scripts/update-template-previews.ts",
+  ).toEqual(expected);
 });
 
 test("projects can create, duplicate, and reopen independent video variants", async () => {

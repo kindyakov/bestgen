@@ -1,0 +1,252 @@
+<!doctype html>
+<!-- Adapted from nexu-io/html-video, frame-data-chart-nyt (Apache-2.0): https://github.com/nexu-io/html-video -->
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>История в цифрах</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #24211e;
+        background: #f6f3eb;
+        font-family: Arial, sans-serif;
+      }
+      main {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: #f6f3eb;
+      }
+      .headline {
+        position: absolute;
+        inset: 7% 7% auto;
+        animation: rise 0.7s 0.1s both;
+      }
+      .top,
+      .foot {
+        display: flex;
+        justify-content: space-between;
+        gap: 1em;
+        font-size: 2vmin;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      .top span:first-child,
+      h1 em,
+      .metric strong {
+        color: #a7352b;
+      }
+      h1 {
+        margin: 2.8vmin 0 1.5vmin;
+        max-width: 24ch;
+        font:
+          6.1vmin/1.04 Georgia,
+          serif;
+        letter-spacing: -0.035em;
+      }
+      .sub {
+        margin: 0;
+        color: #605853;
+        font-size: 2.55vmin;
+        line-height: 1.35;
+      }
+      .chart {
+        position: absolute;
+        inset: 32% 7% 15%;
+      }
+      .chart svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .grid {
+        fill: none;
+        stroke: #bfb6aa;
+        stroke-width: 1;
+      }
+      .axis {
+        fill: #605853;
+        font:
+          19px Arial,
+          sans-serif;
+      }
+      .line {
+        fill: none;
+        stroke: #9d3029;
+        stroke-width: 4;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-dasharray: 1400;
+        animation: draw 2s 0.55s ease-out both;
+      }
+      .area {
+        fill: #a7352b22;
+        animation: appear 0.7s 1.5s both;
+      }
+      .points {
+        animation: appear 0.5s 2s both;
+      }
+      .metric {
+        position: absolute;
+        inset: auto 7% 13%;
+        display: none;
+        align-items: baseline;
+        gap: 3vmin;
+        border-top: 1px solid #bfb6aa;
+        padding-top: 3vmin;
+        animation: rise 0.6s 2.2s both;
+      }
+      .metric strong {
+        font:
+          8.5vmin/0.95 Georgia,
+          serif;
+        white-space: nowrap;
+      }
+      .metric span {
+        color: #605853;
+        font-size: 3.2vmin;
+      }
+      .foot {
+        position: absolute;
+        inset: auto 7% 6%;
+        border-top: 1px solid #bfb6aa;
+        padding-top: 1.6vmin;
+        color: #605853;
+        font-size: 1.7vmin;
+      }
+      .foot span:last-child {
+        text-align: right;
+      }
+      [data-format="9:16"] h1 {
+        margin-top: 4.8vmin;
+        font-size: 10.1vmin;
+      }
+      [data-format="9:16"] .top,
+      [data-format="9:16"] .foot {
+        font-size: 2.4vmin;
+        line-height: 1.35;
+      }
+      [data-format="9:16"] .sub {
+        font-size: 3.6vmin;
+      }
+      [data-format="9:16"] .chart {
+        inset: 36% 7% 24%;
+      }
+      [data-format="9:16"] .metric {
+        display: flex;
+      }
+      @keyframes draw {
+        from {
+          stroke-dashoffset: 1400;
+        }
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+      @keyframes appear {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(2vmin);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      data-format="16:9"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="7"
+      data-width="1920"
+      data-height="1080"
+      data-fps="30"
+      data-no-timeline
+    >
+      <header
+        class="clip headline"
+        id="chart-heading"
+        data-start="0"
+        data-duration="7"
+        data-track-index="0"
+      >
+        <div class="top"><span>Городская среда · исследование</span><span>Данные / 01</span></div>
+        <h1>Город становится <em>ближе</em> к велосипедистам</h1>
+        <p class="sub">Протяжённость веломаршрутов, условный город, км</p>
+      </header>
+      <section
+        class="clip chart"
+        id="chart-visual"
+        data-start="0"
+        data-duration="7"
+        data-track-index="1"
+      >
+        <svg
+          viewBox="0 0 1000 355"
+          role="img"
+          aria-label="Пример данных: с 24 до 120 километров за пять лет"
+        >
+          <path class="grid" d="M65 45H965M65 125H965M65 205H965M65 285H965" />
+          <g class="axis">
+            <text x="10" y="50">120</text>
+            <text x="20" y="130">80</text>
+            <text x="20" y="210">40</text>
+            <text x="30" y="290">0</text>
+            <text x="65" y="325">2020</text>
+            <text x="280" y="325">2021</text>
+            <text x="500" y="325">2022</text>
+            <text x="720" y="325">2023</text>
+            <text x="920" y="325">2024</text>
+          </g>
+          <path class="area" d="M75 237 L295 211 L515 175 L735 113 L955 45 L955 285 L75 285 Z" />
+          <polyline class="line" points="75,237 295,211 515,175 735,113 955,45" />
+          <g class="points" fill="#9d3029">
+            <circle cx="75" cy="237" r="6" />
+            <circle cx="295" cy="211" r="6" />
+            <circle cx="515" cy="175" r="6" />
+            <circle cx="735" cy="113" r="6" />
+            <circle cx="955" cy="45" r="7" />
+            <text
+              x="940"
+              y="27"
+              text-anchor="end"
+              font-family="Arial"
+              font-weight="bold"
+              font-size="24"
+            >
+              120 км
+            </text>
+          </g>
+        </svg>
+      </section>
+      <div class="metric" aria-hidden="true">
+        <strong>×5</strong><span>Рост сети за пять лет</span>
+      </div>
+      <footer
+        class="clip foot"
+        id="chart-source"
+        data-start="0"
+        data-duration="7"
+        data-track-index="2"
+      >
+        <span>Источник: пример данных</span><span>Город / транспорт</span>
+      </footer>
+    </main>
+  </body>
+</html>

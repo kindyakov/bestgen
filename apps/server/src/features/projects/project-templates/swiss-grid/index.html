@@ -1,0 +1,232 @@
+<!doctype html>
+<!-- Adapted from nexu-io/html-video, frame-swiss-grid (Apache-2.0); originally heygen-com/Hyperframes registry/examples/swiss-grid (Apache-2.0). -->
+<!-- Copyright © Hyperframes / heygen-com. -->
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Город в движении</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: #10243a;
+        background: #f1f0eb;
+        font-family: Arial, sans-serif;
+      }
+      main {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: #f1f0eb;
+      }
+      .top,
+      .foot {
+        position: absolute;
+        display: flex;
+        justify-content: space-between;
+        gap: 1em;
+        font-size: 2vmin;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      .top {
+        inset: 7% 6% auto;
+        border-top: 1.2vmin solid;
+        padding-top: 1.5vmin;
+      }
+      .intro {
+        position: absolute;
+        inset: 20% 54% 17% 6%;
+        display: grid;
+        align-content: center;
+        animation: slide 0.65s 0.2s both;
+      }
+      .eyebrow {
+        color: #80600e;
+        font-size: 2vmin;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+      h1 {
+        margin: 2.4vmin 0;
+        font-size: 10vmin;
+        line-height: 0.88;
+        letter-spacing: -0.065em;
+        font-weight: 900;
+      }
+      p {
+        margin: 0;
+        font-size: 2.75vmin;
+        line-height: 1.35;
+        max-width: 27em;
+      }
+      .panel {
+        position: absolute;
+        inset: 22% 6% 20% 53%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        background: #10243a;
+        color: #f1f0eb;
+        padding: 4.5vmin;
+        animation: slide 0.65s 0.55s both;
+      }
+      .panel-label {
+        font-size: 2vmin;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      .number {
+        color: #f1bd42;
+        font-size: 16vmin;
+        font-weight: 900;
+        line-height: 0.8;
+        letter-spacing: -0.08em;
+      }
+      .detail {
+        max-width: 19em;
+        font-size: 2.65vmin;
+        line-height: 1.25;
+      }
+      .bars {
+        display: flex;
+        gap: 1vmin;
+      }
+      .bars i {
+        height: 1.2vmin;
+        flex: 1;
+        background: #f1bd42;
+        transform-origin: left;
+        animation: grow 0.7s 1.2s both;
+      }
+      .bars i:last-child {
+        background: #7b8995;
+        animation-delay: 1.5s;
+      }
+      .foot {
+        inset: auto 6% 7%;
+        border-top: 1px solid;
+        padding-top: 1.5vmin;
+      }
+      [data-format="9:16"] .top {
+        inset: 6% 7% auto;
+      }
+      [data-format="9:16"] .foot {
+        inset: auto 7% 7%;
+      }
+      [data-format="9:16"] .top,
+      [data-format="9:16"] .foot {
+        font-size: 2.55vmin;
+        line-height: 1.2;
+      }
+      [data-format="9:16"] .intro {
+        inset: 16% 7% 51%;
+        align-content: end;
+      }
+      [data-format="9:16"] .eyebrow {
+        font-size: 2.7vmin;
+      }
+      [data-format="9:16"] h1 {
+        font-size: 14vmin;
+        margin: 2.5vmin 0;
+      }
+      [data-format="9:16"] p {
+        font-size: 3.6vmin;
+      }
+      [data-format="9:16"] .panel {
+        inset: 55% 7% 14%;
+        padding: 5vmin;
+      }
+      [data-format="9:16"] .panel-label {
+        font-size: 2.8vmin;
+      }
+      [data-format="9:16"] .number {
+        font-size: 23vmin;
+      }
+      [data-format="9:16"] .detail {
+        font-size: 3.8vmin;
+      }
+      [data-format="9:16"] .bars i {
+        height: 1.8vmin;
+      }
+      @keyframes slide {
+        from {
+          opacity: 0;
+          transform: translateX(-3vmin);
+        }
+        to {
+          opacity: 1;
+          transform: translateX(0);
+        }
+      }
+      @keyframes grow {
+        from {
+          transform: scaleX(0);
+        }
+        to {
+          transform: scaleX(1);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      data-format="16:9"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="7"
+      data-width="1920"
+      data-height="1080"
+      data-fps="30"
+      data-no-timeline
+    >
+      <header
+        class="clip top"
+        id="grid-header"
+        data-start="0"
+        data-duration="7"
+        data-track-index="0"
+      >
+        <span>Городская лаборатория</span><span>Отчёт / 01</span>
+      </header>
+      <section
+        class="clip intro"
+        id="grid-intro"
+        data-start="0"
+        data-duration="7"
+        data-track-index="1"
+      >
+        <div class="eyebrow">Идеи для города</div>
+        <h1>ГОРОД<br />В ДВИЖЕНИИ</h1>
+        <p>Больше пространства для людей, встреч и новых маршрутов.</p>
+      </section>
+      <section
+        class="clip panel"
+        id="grid-stat"
+        data-start="0"
+        data-duration="7"
+        data-track-index="2"
+      >
+        <div class="panel-label">Пространство / 2026</div>
+        <div class="number">3 из 4</div>
+        <div class="detail">площадей проекта отведены пешеходам</div>
+        <div class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      </section>
+      <footer
+        class="clip foot"
+        id="grid-footer"
+        data-start="0"
+        data-duration="7"
+        data-track-index="3"
+      >
+        <span>Пример данных</span><span>01 — 04</span>
+      </footer>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,150 @@
+<!doctype html>
+<!-- Adapted from nexu-io/html-video / Bold Signal (Apache-2.0), based on Zara Zhang’s frontend-slides preset (MIT). -->
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Яркий анонс</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        color: #fff1e0;
+      }
+      main {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background: radial-gradient(ellipse at 75% 0, #382d39, #18161e 68%);
+      }
+      .chapter {
+        position: absolute;
+        top: 8%;
+        left: 8%;
+        font-weight: 850;
+        font-size: 15vmin;
+        line-height: 0.85;
+        letter-spacing: -0.09em;
+        animation: fall 0.75s both;
+      }
+      .chapter small {
+        font-size: 0.29em;
+        color: #ccafb9;
+        letter-spacing: 0;
+      }
+      .nav {
+        position: absolute;
+        left: 8%;
+        bottom: 11%;
+        font:
+          500 2.8vmin/1.7 ui-monospace,
+          monospace;
+        color: #e5c7d0;
+        animation: reveal 0.6s 0.35s both;
+      }
+      .card {
+        position: absolute;
+        inset: 14% 8% 12% 35%;
+        display: grid;
+        align-content: end;
+        padding: 5%;
+        border-radius: 3vmin;
+        color: #24120b;
+        background: #ff8c56;
+        animation: slide 0.9s 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      .card p {
+        font:
+          700 2.8vmin/1.2 ui-monospace,
+          monospace;
+        letter-spacing: 0.08em;
+      }
+      h1 {
+        margin: 0;
+        max-width: 10ch;
+        font-size: 10.1vmin;
+        line-height: 0.93;
+        letter-spacing: -0.08em;
+        text-wrap: balance;
+      }
+      .card > div {
+        animation: rise 0.75s 0.85s both;
+      }
+      [data-format="9:16"] .card {
+        inset: 30% 8% 12%;
+        padding: 7%;
+      }
+      [data-format="9:16"] .nav {
+        top: 19%;
+        bottom: auto;
+      }
+      [data-format="9:16"] h1 {
+        font-size: 12.5vmin;
+      }
+      @keyframes fall {
+        from {
+          opacity: 0;
+          transform: translateY(-45%);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+      @keyframes reveal {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+      @keyframes slide {
+        from {
+          transform: translateX(120%);
+        }
+        to {
+          transform: translateX(0);
+        }
+      }
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(28px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      data-format="16:9"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="6"
+      data-width="1920"
+      data-height="1080"
+      data-fps="30"
+      data-no-timeline
+    >
+      <div class="clip chapter" id="chapter" data-start="0" data-duration="6" data-track-index="0">
+        01<small> / 03</small>
+      </div>
+      <div class="clip nav" id="nav" data-start="0" data-duration="6" data-track-index="1">
+        ОБНОВЛЕНИЕ ⇢<br />ОБЗОР ⇢ ДЕТАЛИ
+      </div>
+      <section class="clip card" id="card" data-start="0" data-duration="6" data-track-index="2">
+        <div>
+          <p>ПРЕМЬЕРА · НОВЫЙ ВЫПУСК</p>
+          <h1>Пора показать главное.</h1>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

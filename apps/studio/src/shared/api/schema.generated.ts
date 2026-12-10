@@ -245,6 +245,131 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projects/templates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Шаблоны новых проектов */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              templates: {
+                /** @enum {string} */
+                id:
+                  | "starter"
+                  | "bold-signal"
+                  | "light-leak-cinema"
+                  | "glitch-title"
+                  | "liquid-hero"
+                  | "editorial-chart"
+                  | "swiss-grid"
+                  | "bold-poster"
+                  | "text-cursor"
+                  | "logo-outro"
+                  | "title"
+                  | "explainer"
+                  | "figures";
+                name: string;
+                description: string;
+                duration: number;
+                previewUrls: {
+                  "9:16": string;
+                  "16:9": string;
+                };
+                posterUrls: {
+                  "9:16": string;
+                  "16:9": string;
+                };
+              }[];
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/templates/{id}/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query: {
+          format: "9:16" | "16:9";
+        };
+        header?: never;
+        path: {
+          id:
+            | "starter"
+            | "bold-signal"
+            | "light-leak-cinema"
+            | "glitch-title"
+            | "liquid-hero"
+            | "editorial-chart"
+            | "swiss-grid"
+            | "bold-poster"
+            | "text-cursor"
+            | "logo-outro"
+            | "title"
+            | "explainer"
+            | "figures";
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description HTML предпросмотра шаблона */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "text/html": string;
+          };
+        };
+        /** @description Шаблон или формат недоступен */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "text/plain": string;
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projects/{id}/variant": {
     parameters: {
       query?: never;
@@ -781,6 +906,21 @@ export interface paths {
              * @enum {string}
              */
             format?: "9:16" | "16:9";
+            /** @enum {string} */
+            template?:
+              | "starter"
+              | "bold-signal"
+              | "light-leak-cinema"
+              | "glitch-title"
+              | "liquid-hero"
+              | "editorial-chart"
+              | "swiss-grid"
+              | "bold-poster"
+              | "text-cursor"
+              | "logo-outro"
+              | "title"
+              | "explainer"
+              | "figures";
           };
         };
       };
