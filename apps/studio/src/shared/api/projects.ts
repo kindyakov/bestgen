@@ -4,18 +4,33 @@ type OpenOperation = paths["/projects/open"]["post"];
 type OpenProjectBody = OpenOperation["requestBody"]["content"]["application/json"];
 export type ProjectFormat = NonNullable<OpenProjectBody["format"]>;
 export type OpenProject = OpenOperation["responses"][200]["content"]["application/json"];
+type VariantsOperation = paths["/projects/{id}/variants"];
+type CurrentVariantOperation = paths["/projects/{id}/variant"];
+export type ProjectVariant =
+  VariantsOperation["get"]["responses"][200]["content"]["application/json"]["variants"][number];
+export type CreateVariant = VariantsOperation["post"]["requestBody"]["content"]["application/json"];
 type PickFolderResult =
   paths["/projects/pick-folder"]["post"]["responses"][200]["content"]["application/json"];
 
-async function postProjectRequest<T>(
-  action: "open" | "pick-folder",
-  body: object,
+export function projectFileUrl(previewUrl: string, file: string) {
+  return (
+    previewUrl.slice(0, previewUrl.lastIndexOf("/") + 1) +
+    file.split("/").map(encodeURIComponent).join("/")
+  );
+}
+
+async function projectRequest<T>(
+  action: string,
+  body?: object,
   signal?: AbortSignal,
+  method = body ? "POST" : "GET",
 ): Promise<T> {
   const response = await fetch(`/api/bestgen/projects/${action}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    method,
+    ...(body && {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
     signal,
   });
   if (!response.ok) {
@@ -31,9 +46,27 @@ export async function requestProject(
   signal?: AbortSignal,
 ): Promise<OpenProject> {
   const body: OpenProjectBody = { folder, format };
-  return postProjectRequest<OpenProject>("open", body, signal);
+  return projectRequest<OpenProject>("open", body, signal);
 }
 
 export async function pickProjectFolder(signal?: AbortSignal) {
-  return (await postProjectRequest<PickFolderResult>("pick-folder", {}, signal)).folder;
+  return (await projectRequest<PickFolderResult>("pick-folder", {}, signal)).folder;
+}
+
+export async function requestProjectVariants(id: string, signal?: AbortSignal) {
+  return (await projectRequest<{ variants: ProjectVariant[] }>(`${id}/variants`, undefined, signal))
+    .variants;
+}
+
+export function requestCreateVariant(id: string, input: CreateVariant) {
+  return projectRequest<OpenProject>(`${id}/variants`, input);
+}
+
+export function requestRenameVariant(id: string, name: string) {
+  type Result = CurrentVariantOperation["patch"]["responses"][200]["content"]["application/json"];
+  return projectRequest<Result>(`${id}/variant`, { name }, undefined, "PATCH");
+}
+
+export function requestDeleteVariant(id: string) {
+  return projectRequest<OpenProject>(`${id}/variant`, undefined, undefined, "DELETE");
 }

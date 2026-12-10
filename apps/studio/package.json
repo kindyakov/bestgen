@@ -21,6 +21,7 @@
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "streamdown": "2.8.1",
     "zustand": "5.1.0"
   },
   "devDependencies": {

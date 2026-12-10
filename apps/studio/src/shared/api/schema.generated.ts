@@ -245,6 +245,440 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projects/{id}/variant": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Основной ролик после удаления варианта */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              projectId: string;
+              name: string;
+              folder: string;
+              files: string[];
+              revision: string;
+              previewUrl: string;
+              videoPreviewUrl?: string;
+              variant?: {
+                name: string;
+                projectFolder: string;
+                projectName: string;
+              };
+            };
+          };
+        };
+        /** @description Неверное название варианта */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант уже существует или папка недоступна */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Ошибки композиции */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Ошибка файловой системы */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    patch: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            name: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Название варианта */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              name: string;
+              variant: {
+                name: string;
+                projectFolder: string;
+                projectName: string;
+              };
+            };
+          };
+        };
+        /** @description Неверное название варианта */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант уже существует или папка недоступна */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Ошибки композиции */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Ошибка файловой системы */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    trace?: never;
+  };
+  "/projects/{id}/variants": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Варианты проекта */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              variants: {
+                name: string;
+                folder: string;
+              }[];
+            };
+          };
+        };
+        /** @description Неверное название варианта */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант уже существует или папка недоступна */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Ошибки композиции */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Ошибка файловой системы */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            name: string;
+            /** @enum {string} */
+            mode: "new" | "duplicate";
+            /** @enum {string} */
+            format?: "9:16" | "16:9";
+          };
+        };
+      };
+      responses: {
+        /** @description Открытый вариант проекта */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              projectId: string;
+              name: string;
+              folder: string;
+              files: string[];
+              revision: string;
+              previewUrl: string;
+              videoPreviewUrl?: string;
+              variant?: {
+                name: string;
+                projectFolder: string;
+                projectName: string;
+              };
+            };
+          };
+        };
+        /** @description Неверное название варианта */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант уже существует или папка недоступна */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Ошибки композиции */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Ошибка файловой системы */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/preview/{projectId}/{revision}/player-ready": {
     parameters: {
       query?: never;
@@ -365,6 +799,11 @@ export interface paths {
               revision: string;
               previewUrl: string;
               videoPreviewUrl?: string;
+              variant?: {
+                name: string;
+                projectFolder: string;
+                projectName: string;
+              };
             };
           };
         };
@@ -1041,6 +1480,11 @@ export interface paths {
               revision: string;
               previewUrl: string;
               videoPreviewUrl?: string;
+              variant?: {
+                name: string;
+                projectFolder: string;
+                projectName: string;
+              };
             };
           };
         };
@@ -1169,6 +1613,11 @@ export interface paths {
               revision: string;
               previewUrl: string;
               videoPreviewUrl?: string;
+              variant?: {
+                name: string;
+                projectFolder: string;
+                projectName: string;
+              };
             };
           };
         };
@@ -1380,6 +1829,89 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/narration/settings/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            model: string;
+            voice: string;
+            apiKey?: string;
+            /** @enum {string} */
+            provider: "routerai" | "polza";
+            includeAudio?: boolean;
+          };
+        };
+      };
+      responses: {
+        /** @description Результат проверки с MP3 при запросе предпрослушивания */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              model: string;
+              voice: string;
+              audioBase64?: string;
+            };
+          };
+        };
+        /** @description Недопустимые настройки озвучки */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проверка озвучки не прошла */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projects/{id}/narration/synthesize": {
     parameters: {
       query?: never;
@@ -1416,6 +1948,11 @@ export interface paths {
               revision: string;
               previewUrl: string;
               videoPreviewUrl?: string;
+              variant?: {
+                name: string;
+                projectFolder: string;
+                projectName: string;
+              };
             };
           };
         };
@@ -1514,6 +2051,11 @@ export interface paths {
               revision: string;
               previewUrl: string;
               videoPreviewUrl?: string;
+              variant?: {
+                name: string;
+                projectFolder: string;
+                projectName: string;
+              };
             };
           };
         };
@@ -1787,6 +2329,11 @@ export interface paths {
                 revision: string;
                 previewUrl: string;
                 videoPreviewUrl?: string;
+                variant?: {
+                  name: string;
+                  projectFolder: string;
+                  projectName: string;
+                };
               };
             };
           };
@@ -2654,6 +3201,11 @@ export interface paths {
                     revision: string;
                     previewUrl: string;
                     videoPreviewUrl?: string;
+                    variant?: {
+                      name: string;
+                      projectFolder: string;
+                      projectName: string;
+                    };
                   };
                 }
               | {

@@ -1,12 +1,37 @@
 "use client";
 
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { RefreshCw, Save } from "lucide-react";
+import { Eye, Pencil, RefreshCw, Save } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
+import type { Components } from "streamdown";
 import { type BriefDocument, type BriefField, readBrief, updateBrief } from "@/shared/api/brief";
 import { ActionButton } from "@/shared/ui/action-button";
 
 export const briefLabels = { scenario: "Сценарий", design: "Дизайн", narration: "Текст диктора" };
+const Markdown = dynamic(() => import("streamdown").then(({ Streamdown }) => Streamdown), {
+  ssr: false,
+  loading: () => (
+    <p role="status" className="text-sm text-subtle">
+      Готовим просмотр…
+    </p>
+  ),
+});
+const markdownComponents: Components = {
+  img: ({ src, alt }) =>
+    typeof src === "string" && /^https?:\/\//i.test(src) ? (
+      <a href={src} target="_blank" rel="noreferrer" className="text-focus underline">
+        {alt || "Открыть изображение"}
+      </a>
+    ) : (
+      <span className="text-subtle">{alt || "Изображение"}</span>
+    ),
+};
+
+const tabClass =
+  "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border border-transparent px-2.5 text-xs font-semibold whitespace-nowrap text-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-focus data-selected:border-edge data-selected:bg-raised data-selected:text-ink";
+
 const documents = {
   scenario: {
     file: "scenario.md",
@@ -38,6 +63,7 @@ export function BriefPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const previewRef = useRef<HTMLDivElement>(null);
   const dirtyNow = useRef(false);
   dirtyNow.current = Boolean(document && draft !== document.text);
 
@@ -49,6 +75,7 @@ export function BriefPanel({
         if (active && !dirtyNow.current) {
           setDocument(result);
           setDraft(result.text);
+          setError("");
         }
       })
       .catch((failure) => {
@@ -88,8 +115,9 @@ export function BriefPanel({
     }
   }
 
+  if (!visible) return null;
+
   const dirty = Boolean(document && draft !== document.text);
-  const inputId = `brief-${field}`;
   const { file, placeholder } = documents[field];
   return (
     <section
@@ -101,20 +129,67 @@ export function BriefPanel({
         }
       }}
     >
-      <Textarea
-        id={inputId}
-        aria-label={briefLabels[field]}
-        spellCheck
-        rows={field === "narration" ? 6 : 14}
-        placeholder={placeholder}
-        value={draft}
-        disabled={!document || saving}
-        onValueChange={(value) => {
-          setDraft(value);
-          setSaved(false);
-        }}
-        className="block min-h-40 max-h-[52dvh] w-full resize-y rounded-none border-0 bg-panel px-5 py-5 sm:px-8 text-base leading-7 text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
-      />
+      <Tabs defaultValue="preview">
+        <div className="border-b border-edge bg-panel px-5 py-2.5 sm:px-8">
+          <TabsList
+            aria-label="Режим документа"
+            className="inline-flex max-w-full items-center gap-1 rounded-lg border border-edge bg-canvas p-0.5"
+          >
+            <TabsTab value="preview" className={tabClass}>
+              <Eye aria-hidden="true" className="size-3.5" /> Просмотр
+            </TabsTab>
+            <TabsTab value="edit" className={tabClass}>
+              <Pencil aria-hidden="true" className="size-3.5" /> Редактирование
+            </TabsTab>
+          </TabsList>
+        </div>
+        <TabsPanel
+          value="preview"
+          className="bestgen-chat wd-root min-h-40 bg-panel px-5 py-5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus sm:px-8"
+        >
+          <div ref={previewRef} className="mx-auto w-full max-w-3xl">
+            {draft.trim() ? (
+              <Markdown
+                mode="static"
+                shikiTheme={["github-light", "github-dark"]}
+                components={markdownComponents}
+                tableMaxHeight={0}
+                codeBlockMaxHeight={0}
+                portal={() =>
+                  previewRef.current?.closest<HTMLElement>("[data-studio-overlay]") ?? null
+                }
+                className={`[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 ${field === "narration" ? "[&_p]:whitespace-pre-line" : ""}`}
+              >
+                {draft}
+              </Markdown>
+            ) : document ? (
+              <p className="text-sm text-subtle">Документ пока пуст.</p>
+            ) : !error ? (
+              <p role="status" className="text-sm text-subtle">
+                Загружаем документ…
+              </p>
+            ) : null}
+          </div>
+        </TabsPanel>
+        <TabsPanel
+          value="edit"
+          className="focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+        >
+          <Textarea
+            aria-label={briefLabels[field]}
+            spellCheck
+            rows={field === "narration" ? 6 : 14}
+            placeholder={placeholder}
+            value={draft}
+            disabled={!document || saving}
+            onValueChange={(value) => {
+              setDraft(value);
+              setSaved(false);
+            }}
+            className="block min-h-40 max-h-[52dvh] w-full resize-y rounded-none border-0 bg-panel px-5 py-5 font-mono text-sm leading-6 text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus sm:px-8"
+          />
+        </TabsPanel>
+      </Tabs>
       <div className="flex flex-wrap items-center gap-2 border-t border-edge bg-canvas px-5 py-3 sm:px-8">
         <span className="mr-auto text-xs text-subtle">{dirty ? "Есть изменения" : file}</span>
         <ActionButton

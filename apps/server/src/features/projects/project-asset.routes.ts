@@ -55,7 +55,13 @@ export function registerProjectAssetRoutes(api: OpenAPIHono) {
           400,
         );
       const directory = join(project.folder, "assets");
-      await mkdir(directory, { recursive: true });
+      try {
+        await mkdir(directory);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT") return c.json({ message: "Папка проекта недоступна." }, 404);
+        if (code !== "EEXIST") throw error;
+      }
       if (!(await lstat(directory)).isDirectory())
         return c.json({ message: "assets должна быть папкой внутри проекта." }, 409);
       const { name, ext } = parse(file.name);

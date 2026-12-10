@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 const internalPaths = new Set([".git", ".bestgen", ".bestgen-library", "node_modules"]);
 export function isProjectInput(name: string) {
@@ -27,6 +27,26 @@ export function projectPath(folder: string, file: string) {
 }
 
 const updates = new Set<string>();
+const archivedFolders = new Set<string>();
+
+export function isArchivedProjectFolder(folder: string) {
+  return archivedFolders.has(resolve(folder));
+}
+
+export async function archiveProjectFolder(folder: string, destination: string) {
+  const root = resolve(folder);
+  if (archivedFolders.has(root) || [...updates].some((file) => file.startsWith(`${root}${sep}`))) {
+    return false;
+  }
+  archivedFolders.add(root);
+  try {
+    await rename(root, destination);
+    return true;
+  } catch (error) {
+    archivedFolders.delete(root);
+    throw error;
+  }
+}
 
 export async function writeProjectFile(
   folder: string,
@@ -35,7 +55,7 @@ export async function writeProjectFile(
   expected?: string,
 ) {
   const path = projectPath(folder, file);
-  if (updates.has(path)) return false;
+  if (isArchivedProjectFolder(folder) || updates.has(path)) return false;
   updates.add(path);
   const temporary = join(dirname(path), `.bestgen-write-${randomUUID()}.tmp`);
   try {

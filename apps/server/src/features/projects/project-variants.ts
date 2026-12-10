@@ -1,0 +1,220 @@
+import { randomUUID } from "node:crypto";
+import { copyFile, lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { compositionSnapshot } from "../compositions/composition-revisions";
+import {
+  archiveProjectFolder,
+  isProjectInput,
+  projectPath,
+  writeProjectFile,
+} from "./project-files";
+import {
+  defaultVariantName,
+  describeVariant,
+  findProject,
+  forgetProject,
+  openProject,
+  ProjectError,
+  projectVariant,
+  readVariantName,
+  tryLockProject,
+  variantNameFile,
+} from "./project.service";
+import { type ProjectFormat, starterComposition } from "./starter-composition";
+
+const reservedName = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
+const changingVariants = new Set<string>();
+
+async function fileInfo(path: string) {
+  return lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+}
+
+async function variantStorage(projectFolder: string, create = false, directory = "variants") {
+  const storage = join(projectFolder, ".bestgen");
+  const variants = join(storage, directory);
+  for (const path of [storage, variants]) {
+    if (create) {
+      await mkdir(path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      });
+    }
+    const info = await fileInfo(path);
+    if (!info) return undefined;
+    if (!info.isDirectory()) throw new ProjectError(409, "Папка вариантов проекта недоступна.");
+  }
+  return variants;
+}
+
+async function variantProject(projectId: string) {
+  const project = findProject(projectId);
+  if (!project) throw new ProjectError(404, "Проект не найден.");
+  const projectFolder = projectVariant(project.folder)?.projectFolder ?? project.folder;
+  if (!(await fileInfo(join(projectFolder, "index.html")))?.isFile()) {
+    throw new ProjectError(404, "Основной ролик проекта не найден.");
+  }
+  return { project, projectFolder };
+}
+
+export async function listProjectVariants(projectId: string) {
+  const { projectFolder } = await variantProject(projectId);
+  return { variants: await variantsIn(projectFolder) };
+}
+
+async function variantsIn(projectFolder: string) {
+  const main = {
+    name: await readVariantName(projectFolder, defaultVariantName),
+    folder: projectFolder,
+  };
+  const variants: { name: string; folder: string }[] = [];
+  const storage = await variantStorage(projectFolder);
+  if (!storage) return [main];
+  const entries = await readdir(storage, { withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const folder = join(storage, entry.name);
+    if ((await fileInfo(join(folder, "index.html")))?.isFile())
+      variants.push({ name: await readVariantName(folder, entry.name), folder });
+  }
+  variants.sort((left, right) => left.name.localeCompare(right.name, "ru", { numeric: true }));
+  return [main, ...variants];
+}
+
+function parseVariantName(value: string, main = false) {
+  const name = value.trim();
+  if (
+    !name ||
+    name.length > 72 ||
+    name.endsWith(".") ||
+    /[<>:"/\\|?*\p{Cc}]/u.test(name) ||
+    reservedName.test(name) ||
+    !isProjectInput(name) ||
+    (!main && name.toLowerCase() === defaultVariantName.toLowerCase())
+  ) {
+    throw new ProjectError(
+      400,
+      "Укажите другое название варианта без символов, запрещённых в именах папок.",
+    );
+  }
+  return name;
+}
+
+async function changeVariants<T>(
+  projectId: string,
+  run: (source: Awaited<ReturnType<typeof variantProject>>) => Promise<T>,
+) {
+  const source = await variantProject(projectId);
+  if (changingVariants.has(source.projectFolder)) {
+    throw new ProjectError(409, "Подождите завершения текущего действия с вариантом.");
+  }
+  changingVariants.add(source.projectFolder);
+  try {
+    return await run(source);
+  } finally {
+    changingVariants.delete(source.projectFolder);
+  }
+}
+
+async function ensureUniqueName(projectFolder: string, name: string, exceptFolder?: string) {
+  const variants = await variantsIn(projectFolder);
+  if (
+    variants.some(
+      (variant) =>
+        variant.folder !== exceptFolder && variant.name.toLowerCase() === name.toLowerCase(),
+    )
+  ) {
+    throw new ProjectError(409, "Вариант с таким названием уже есть.");
+  }
+}
+
+async function saveVariantName(folder: string, name: string) {
+  if (!(await writeProjectFile(folder, variantNameFile, name))) {
+    throw new ProjectError(409, "Не удалось сохранить название варианта.");
+  }
+}
+
+export function createProjectVariant(
+  projectId: string,
+  input: { name: string; mode: "new" | "duplicate"; format?: ProjectFormat },
+) {
+  const name = parseVariantName(input.name);
+  return changeVariants(projectId, async ({ project, projectFolder }) => {
+    await ensureUniqueName(projectFolder, name);
+    const source = input.mode === "duplicate" ? await openProject(project.folder) : undefined;
+    const snapshot = source && compositionSnapshot(source.projectId, source.revision);
+    if (source && !snapshot)
+      throw new ProjectError(409, "Не удалось подготовить копию текущего ролика.");
+    const storage = await variantStorage(projectFolder, true);
+    if (!storage) throw new ProjectError(409, "Папка вариантов проекта недоступна.");
+    const folder = projectPath(storage, randomUUID());
+    await mkdir(folder);
+    try {
+      await saveVariantName(folder, name);
+      let html: string | Buffer = starterComposition(input.format ?? "9:16");
+      if (source && snapshot) {
+        for (const file of source.files) {
+          if (file === "index.html") continue;
+          const destination = projectPath(folder, file);
+          await mkdir(dirname(destination), { recursive: true });
+          await copyFile(projectPath(snapshot, file), destination);
+        }
+        html = await readFile(join(snapshot, "index.html"));
+      }
+      if (!(await writeProjectFile(folder, "index.html", html))) {
+        throw new ProjectError(409, "Не удалось сохранить композицию варианта.");
+      }
+      return await openProject(folder);
+    } catch (error) {
+      await rm(folder, { recursive: true, force: true, maxRetries: 2 });
+      throw error;
+    }
+  });
+}
+
+export function renameProjectVariant(projectId: string, value: string) {
+  return changeVariants(projectId, async ({ project, projectFolder }) => {
+    const name = parseVariantName(value, project.folder === projectFolder);
+    await ensureUniqueName(projectFolder, name, project.folder);
+    if (!(await fileInfo(join(project.folder, "index.html")))?.isFile()) {
+      throw new ProjectError(404, "Вариант не найден.");
+    }
+    await saveVariantName(project.folder, name);
+    return describeVariant(projectId, project.folder, name);
+  });
+}
+
+export function deleteProjectVariant(projectId: string) {
+  return changeVariants(projectId, async ({ project, projectFolder }) => {
+    if (project.folder === projectFolder) {
+      throw new ProjectError(409, "Основной ролик нельзя удалить из проекта.");
+    }
+    const unlock = tryLockProject(projectId);
+    if (!unlock) throw new ProjectError(409, "Дождитесь завершения активной правки агента.");
+    try {
+      const storage = await variantStorage(projectFolder);
+      if (
+        !storage ||
+        dirname(project.folder) !== storage ||
+        !(await fileInfo(join(project.folder, "index.html")))?.isFile()
+      ) {
+        throw new ProjectError(404, "Вариант не найден.");
+      }
+      const main = await openProject(projectFolder);
+      const archive = await variantStorage(projectFolder, true, "deleted-variants");
+      if (!archive) throw new ProjectError(409, "Архив проекта недоступен.");
+      const originalPath = projectPath(archive, basename(project.folder));
+      const destination = (await fileInfo(originalPath))
+        ? projectPath(archive, randomUUID())
+        : originalPath;
+      if (!(await archiveProjectFolder(project.folder, destination))) {
+        throw new ProjectError(409, "Вариант сейчас сохраняется. Повторите удаление.");
+      }
+      forgetProject(projectId);
+      return main;
+    } finally {
+      unlock();
+    }
+  });
+}

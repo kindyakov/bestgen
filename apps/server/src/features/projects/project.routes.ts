@@ -9,8 +9,14 @@ import {
 } from "../compositions/composition-revisions";
 import { prepareVideoPreview, videoPreviewReadyAt } from "../compositions/video-preview.service";
 import { binary, jsonBody, jsonResponse } from "../../infrastructure/openapi";
-import { openProjectSchema } from "./project.contract";
+import { openProjectSchema, projectVariantSchema } from "./project.contract";
 import { registerProjectAssetRoutes } from "./project-asset.routes";
+import {
+  createProjectVariant,
+  deleteProjectVariant,
+  listProjectVariants,
+  renameProjectVariant,
+} from "./project-variants";
 import { registerProjectWatchRoutes } from "./project-watch.routes";
 import { openProject, ProjectError } from "./project.service";
 import { projectFormats } from "./starter-composition";
@@ -103,9 +109,129 @@ const previewPolicy = [
   "form-action 'none'",
 ].join("; ");
 
+const variantsPath = "/projects/{id}/variants";
+const currentVariantPath = "/projects/{id}/variant";
+const variantParams = z.object({ id: z.string() });
+const variantErrors = {
+  400: errorResponse("Неверное название варианта"),
+  403: errorResponse("Запрос не из локальной студии"),
+  404: errorResponse("Проект не найден"),
+  409: errorResponse("Вариант уже существует или папка недоступна"),
+  422: errorResponse("Ошибки композиции"),
+  500: errorResponse("Ошибка файловой системы"),
+};
+
 export function registerProjectRoutes(api: OpenAPIHono) {
   registerProjectAssetRoutes(api);
   registerProjectWatchRoutes(api);
+  api.openapi(
+    createRoute({
+      method: "patch",
+      path: currentVariantPath,
+      request: {
+        params: variantParams,
+        body: jsonBody(z.object({ name: z.string().trim().min(1).max(72) })),
+      },
+      responses: {
+        200: jsonResponse(
+          z.object({ name: z.string(), variant: projectVariantSchema }),
+          "Название варианта",
+        ),
+        ...variantErrors,
+      },
+    }),
+    async (c) => {
+      if (!allowsLocalRequest(c.req.header("Origin")))
+        return c.json({ message: "Откройте проект из локальной студии Bestgen." }, 403);
+      try {
+        return c.json(
+          await renameProjectVariant(c.req.valid("param").id, c.req.valid("json").name),
+          200,
+        );
+      } catch (error) {
+        if (error instanceof ProjectError) return c.json({ message: error.message }, error.status);
+        return c.json({ message: "Не удалось переименовать вариант." }, 500);
+      }
+    },
+  );
+  api.openapi(
+    createRoute({
+      method: "delete",
+      path: currentVariantPath,
+      request: { params: variantParams },
+      responses: {
+        200: jsonResponse(openProjectSchema, "Основной ролик после удаления варианта"),
+        ...variantErrors,
+      },
+    }),
+    async (c) => {
+      if (!allowsLocalRequest(c.req.header("Origin")))
+        return c.json({ message: "Откройте проект из локальной студии Bestgen." }, 403);
+      try {
+        return c.json(await deleteProjectVariant(c.req.valid("param").id), 200);
+      } catch (error) {
+        if (error instanceof ProjectError) return c.json({ message: error.message }, error.status);
+        return c.json({ message: "Не удалось переместить вариант в архив." }, 500);
+      }
+    },
+  );
+  api.openapi(
+    createRoute({
+      method: "get",
+      path: variantsPath,
+      request: { params: variantParams },
+      responses: {
+        200: jsonResponse(
+          z.object({ variants: z.array(z.object({ name: z.string(), folder: z.string() })) }),
+          "Варианты проекта",
+        ),
+        ...variantErrors,
+      },
+    }),
+    async (c) => {
+      if (!allowsLocalRequest(c.req.header("Origin")))
+        return c.json({ message: "Откройте проект из локальной студии Bestgen." }, 403);
+      try {
+        return c.json(await listProjectVariants(c.req.valid("param").id), 200);
+      } catch (error) {
+        if (error instanceof ProjectError) return c.json({ message: error.message }, error.status);
+        return c.json({ message: "Не удалось прочитать варианты проекта." }, 500);
+      }
+    },
+  );
+  api.openapi(
+    createRoute({
+      method: "post",
+      path: variantsPath,
+      request: {
+        params: variantParams,
+        body: jsonBody(
+          z.object({
+            name: z.string().trim().min(1).max(72),
+            mode: z.enum(["new", "duplicate"]),
+            format: z.enum(projectFormats).optional(),
+          }),
+        ),
+      },
+      responses: {
+        200: jsonResponse(openProjectSchema, "Открытый вариант проекта"),
+        ...variantErrors,
+      },
+    }),
+    async (c) => {
+      if (!allowsLocalRequest(c.req.header("Origin")))
+        return c.json({ message: "Откройте проект из локальной студии Bestgen." }, 403);
+      try {
+        return c.json(
+          await createProjectVariant(c.req.valid("param").id, c.req.valid("json")),
+          200,
+        );
+      } catch (error) {
+        if (error instanceof ProjectError) return c.json({ message: error.message }, error.status);
+        return c.json({ message: "Не удалось сохранить вариант проекта." }, 500);
+      }
+    },
+  );
   api.openapi(playerReady, (c) => {
     const origin = c.req.header("Origin");
     if (!origin || !isStudioOrigin(origin))

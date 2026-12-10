@@ -1,15 +1,61 @@
 import { createHash } from "node:crypto";
-import { lstat, realpath, readdir, stat, writeFile } from "node:fs/promises";
-import { basename, isAbsolute, join, parse } from "node:path";
+import { lstat, readFile, realpath, readdir, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, parse } from "node:path";
 import { publishComposition, type CompositionSave } from "../compositions/composition-revisions";
 import { briefFiles } from "../video-brief/brief.service";
+import { isArchivedProjectFolder } from "./project-files";
 import { type ProjectFormat, starterComposition } from "./starter-composition";
 
 const composeError = "Не удалось подготовить композицию HyperFrames";
 const openedProjects = new Map<string, { folder: string; name: string }>();
+const projectLocks = new Set<string>();
+export const defaultVariantName = "Основной";
+export const variantNameFile = ".bestgen-variant-name";
 
 export function findProject(projectId: string) {
   return openedProjects.get(projectId);
+}
+
+export function tryLockProject(projectId: string) {
+  if (projectLocks.has(projectId)) return undefined;
+  projectLocks.add(projectId);
+  return () => projectLocks.delete(projectId);
+}
+
+export function forgetProject(projectId: string) {
+  openedProjects.delete(projectId);
+}
+
+export async function readVariantName(folder: string, fallback: string) {
+  const file = join(folder, variantNameFile);
+  const name = await lstat(file).then(
+    (info) => (info.isFile() && info.size <= 1024 ? readFile(file, "utf8") : ""),
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return "";
+    },
+  );
+  return name.trim() || fallback;
+}
+
+export function describeVariant(projectId: string, folder: string, name: string) {
+  const child = projectVariant(folder);
+  const projectName = child?.projectName ?? basename(folder);
+  const projectNameWithVariant =
+    child || name !== defaultVariantName ? `${projectName} — ${name}` : projectName;
+  openedProjects.set(projectId, { name: projectNameWithVariant, folder });
+  return {
+    name: projectNameWithVariant,
+    variant: { name, projectFolder: child?.projectFolder ?? folder, projectName },
+  };
+}
+
+export function projectVariant(folder: string) {
+  const variants = dirname(folder);
+  const storage = dirname(variants);
+  if (basename(variants) !== "variants" || basename(storage) !== ".bestgen") return undefined;
+  const projectFolder = dirname(storage);
+  return { name: basename(folder), projectFolder, projectName: basename(projectFolder) };
 }
 
 export class ProjectError extends Error {
@@ -45,6 +91,7 @@ export async function openProject(
   if (!root || !(await stat(root)).isDirectory()) {
     throw new ProjectError(404, "Папка проекта не найдена или недоступна.");
   }
+  if (isArchivedProjectFolder(root)) throw new ProjectError(404, "Вариант удалён из проекта.");
   if (parse(root).root === root) {
     throw new ProjectError(400, "Выберите папку проекта внутри диска.");
   }
@@ -78,10 +125,14 @@ export async function openProject(
       }),
     );
     const composition = await publishComposition(projectId, root, { save });
-    const project = { name: basename(root), folder: root };
-    openedProjects.set(projectId, project);
-    return { projectId, ...project, ...composition };
+    const child = projectVariant(root);
+    const name = await readVariantName(root, child?.name ?? defaultVariantName);
+    if (isArchivedProjectFolder(root)) throw new ProjectError(404, "Вариант удалён из проекта.");
+    const details = describeVariant(projectId, root, name);
+    const variant = child || name !== defaultVariantName ? details.variant : undefined;
+    return { projectId, name: details.name, folder: root, ...composition, variant };
   } catch (error) {
+    if (error instanceof ProjectError) throw error;
     const detail = error instanceof Error ? `: ${error.message}` : ".";
     throw new ProjectError(422, `${composeError}${detail}`);
   }

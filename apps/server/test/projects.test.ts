@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { api } from "../src/api";
+import { tryLockProject } from "../src/features/projects/project.service";
 
 test("only the local studio can request the native Windows dialog", async () => {
   for (const origin of [undefined, "null", "https://example.com"]) {
@@ -36,6 +37,132 @@ test("an empty directory becomes a project with an isolated preview", async () =
     expect(preview.headers.get("Content-Security-Policy")).toContain("sandbox allow-scripts;");
     expect(await preview.text()).toContain("Начальная композиция");
     expect((await open(folder, "null")).status).toBe(403);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("projects can create, duplicate, and reopen independent video variants", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-variants-"));
+  try {
+    const root = await (await open(folder)).json();
+    const path = `/projects/${root.projectId}/variants`;
+    const create = (name: string, mode: "new" | "duplicate", from = path) =>
+      api.request(from, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, mode, format: "16:9" }),
+      });
+    await writeFile(join(root.folder, "scenario.md"), "Исходный сценарий");
+    await writeFile(join(root.folder, "sample.txt"), "Исходный материал");
+    await writeFile(join(root.folder, ".env"), "TEST_PRIVATE=fixture");
+    expect(await (await api.request(path)).json()).toEqual({
+      variants: [{ folder: root.folder, name: "Основной" }],
+    });
+
+    const response = await create("Короткий", "new");
+    expect(response.status).toBe(200);
+    const short = await response.json();
+    expect(short.variant).toEqual({
+      name: "Короткий",
+      projectFolder: root.folder,
+      projectName: root.name,
+    });
+    expect(short.projectId).not.toBe(root.projectId);
+    expect(await readFile(join(short.folder, "index.html"), "utf8")).toContain(
+      'data-width="1920" data-height="1080"',
+    );
+    expect(await readFile(join(short.folder, "scenario.md"), "utf8")).toBe("");
+    await writeFile(join(short.folder, "scenario.md"), "Сценарий короткого варианта");
+    await writeFile(join(short.folder, "sample.txt"), "Материал короткого варианта");
+    await writeFile(join(short.folder, ".env"), "TEST_PRIVATE=fixture");
+
+    const from = `/projects/${short.projectId}/variants`;
+    const copies = await Promise.all([
+      create("Копия", "duplicate", from),
+      create("Копия", "duplicate", from),
+    ]);
+    expect(copies.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const copy = await copies.find(({ ok }) => ok)!.json();
+    expect(copy.projectId).not.toBe(short.projectId);
+    expect(await readFile(join(copy.folder, "scenario.md"), "utf8")).toBe(
+      "Сценарий короткого варианта",
+    );
+    expect(await readFile(join(copy.folder, "sample.txt"), "utf8")).toBe(
+      "Материал короткого варианта",
+    );
+    expect(await Bun.file(join(copy.folder, ".env")).exists()).toBe(false);
+    expect(await readFile(join(root.folder, "scenario.md"), "utf8")).toBe("Исходный сценарий");
+    expect((await (await open(copy.folder)).json()).variant.projectFolder).toBe(root.folder);
+    expect(
+      (await (await api.request(from)).json()).variants.map(
+        (variant: { name: string }) => variant.name,
+      ),
+    ).toEqual(["Основной", "Копия", "Короткий"]);
+    expect((await create("../outside", "new")).status).toBe(400);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("renaming preserves variant identity and deleting archives only the selected variant", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-variant-edit-"));
+  try {
+    const root = await (await open(folder)).json();
+    const variantsPath = `/projects/${root.projectId}/variants`;
+    const create = (name: string) =>
+      api.request(variantsPath, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, mode: "new" }),
+      });
+    const first = await (await create("Первый")).json();
+    const other = await (await create("Другой")).json();
+    const edit = (id: string, method: "PATCH" | "DELETE", name?: string) =>
+      api.request(`/projects/${id}/variant`, {
+        method,
+        ...(name && {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name }),
+        }),
+      });
+
+    expect((await edit(first.projectId, "PATCH", "Другой")).status).toBe(409);
+    expect((await edit(first.projectId, "PATCH", "Переименованный")).status).toBe(200);
+    const renamed = await (await open(first.folder)).json();
+    expect(renamed).toMatchObject({
+      projectId: first.projectId,
+      revision: first.revision,
+      variant: { name: "Переименованный" },
+    });
+    expect((await edit(root.projectId, "PATCH", "Оригинал")).status).toBe(200);
+    expect((await edit(root.projectId, "DELETE")).status).toBe(409);
+
+    const unlock = tryLockProject(first.projectId);
+    try {
+      expect((await edit(first.projectId, "DELETE")).status).toBe(409);
+    } finally {
+      unlock?.();
+    }
+
+    await writeFile(join(first.folder, "scenario.md"), "Сохранённый сценарий");
+    const removed = await edit(first.projectId, "DELETE");
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toMatchObject({
+      projectId: root.projectId,
+      variant: { name: "Оригинал" },
+    });
+    expect((await open(first.folder)).status).toBe(404);
+    expect((await edit(first.projectId, "DELETE")).status).toBe(404);
+    expect((await open(other.folder)).status).toBe(200);
+    const archived = join(root.folder, ".bestgen", "deleted-variants", basename(first.folder));
+    expect(await readFile(join(archived, "scenario.md"), "utf8")).toBe("Сохранённый сценарий");
+    expect((await (await api.request(variantsPath)).json()).variants).toEqual([
+      { folder: root.folder, name: "Оригинал" },
+      { folder: other.folder, name: "Другой" },
+    ]);
+    const recreated = await (await create("Переименованный")).json();
+    expect(recreated.projectId).not.toBe(first.projectId);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

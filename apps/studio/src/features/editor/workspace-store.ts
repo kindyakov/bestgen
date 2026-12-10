@@ -4,7 +4,7 @@ import { persist } from "zustand/middleware";
 type WorkspaceState = {
   activeFolder?: string;
   recentFolders: string[];
-  rememberFolder: (folder: string) => void;
+  rememberFolder: (folder: string, projectFolder?: string) => void;
 };
 
 function validFolders(value: unknown) {
@@ -19,13 +19,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
     (set) => ({
       recentFolders: [],
-      rememberFolder: (folder) =>
+      rememberFolder: (folder, projectFolder = folder) =>
         set((state) => ({
           activeFolder: folder,
-          recentFolders: [folder, ...state.recentFolders.filter((value) => value !== folder)].slice(
-            0,
-            6,
-          ),
+          recentFolders: [
+            projectFolder,
+            ...state.recentFolders.filter((value) => value !== projectFolder && value !== folder),
+          ].slice(0, 6),
         })),
     }),
     {

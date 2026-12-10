@@ -117,6 +117,10 @@ body:has(> [data-streamdown="table-fullscreen"]) .studio-overlay-backdrop {
   }
 }
 
+[data-studio-overlay] [data-streamdown="table-fullscreen"] {
+  background: rgb(0 0 0 / 58%);
+}
+
 [data-studio-overlay]::backdrop {
   background: transparent;
 }

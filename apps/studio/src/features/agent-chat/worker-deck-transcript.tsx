@@ -15,13 +15,31 @@ import {
   type ToolCallItem,
 } from "@workerdeck/ui";
 import { ChevronDown, List, MessageSquareText } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { type MouseEvent, useId, useMemo, useState } from "react";
+import type { BriefField } from "@/shared/api/brief";
 import { ActionButton } from "@/shared/ui/action-button";
+import type { ChatAudio } from "./chat-audio-dialog";
 
 type ToolEntry = Extract<ChatEntry, { kind: "tool" }>;
 type SummaryEntry = Extract<ChatEntry, { kind: "result" }>;
 type ToolEntries = [ToolEntry, ...ToolEntry[]];
 type ChatRow = Exclude<ChatEntry, ToolEntry> | { id: string; tools: ToolEntries };
+const documentByPath = new Map<string, BriefField>([
+  ["/scenario.md", "scenario"],
+  ["/design.md", "design"],
+  ["/narration.md", "narration"],
+]);
+
+function audioPath(pathname: string) {
+  if (!/\.(mp3|wav)$/i.test(pathname)) return;
+  try {
+    const parts = pathname.slice(1).split("/").map(decodeURIComponent);
+    if (parts.some((part) => !part || part === "." || part === ".." || /[/\\]/.test(part))) return;
+    return parts.join("/");
+  } catch {
+    return undefined;
+  }
+}
 
 function groupTools(entries: readonly ChatEntry[]): ChatRow[] {
   const rows: ChatRow[] = [];
@@ -106,11 +124,38 @@ function TurnResult({ entry }: { entry: SummaryEntry }) {
   );
 }
 
-export function WorkerDeckTranscript({ chat }: { chat?: ChatState }) {
+export function WorkerDeckTranscript({
+  chat,
+  onOpenDocument,
+  onOpenAudio,
+}: {
+  chat?: ChatState;
+  onOpenDocument: (field: BriefField) => void;
+  onOpenAudio: (audio: ChatAudio) => void;
+}) {
   const rows = useMemo(() => groupTools(chat?.messages ?? []), [chat?.messages]);
+
+  function openProjectLink(event: MouseEvent<HTMLDivElement>) {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    const link =
+      event.target instanceof Element && event.target.closest<HTMLAnchorElement>("a[href]");
+    if (!link || link.origin !== window.location.origin) return;
+
+    const field = documentByPath.get(link.pathname);
+    const file = audioPath(link.pathname);
+    if (!field && !file) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (field) onOpenDocument(field);
+    else if (file) onOpenAudio({ file, label: link.textContent?.trim() || "Аудиозапись" });
+  }
+
   return (
     <Conversation className="min-h-0 flex-1 overscroll-contain">
-      <ConversationContent>
+      <ConversationContent onClickCapture={openProjectLink}>
         {chat && rows.length === 0 && !chat.running && (
           <div className="grid min-h-64 place-items-center px-5 text-center">
             <div className="max-w-56 space-y-2">

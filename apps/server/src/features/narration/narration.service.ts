@@ -8,7 +8,12 @@ import createClient from "openapi-fetch";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField } from "../video-brief/brief.service";
 import { prepareNarrationWave } from "./narration-wave";
-import { defaultSpeechVoice, speechProvider } from "./speech-provider";
+import {
+  defaultSpeechVoice,
+  speechProvider,
+  speechProviderForSettings,
+  type NarrationSettingsInput,
+} from "./speech-provider";
 import { resolveSpeechCues, speechWords } from "./speech-timing";
 
 const log = logger("narration");
@@ -42,6 +47,7 @@ export async function synthesizeSpeech(
 ) {
   const { name: provider, baseUrl, token, model, voice } = settings;
   if (!token) throw new Error(`Укажите API-ключ ${provider} в настройках озвучки.`);
+  if (!voice) throw new Error(`Укажите голос, который поддерживает модель ${model}.`);
   const client = createClient<SpeechApi>({
     baseUrl,
     headers: { Authorization: `Bearer ${token}` },
@@ -76,6 +82,26 @@ export async function synthesizeSpeech(
   }
   log.info({ ...fields, bytes: result.data.byteLength }, "speech.received");
   return new Uint8Array(result.data);
+}
+
+export async function checkNarrationSettings(
+  { includeAudio, ...input }: NarrationSettingsInput & { includeAudio?: boolean },
+  signal: AbortSignal,
+  fetcher: typeof fetch = fetch,
+) {
+  const settings = speechProviderForSettings(input);
+  const bytes = await synthesizeSpeech(
+    "Проверка озвучки.",
+    fetcher,
+    settings,
+    AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+  );
+  await mp3Duration(bytes);
+  return {
+    model: settings.model,
+    voice: settings.voice,
+    ...(includeAudio && { audioBase64: Buffer.from(bytes).toString("base64") }),
+  };
 }
 
 export async function audioDuration(path: string) {

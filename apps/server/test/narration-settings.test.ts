@@ -3,7 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { api } from "../src/api";
-import { synthesizeSpeech } from "../src/features/narration/narration.service";
+import {
+  checkNarrationSettings,
+  synthesizeSpeech,
+} from "../src/features/narration/narration.service";
 import { speechWords } from "../src/features/narration/speech-timing";
 
 test("saved narration settings apply to speech and timing without returning provider keys", async () => {
@@ -64,6 +67,51 @@ test("saved narration settings apply to speech and timing without returning prov
     );
     expect(await synthesizeSpeech("Фигура", transport)).toEqual(audio);
     expect(await speechWords(audio, transport)).toEqual(words);
+
+    const draft = { provider: "routerai", model: "test/qwen", voice: "test-qwen-voice" } as const;
+    const sample = new Uint8Array(417 * 8);
+    for (let frame = 0; frame < 8; frame++) sample.set([0xff, 0xfb, 0x90, 0x00], frame * 417);
+    const check = (apiKey?: string, status = 200, includeAudio?: boolean) => {
+      const fetcher = Object.assign(
+        async (input: Parameters<typeof fetch>[0]) => {
+          expect(input).toBeInstanceOf(Request);
+          const request = input as Request;
+          expect(request.url).toBe("https://routerai.ru/api/v1/audio/speech");
+          expect(request.headers.get("authorization")).toBe(
+            `Bearer ${apiKey ?? "test-router-key"}`,
+          );
+          expect(await request.json()).toMatchObject({ model: draft.model, voice: draft.voice });
+          return new Response(status === 200 ? sample : null, { status });
+        },
+        { preconnect: fetch.preconnect },
+      );
+      return checkNarrationSettings(
+        { ...draft, apiKey, includeAudio },
+        new AbortController().signal,
+        fetcher,
+      );
+    };
+    expect(await check()).toEqual({ model: draft.model, voice: draft.voice });
+    expect(await check("draft-key")).toEqual({ model: draft.model, voice: draft.voice });
+    expect(await check("draft-key", 200, true)).toEqual({
+      model: draft.model,
+      voice: draft.voice,
+      audioBase64: Buffer.from(sample).toString("base64"),
+    });
+    await expect(check("bad-key", 401)).rejects.toThrow("HTTP 401");
+    await expect(
+      checkNarrationSettings({ ...draft, voice: "" }, new AbortController().signal),
+    ).rejects.toThrow("Укажите голос");
+    expect(await (await api.request(path)).text()).toBe(body);
+    expect(
+      (
+        await api.request(`${path}/check`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: "https://example.com" },
+          body: JSON.stringify(draft),
+        })
+      ).status,
+    ).toBe(403);
   } finally {
     if (previous === undefined) delete process.env.BESTGEN_STATE_DIR;
     else process.env.BESTGEN_STATE_DIR = previous;

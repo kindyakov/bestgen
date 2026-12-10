@@ -32,6 +32,7 @@ const fields = z.object({
     .optional(),
 });
 export const narrationSettingsInput = fields.extend({ provider: providerId });
+export type NarrationSettingsInput = z.infer<typeof narrationSettingsInput>;
 const providerSettings = fields.omit({ apiKey: true }).extend({ hasKey: z.boolean() });
 export const narrationSettingsOutput = z.object({
   provider: providerId,
@@ -63,7 +64,9 @@ function readSettings(): z.infer<typeof storedSettings> {
 }
 
 export function defaultSpeechVoice(model: string) {
-  return model === providers.routerai.defaultModel ? "eve" : "alloy";
+  if (model === providers.routerai.defaultModel) return "eve";
+  if (model === providers.polza.defaultModel) return "alloy";
+  return "";
 }
 
 function resolveProvider(id: ProviderId, saved?: z.infer<typeof fields>) {
@@ -83,6 +86,13 @@ function resolveProvider(id: ProviderId, saved?: z.infer<typeof fields>) {
 export function speechProvider() {
   const settings = readSettings();
   return resolveProvider(settings.provider, settings.providers[settings.provider]);
+}
+
+export function speechProviderForSettings({ provider, ...fields }: NarrationSettingsInput) {
+  return resolveProvider(provider, {
+    ...fields,
+    apiKey: fields.apiKey ?? readSettings().providers[provider]?.apiKey,
+  });
 }
 
 export function narrationSettings(): z.infer<typeof narrationSettingsOutput> {

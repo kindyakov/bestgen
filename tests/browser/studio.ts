@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import type { Browser, HTTPRequest, Page } from "puppeteer-core";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import type { Browser, ElementHandle, HTTPRequest, Page } from "puppeteer-core";
 import { api } from "../../apps/server/src/api";
 import type { ChatState } from "../../packages/workerdeck/src/chat";
 
@@ -11,6 +13,10 @@ const sidePanel = '[data-studio-overlay="sidebar"][data-open]';
 const backdrop = ".studio-overlay-backdrop";
 const transcript = '[data-slot="conversation-content"]';
 const fullscreenTable = '[data-streamdown="table-fullscreen"]';
+const variantTrigger = 'button[aria-label^="Выбрать вариант, текущий "]';
+const sampleVariant = "Короткая версия";
+const sampleCopy = "Короткая версия — копия";
+const renamedCopy = "Версия для публикации";
 const idleChat: ChatState & { available: boolean } = {
   available: true,
   running: false,
@@ -31,9 +37,10 @@ async function fixtureResponse(
 ): Promise<Response> {
   if (path === "/projects/open" && request.method() === "POST") {
     const body = await request.fetchPostData();
-    assert.equal(
-      JSON.parse(body ?? "{}").folder,
-      folder,
+    const requested = JSON.parse(body ?? "{}").folder;
+    assert.ok(
+      typeof requested === "string" &&
+        (requested === folder || dirname(requested) === join(folder, ".bestgen", "variants")),
       "Only the isolated fixture can be opened",
     );
     await gates?.open;
@@ -43,9 +50,46 @@ async function fixtureResponse(
       headers: { "Content-Type": "application/json" },
     });
   }
+  if (path.endsWith("/variants") && /^(GET|POST)$/.test(request.method())) {
+    return api.request(path, {
+      method: request.method(),
+      body: request.method() === "POST" ? await request.fetchPostData() : undefined,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  if (path.endsWith("/variant") && /^(PATCH|DELETE)$/.test(request.method())) {
+    return api.request(path, {
+      method: request.method(),
+      body: request.method() === "PATCH" ? await request.fetchPostData() : undefined,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
   if (request.method() === "GET" && path.endsWith("/chat/codex")) return Response.json(chat);
   if (request.method() === "GET" && path.endsWith("/chat/codex/options")) {
     return Response.json({ models: [], accepts: [], reasoningEfforts: [], skills: [] });
+  }
+  if (request.method() === "GET" && path === "/narration/settings") {
+    return Response.json({
+      provider: "routerai",
+      providers: {
+        routerai: { model: "x-ai/grok-voice-tts-1.0", voice: "eve", hasKey: true },
+        polza: { model: "openai/gpt-4o-mini-tts", voice: "alloy", hasKey: false },
+      },
+    });
+  }
+  if (request.method() === "POST" && path === "/narration/settings/check") {
+    const body = JSON.parse((await request.fetchPostData()) ?? "{}");
+    assert.deepEqual(body, {
+      provider: "routerai",
+      model: "qwen/qwen-audio-3.1-tts-flash",
+      voice: "qwen-audio-3.1-tts-flash-veter_ru",
+      includeAudio: true,
+    });
+    return Response.json({
+      model: body.model,
+      voice: body.voice,
+      audioBase64: Buffer.from(silentMp3(80)).toString("base64"),
+    });
   }
   if (
     request.method() === "POST" &&
@@ -61,7 +105,17 @@ async function fixtureResponse(
       },
     });
   }
-  if (request.method() === "GET" && (path.startsWith("/preview/") || path.includes("/timeline/"))) {
+  if (request.method() === "PUT" && path.includes("/brief/")) {
+    return api.request(path, {
+      method: "PUT",
+      body: await request.fetchPostData(),
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  if (
+    request.method() === "GET" &&
+    (path.startsWith("/preview/") || path.includes("/timeline/") || path.includes("/brief/"))
+  ) {
     if (path.startsWith("/preview/") && path.endsWith("/index.html")) await gates?.preview;
     return api.request(path);
   }
@@ -85,6 +139,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
         (site, activeFolder) => {
           if (window.location.origin !== site || window.parent !== window) return;
           localStorage.setItem("bestgen.theme", "dark");
+          if (localStorage.getItem("bestgen.workspace")) return;
           localStorage.setItem(
             "bestgen.workspace",
             JSON.stringify({
@@ -234,6 +289,375 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
   });
 
   await check(
+    "Project header creates, duplicates, renames, restores, and deletes video variants",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(play, { visible: true });
+      await page.waitForSelector(loader, { hidden: true });
+      const header = await page.$eval("header", (element) => element.innerText);
+      assert.match(header, /Проект/);
+      assert.match(header, /Расположение/);
+
+      const active = (name: string) =>
+        page.waitForSelector(`button[aria-label="Выбрать вариант, текущий ${name}"]`, {
+          visible: true,
+        });
+      async function clickMenuItem(name: string) {
+        const handle = await page.waitForFunction(
+          (name) =>
+            [
+              ...document.querySelectorAll<HTMLElement>(
+                '[role="menuitem"], [role="menuitemradio"]',
+              ),
+            ].find((item) => item.textContent?.trim() === name),
+          {},
+          name,
+        );
+        const item = handle.asElement() as ElementHandle<HTMLElement> | null;
+        assert.ok(item);
+        await item.click();
+      }
+      const variantName = '[role="dialog"] input';
+      const submit = '[role="dialog"] button[type="submit"]';
+      await page.locator(variantTrigger).click();
+      await clickMenuItem("Новый ролик");
+      await page.locator(variantName).fill(sampleVariant);
+      await page.locator(submit).click();
+      await active(sampleVariant);
+      await page.waitForSelector('[role="dialog"]', { hidden: true });
+      await page.locator(variantTrigger).click();
+      await clickMenuItem("Дублировать текущий");
+      const name = await page.locator(variantName).waitHandle();
+      assert.equal(await name.evaluate((input) => (input as HTMLInputElement).value), sampleCopy);
+      await page.locator(submit).click();
+      await active(sampleCopy);
+      await page.waitForSelector('[role="dialog"]', { hidden: true });
+
+      await page.locator(variantTrigger).click();
+      await clickMenuItem("Основной");
+      await active("Основной");
+      await page.locator(variantTrigger).click();
+      await clickMenuItem(sampleCopy);
+      await active(sampleCopy);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await active(sampleCopy);
+      await page.waitForSelector(play, { visible: true });
+      await page.waitForSelector(loader, { hidden: true });
+      const displayed = await page.waitForSelector(`${preview} hyperframes-player`, {
+        visible: true,
+      });
+      assert.ok(displayed);
+      await page.locator(variantTrigger).click();
+      await clickMenuItem("Переименовать текущий");
+      await page.locator(variantName).fill(renamedCopy);
+      await page.locator(submit).click();
+      await active(renamedCopy);
+      await page.waitForSelector('[role="dialog"]', { hidden: true });
+      assert.equal(await displayed.evaluate((player) => player.isConnected), true);
+
+      const confirmation = '[role="alertdialog"]';
+      await page.locator(variantTrigger).click();
+      await clickMenuItem("Удалить текущий");
+      await page.locator(`${confirmation} button:first-of-type`).click();
+      await page.waitForSelector(confirmation, { hidden: true });
+      await active(renamedCopy);
+      await page.locator(variantTrigger).click();
+      await clickMenuItem("Удалить текущий");
+      const confirm = page.locator(`${confirmation} button:last-of-type`);
+      assert.match(
+        await (await confirm.waitHandle()).evaluate((button) => button.textContent ?? ""),
+        /Удалить вариант/,
+      );
+      await confirm.click();
+      await page.waitForSelector(confirmation, { hidden: true });
+      await active("Основной");
+      await page.locator(variantTrigger).click();
+      await page.waitForFunction(
+        (initial) =>
+          [...document.querySelectorAll('[role="menuitemradio"]')].some(
+            (item) => item.textContent?.trim() === initial,
+          ),
+        {},
+        sampleVariant,
+      );
+      const menu = await page.$eval('[role="menu"]', (element) => element.textContent ?? "");
+      assert.ok(!menu.includes(renamedCopy) && !menu.includes("Удалить текущий"));
+    },
+  );
+
+  await check(
+    "Narration suggests voices by model and plays a sample of the selected voice",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(loader, { hidden: true });
+      await page.locator('button[aria-label="Настройки"]').click();
+      const voice = 'input[role="combobox"]';
+      const option = '[role="option"]';
+      const model = 'input[placeholder="По умолчанию"]';
+      const trigger = 'button[aria-label="Показать подсказки голосов"]';
+      const valueOf = (selector: string) =>
+        page.$eval(selector, (element) => (element as HTMLInputElement).value);
+
+      await page.locator(trigger).click();
+      await page.waitForSelector(option, { visible: true });
+      assert.deepEqual(
+        await page.$$eval(option, (items) => items.map((item) => item.textContent)),
+        ["eve", "ara", "rex", "sal", "leo"],
+      );
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(option, { hidden: true });
+      await page.locator(model).fill("qwen/qwen-audio-3.1-tts-flash");
+      await page.locator(voice).fill("veter");
+      const russianVoice = "qwen-audio-3.1-tts-flash-veter_ru";
+      const selected = await page.waitForFunction(
+        (selector, value) =>
+          [...document.querySelectorAll(selector)].find(
+            (item) => item.textContent === value && item.getClientRects().length,
+          ),
+        {},
+        option,
+        russianVoice,
+      );
+      const suggestion = selected.asElement() as ElementHandle<HTMLElement> | null;
+      assert.ok(suggestion);
+      await suggestion.click();
+      assert.equal(await valueOf(voice), russianVoice);
+
+      const listen = 'button[aria-label="Послушать выбранный голос"]';
+      const listenLabelFits = () =>
+        page.$eval(listen, (button) => {
+          const buttonBounds = button.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          const contentBounds = range.getBoundingClientRect();
+          return contentBounds.left > buttonBounds.left && contentBounds.right < buttonBounds.right;
+        });
+      assert.equal(await listenLabelFits(), true);
+      await page.locator(listen).click();
+      const sample = 'audio[aria-label="Пример выбранного голоса"]';
+      const samplePlayer = await page.waitForSelector(sample, { visible: true });
+      assert.ok(samplePlayer);
+      await page.waitForFunction(
+        (selector) => (document.querySelector<HTMLAudioElement>(selector)?.currentTime ?? 0) > 0.1,
+        {},
+        sample,
+      );
+
+      await page.locator(model).fill("qwen/qwen-audio-3.1-tts-next");
+      await page.waitForSelector(sample, { hidden: true });
+      assert.equal(await samplePlayer.evaluate((player) => player.paused), true);
+      await page.waitForSelector(trigger, { hidden: true });
+      const manualVoice = 'input[placeholder="Идентификатор голоса"]';
+      await page.locator(manualVoice).fill("custom-voice");
+      assert.equal(await valueOf(manualVoice), "custom-voice");
+      await page.setViewport({ width: 445, height: 630 });
+      assert.equal(await listenLabelFits(), true, "Listen label overflows in the narrow drawer");
+    },
+  );
+
+  const narrationText = "**Сегодня** отправляемся к морю.";
+  const scenarioText = [
+    "## Вокзал",
+    "",
+    "- Первая сцена",
+    "",
+    "| Кадр | Длительность |",
+    "| --- | --- |",
+    ...Array.from({ length: 18 }, (_, index) => `| Кадр ${index + 1} | 5 секунд |`),
+  ].join("\n");
+  const scenarioFile = join(folder, "scenario.md");
+  await Promise.all([
+    writeFile(join(folder, "narration.md"), narrationText),
+    writeFile(scenarioFile, scenarioText),
+  ]);
+  await check(
+    "Chat document links open formatted Markdown and preserve edits across views",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(loader, { hidden: true });
+      const workspaceUrl = page.url();
+      const dialog = '[role="dialog"][data-open]';
+      const activePanel = `${dialog} [role="tabpanel"][data-selected]`;
+      const tabs = `${dialog} [role="tablist"][aria-label="Режим документа"]`;
+      const previewTab = `${tabs} [role="tab"]:first-child`;
+      const editTab = `${tabs} [role="tab"]:last-child`;
+      const expectDocument = async (label: string, value: string) => {
+        const editor = `${dialog} textarea[aria-label="${label}"]`;
+        await page.waitForSelector(editor, { visible: true });
+        await page.waitForFunction(
+          (selector, text) => document.querySelector<HTMLTextAreaElement>(selector)?.value === text,
+          {},
+          editor,
+          value,
+        );
+        assert.equal(page.url(), workspaceUrl);
+      };
+
+      await page.locator(`${transcript} a[href="/narration.md"]`).click();
+      const emphasis = `${activePanel} [data-streamdown="strong"]`;
+      await page.waitForSelector(emphasis, { visible: true });
+      assert.equal(await page.$eval(emphasis, (element) => element.textContent), "Сегодня");
+      assert.equal(await page.$(`${dialog} textarea`), null);
+      await page.click(`${dialog} button[aria-label="Закрыть документ"]`);
+      await page.waitForSelector(dialog, { hidden: true });
+
+      const scenario = await page.waitForSelector(`${transcript} a[href="/scenario.md#L1"]`);
+      assert.ok(scenario);
+      await scenario.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(`${activePanel} table`, { visible: true });
+      assert.equal(
+        await page.$eval(`${activePanel} h2`, (element) => element.textContent),
+        "Вокзал",
+      );
+      assert.equal(
+        await page.$eval(activePanel, (panel) => {
+          const dialog = panel.closest('[role="dialog"]')!;
+          const content = panel.firstElementChild!;
+          return (
+            getComputedStyle(panel).backgroundColor === getComputedStyle(dialog).backgroundColor &&
+            getComputedStyle(content).backgroundColor === "rgba(0, 0, 0, 0)" &&
+            content.getBoundingClientRect().left > panel.getBoundingClientRect().left
+          );
+        }),
+        true,
+        "The Markdown surface must span the dialog with inset content",
+      );
+      assert.equal(
+        await page.$eval(`${activePanel} table`, (table) => {
+          const viewport = table.parentElement!;
+          return viewport.scrollHeight === viewport.clientHeight;
+        }),
+        true,
+        "The table has a nested vertical scrollbar",
+      );
+      await page.click(`${activePanel} button[title="View fullscreen"]`);
+      const expanded = `${dialog} ${fullscreenTable}`;
+      await page.waitForSelector(expanded, { visible: true });
+      assert.equal(
+        await page.$eval(expanded, (element) => {
+          const hit = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+          const { width, height } = element.getBoundingClientRect();
+          return element.contains(hit) && width === innerWidth && height === innerHeight;
+        }),
+        true,
+        "The expanded table does not cover the document dialog",
+      );
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(expanded, { hidden: true });
+      await page.waitForSelector(`${activePanel} table`, { visible: true });
+      await page.focus(previewTab);
+      await page.keyboard.press("ArrowRight");
+      await expectDocument("Сценарий", scenarioText);
+      const draft = `${scenarioText}\n\n## Черновик второй сцены`;
+      await page.locator(`${dialog} textarea`).fill(draft);
+      await page.locator(previewTab).click();
+      const editedHeading = `${activePanel} h2:last-child`;
+      await page.waitForSelector(editedHeading, { visible: true });
+      assert.equal(
+        await page.$eval(editedHeading, (element) => element.textContent),
+        "Черновик второй сцены",
+      );
+      assert.equal(await readFile(scenarioFile, "utf8"), scenarioText);
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(dialog, { hidden: true });
+
+      await page.click(`${sidebar} button[aria-label="Файлы проекта"]`);
+      await page
+        .locator(`${sidePanel} button[aria-haspopup="dialog"]`)
+        .filter((button) => button.textContent?.trim() === "scenario.md")
+        .click();
+      await page.waitForSelector(editedHeading, { visible: true });
+      await page.locator(editTab).click();
+      await expectDocument("Сценарий", draft);
+      await page.keyboard.down("Control");
+      await page.keyboard.press("s");
+      await page.keyboard.up("Control");
+      await page.waitForSelector(`${dialog} [role="status"]`, { visible: true });
+      assert.equal(await readFile(scenarioFile, "utf8"), draft);
+    },
+    {
+      ...idleChat,
+      messages: [
+        {
+          id: "document-links",
+          role: "agent",
+          text: "Подготовил [текст озвучки](./narration.md) и [посекундный сценарий](./scenario.md#L1).",
+        },
+      ],
+    },
+  );
+
+  const audioFolder = join(folder, "assets", "narration");
+  await mkdir(audioFolder, { recursive: true });
+  await Promise.all([
+    writeFile(join(audioFolder, "intro.mp3"), silentMp3(80)),
+    writeFile(join(audioFolder, "reply 2.mp3"), silentMp3(120)),
+  ]);
+  await check(
+    "Generated audio links play separate files inside the studio",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(loader, { hidden: true });
+      const workspaceUrl = page.url();
+      const dialog = '[role="dialog"][data-open]';
+      const audio = `${dialog} audio[aria-label="Воспроизведение записи"]`;
+      const expectAudio = async (label: string, file: string) => {
+        assert.equal(await page.$eval(`${dialog} h2`, (element) => element.textContent), label);
+        const player = await page.waitForSelector(audio, { visible: true });
+        assert.ok(player);
+        await player.evaluate(async (element, expectedFile) => {
+          const media = element as HTMLAudioElement;
+          if (!media.src.includes("/api/bestgen/preview/") || !media.src.endsWith(expectedFile)) {
+            throw new Error(`Unexpected source: ${media.src}`);
+          }
+          await media.play();
+        }, `/assets/narration/${file}`);
+        await page.waitForFunction(
+          (selector) =>
+            (document.querySelector<HTMLAudioElement>(selector)?.currentTime ?? 0) > 0.1,
+          {},
+          audio,
+        );
+        assert.equal(page.url(), workspaceUrl);
+        return player;
+      };
+
+      await page.locator(`${transcript} a[href="/assets/narration/intro.mp3"]`).click();
+      const intro = await expectAudio("Вступление", "intro.mp3");
+      await page.click(`${dialog} button[aria-label="Закрыть аудиоплеер"]`);
+      await page.waitForSelector(audio, { hidden: true });
+      assert.equal(await intro.evaluate((element) => (element as HTMLAudioElement).paused), true);
+
+      const replyLink = await page.waitForSelector(
+        `${transcript} a[href="/assets/narration/reply%202.mp3"]`,
+      );
+      assert.ok(replyLink);
+      await replyLink.focus();
+      await page.keyboard.press("Enter");
+      await expectAudio("Ответ", "reply%202.mp3");
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(audio, { hidden: true });
+      assert.equal(await replyLink.evaluate((element) => element === document.activeElement), true);
+
+      await page.locator(`${transcript} a[href="/assets/narration/missing.mp3"]`).click();
+      await page.waitForSelector(`${dialog} [role="alert"]`, { visible: true });
+      assert.equal(await page.$(audio), null);
+      assert.equal(page.url(), workspaceUrl);
+    },
+    {
+      ...idleChat,
+      messages: [
+        {
+          id: "generated-audio-links",
+          role: "agent",
+          text: "[Вступление](./assets/narration/intro.mp3) · [Ответ](./assets/narration/reply%202.mp3) · [Старая запись](./assets/narration/missing.mp3)",
+        },
+      ],
+    },
+  );
+
+  await check(
     "Long chat scrolls and opens grouped calls and a fullscreen table",
     async (page) => {
       await page.goto(origin, { waitUntil: "domcontentloaded" });
@@ -319,6 +743,15 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     },
     historyFixture(),
   );
+}
+
+function silentMp3(frames: number) {
+  const frameSize = 417;
+  const sample = new Uint8Array(frameSize * frames);
+  for (let frame = 0; frame < frames; frame++) {
+    sample.set([0xff, 0xfb, 0x90, 0x00], frame * frameSize);
+  }
+  return sample;
 }
 
 function historyFixture(): typeof idleChat {

@@ -6,12 +6,14 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { BookmarkPlus, Download, Plus, X, MessageSquareText, Undo2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
+import type { BriefField } from "@/shared/api/brief";
 import { apiRequest } from "@/shared/api/request";
 import { exportStatus, type ExportState } from "@/shared/api/exports";
 import type { OpenProject } from "@/shared/api/projects";
 import type { paths } from "@/shared/api/schema.generated";
 import { ActionButton } from "@/shared/ui/action-button";
 import { StudioSelect } from "@/shared/ui/studio-select";
+import { ChatAudioDialog, type ChatAudio } from "./chat-audio-dialog";
 import { applyChatResponse, pollChat, type Chat, type ChatResponse } from "./chat-poll";
 
 const WorkerDeckTranscript = dynamic(
@@ -54,10 +56,12 @@ const fieldClass =
 
 export function ChatPanel({
   project,
+  onOpenDocument,
   onUpdated,
   onStartupPart,
 }: {
   project: OpenProject;
+  onOpenDocument: (field: BriefField) => void;
   onUpdated: (project: OpenProject) => void;
   onStartupPart: (part: "chat") => void;
 }) {
@@ -83,6 +87,7 @@ export function ChatPanel({
         key={engine}
         project={project}
         engine={engine}
+        onOpenDocument={onOpenDocument}
         onUpdated={onUpdated}
         onStartupPart={onStartupPart}
       />
@@ -93,15 +98,18 @@ export function ChatPanel({
 function Conversation({
   project,
   engine,
+  onOpenDocument,
   onUpdated,
   onStartupPart,
 }: {
   project: OpenProject;
   engine: Engine;
+  onOpenDocument: (field: BriefField) => void;
   onUpdated: (project: OpenProject) => void;
   onStartupPart: (part: "chat") => void;
 }) {
   const [data, setData] = useState<Chat>();
+  const [audio, setAudio] = useState<ChatAudio>();
   const [options, setOptions] = useState<ChatOptions>(noOptions);
   const [model, setModel] = useState<string>();
   const [effort, setEffort] = useState<string | null>();
@@ -350,7 +358,13 @@ function Conversation({
         />
         {status}
       </div>
-      <WorkerDeckTranscript chat={data} />
+      <WorkerDeckTranscript chat={data} onOpenDocument={onOpenDocument} onOpenAudio={setAudio} />
+      <ChatAudioDialog
+        audio={audio}
+        project={project}
+        generating={running}
+        onClose={() => setAudio(undefined)}
+      />
       <div className="max-h-[55%] shrink-0 space-y-2 overflow-auto bg-panel px-1 pb-1">
         {data?.available === false && (
           <p className="text-sm text-subtle">Войдите в Claude Code в терминале.</p>

@@ -4,7 +4,7 @@ import { allowsLocalRequest } from "../../infrastructure/local-origin";
 import { binary, jsonBody, jsonResponse, problem } from "../../infrastructure/openapi";
 import { openProjectSchema } from "../projects/project.contract";
 import { findProject, openProject } from "../projects/project.service";
-import { attachNarration, createNarration } from "./narration.service";
+import { attachNarration, checkNarrationSettings, createNarration } from "./narration.service";
 import {
   narrationSettings,
   narrationSettingsInput,
@@ -47,6 +47,37 @@ export function registerNarrationRoutes(api: OpenAPIHono) {
       responses: { ...settingsResponses, 400: problem("Недопустимые настройки озвучки") },
     }),
     (c) => c.json(saveNarrationSettings(c.req.valid("json")), 200),
+    (result, c) => {
+      if (!result.success) return c.json({ message: "Проверьте настройки озвучки." }, 400);
+    },
+  );
+  api.openapi(
+    createRoute({
+      method: "post",
+      path: `${settingsPath}/check`,
+      request: {
+        body: jsonBody(narrationSettingsInput.extend({ includeAudio: z.boolean().optional() })),
+      },
+      responses: {
+        200: jsonResponse(
+          z.object({ model: z.string(), voice: z.string(), audioBase64: z.string().optional() }),
+          "Результат проверки с MP3 при запросе предпрослушивания",
+        ),
+        400: problem("Недопустимые настройки озвучки"),
+        403: problem("Запрос не из локальной студии"),
+        422: problem("Проверка озвучки не прошла"),
+      },
+    }),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      if (!allowsLocalRequest(c.req.header("Origin")))
+        return c.json({ message: "Откройте настройки озвучки в Bestgen." }, 403);
+      try {
+        return c.json(await checkNarrationSettings(c.req.valid("json"), c.req.raw.signal), 200);
+      } catch (error) {
+        return c.json({ message: error instanceof Error ? error.message : "Сбой озвучки." }, 422);
+      }
+    },
     (result, c) => {
       if (!result.success) return c.json({ message: "Проверьте настройки озвучки." }, 400);
     },

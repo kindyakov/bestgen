@@ -14,7 +14,7 @@ import type { ProjectFormat } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { StudioSelect } from "@/shared/ui/studio-select";
 
-const formats = [
+export const projectFormats = [
   { value: "9:16", label: "9:16 · Вертикальный" },
   { value: "16:9", label: "16:9 · Горизонтальный" },
 ] as const;
@@ -125,7 +125,7 @@ export function ProjectPicker({
             label="Формат нового проекта"
             value={format}
             onChange={setFormat}
-            options={formats}
+            options={projectFormats}
           />
         </div>
         {pending && (

@@ -13,15 +13,21 @@ import dynamic from "next/dynamic";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ChatPanel } from "@/features/agent-chat/chat-panel";
 import { ExportControls } from "@/features/exports/export-controls";
+import { ProjectHeader } from "@/features/projects/project-header";
 import { ProjectPicker } from "@/features/projects/project-picker";
+import type { BriefField } from "@/shared/api/brief";
 import {
   pickProjectFolder,
+  requestCreateVariant,
+  requestDeleteVariant,
   requestProject,
+  requestRenameVariant,
   type OpenProject,
   type ProjectFormat,
 } from "@/shared/api/projects";
 import { ThemeControl } from "@/shared/theme/theme-control";
 import { ActionButton } from "@/shared/ui/action-button";
+import { ProjectDocumentDialogs } from "./project-document-dialogs";
 import { SettingsDrawer } from "./settings-drawer";
 import { StudioLoader } from "./studio-loader";
 import { browserVideoPreview, isYandexBrowser } from "./video-preview";
@@ -51,6 +57,7 @@ export function EditorScreen() {
   const [startup, setStartup] = useState({ preview: false, timeline: false, chat: false });
   const [startupElapsed, setStartupElapsed] = useState(false);
   const folderDialog = useRef<AbortController | null>(null);
+  const projectRequestActive = useRef(false);
   const markStartupPart = useCallback((part: StartupPart) => {
     setStartup((current) => (current[part] ? current : { ...current, [part]: true }));
   }, []);
@@ -107,7 +114,7 @@ export function EditorScreen() {
           AbortSignal.any([restore.signal, deadline]),
         );
         if (!restore.signal.aborted) {
-          rememberFolder(opened.folder);
+          rememberFolder(opened.folder, opened.variant?.projectFolder);
           setProject(opened);
         }
       } catch (error) {
@@ -136,20 +143,30 @@ export function EditorScreen() {
     setPending(undefined);
   }
 
-  async function loadProject(folder: string, format?: ProjectFormat) {
+  async function changeProject(request: () => Promise<OpenProject>) {
+    if (projectRequestActive.current) throw new Error("Дождитесь открытия текущего ролика.");
+    projectRequestActive.current = true;
     cancelFolderDialog();
     setPending("project");
     setProblem("");
     try {
-      const opened = await requestProject(folder, format);
+      const opened = await request();
       setProject(opened);
       setPicker(false);
       setPreviewAttempt((attempt) => attempt + 1);
-      rememberFolder(opened.folder);
+      rememberFolder(opened.folder, opened.variant?.projectFolder);
+    } finally {
+      projectRequestActive.current = false;
+      setPending(undefined);
+    }
+  }
+
+  async function loadProject(folder: string, format?: ProjectFormat) {
+    if (projectRequestActive.current) return;
+    try {
+      await changeProject(() => requestProject(folder, format));
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "Не удалось открыть проект.");
-    } finally {
-      setPending(undefined);
     }
   }
 
@@ -226,32 +243,28 @@ export function EditorScreen() {
         <div inert={showStartup} className="min-h-svh bg-canvas text-ink">
           <header className="border-b border-edge bg-panel lg:sticky lg:top-0 lg:z-30">
             <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
-              <div className="mr-auto flex min-w-0 items-center gap-3">
-                <div className="flex shrink-0 items-center gap-2.5 font-bold tracking-tight">
-                  <img
-                    src="/bestgen-wordmark.png"
-                    alt="Bestgen"
-                    className="h-8 w-auto rounded-md"
-                  />
-                </div>
-                {project && (
-                  <div className="min-w-0 border-l border-edge pl-3">
-                    <h1
-                      className="max-w-[38vw] truncate text-sm font-semibold leading-tight"
-                      title={project.name}
-                    >
-                      {project.name}
-                    </h1>
-                    <p
-                      className="hidden max-w-[38vw] truncate text-[0.7rem] leading-4 text-subtle sm:block"
-                      title={project.folder}
-                    >
-                      {project.folder}
-                    </p>
-                  </div>
-                )}
+              <div className="flex shrink-0 items-center">
+                <img src="/bestgen-wordmark.png" alt="Bestgen" className="h-8 w-auto rounded-md" />
               </div>
-              <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+              {project && (
+                <ProjectHeader
+                  project={project}
+                  busy={pending === "project"}
+                  onOpen={loadProject}
+                  onCreate={(input) =>
+                    changeProject(() => requestCreateVariant(project.projectId, input))
+                  }
+                  onRename={async (name) => {
+                    const id = project.projectId;
+                    const details = await requestRenameVariant(id, name);
+                    setProject((current) =>
+                      current?.projectId === id ? { ...current, ...details } : current,
+                    );
+                  }}
+                  onDelete={() => changeProject(() => requestDeleteVariant(project.projectId))}
+                />
+              )}
+              <div className="ms-auto flex shrink-0 items-center gap-2 sm:gap-3">
                 <SettingsDrawer />
                 <ThemeControl />
                 {project && (
@@ -316,6 +329,7 @@ function Workspace({
   const resumeAt = useRef(0);
   const resumePick = useRef<{ hfId?: string; id: string | null; properties: boolean } | null>(null);
   const [player, setPlayer] = useState<HyperframesPlayer | null>(null);
+  const [openedDocument, setOpenedDocument] = useState<BriefField>();
 
   return (
     <main className="grid items-start gap-3 px-3 py-3 sm:px-5 md:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] lg:h-[max(42rem,calc(100svh-4rem-1px))] lg:grid-cols-[3.25rem_minmax(0,2.2fr)_minmax(17.5rem,1fr)] lg:items-stretch lg:pl-0 xl:grid-cols-[3.25rem_minmax(0,2.65fr)_minmax(20rem,1fr)]">
@@ -325,6 +339,7 @@ function Workspace({
         opening={refreshing}
         openProjectAction={openProjectAction}
         onOpen={onOpen}
+        onOpenDocument={setOpenedDocument}
         onUpdated={onUpdated}
       />
       <div className="flex min-w-0 flex-col gap-3 md:col-span-2 lg:col-span-1 lg:min-h-0">
@@ -364,7 +379,18 @@ function Workspace({
           onStartupPart={onStartupPart}
         />
       </div>
-      <ChatPanel project={project} onUpdated={onUpdated} onStartupPart={onStartupPart} />
+      <ChatPanel
+        project={project}
+        onOpenDocument={setOpenedDocument}
+        onUpdated={onUpdated}
+        onStartupPart={onStartupPart}
+      />
+      <ProjectDocumentDialogs
+        project={project}
+        opened={openedDocument}
+        onClose={() => setOpenedDocument(undefined)}
+        onUpdated={onUpdated}
+      />
     </main>
   );
 }

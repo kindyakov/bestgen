@@ -16,7 +16,12 @@ import { compositionSnapshot, publishComposition } from "../compositions/composi
 import { kind, libraryFolder, putMaterial } from "../library/library.service";
 import { createNarration } from "../narration/narration.service";
 import { projectPath, writeProjectFile } from "../projects/project-files";
-import { findProject, openProject, openSavedProject } from "../projects/project.service";
+import {
+  findProject,
+  openProject,
+  openSavedProject,
+  tryLockProject,
+} from "../projects/project.service";
 import { assistantStream } from "./assistant-stream";
 import { trackAppendedMessages, trackChangedMessages } from "./chat-history";
 import { startAgentVoice } from "./agent-voice";
@@ -51,7 +56,6 @@ export type SendOptions = {
 };
 
 const chats = new Map<string, Chat>();
-const projectLocks = new Set<string>();
 const handles = new Map<string, AgentHandle>();
 const interruptions = new Set<string>();
 const log = logger("agent-turns");
@@ -227,7 +231,7 @@ async function runAgent(
         ? 'Когда создаёшь сцены или субтитры, делай их отдельными редактируемыми клипами внутри корневой композиции. Для каждой сцены используй <div class="clip" id="scene-01" data-bestgen-scene="Название сцены" data-start="0" data-duration="4" data-track-index="0">…</div>. Каждый субтитр размести отдельным <p class="clip" id="caption-01" data-start="0.5" data-duration="2" data-track-index="1">Текст субтитра</p> с обычным редактируемым текстом. Используй уникальные id и числовые тайминги в секундах. Сцены, субтитры и звук держи на разных дорожках, сохраняя дорожки существующих клипов. Если анимируешь Canvas или используешь JavaScript, помещай визуал внутрь клипа сцены, а время анимации вычисляй относительно её data-start. Видимость и длительность клипов должны определяться их HTML-таймингами, чтобы правки в таймлайне меняли результат. Сохраняй структуру существующих сцен при правках, которые их не затрагивают.'
         : null,
       voice
-        ? `Если озвучка нужна по просьбе автора или для результата ролика, сам запусти генерацию реплик через Bestgen. Создай в рабочей папке .bestgen-lines.json с объектом {"lines":[{"id":"intro","text":"Текст реплики"}]}. Каждая реплика получает отдельный файл. При необходимости укажи для неё model и voice, доступные у настроенного провайдера. Выполни bun "${voice.helper}" ".bestgen-lines.json". Команда вернёт по id путь file, длительность duration в секундах, выбранные model и voice или ошибку. Используй успешные файлы в index.html как отдельные элементы audio с уникальными id, относительным src, нужным data-start, фактическим data-duration и подходящим data-track-index. Размещай реплики по сценам. При ошибке сообщи её или исправь параметры вызова.`
+        ? `Если озвучка нужна по просьбе автора или для результата ролика, сам запусти генерацию реплик через Bestgen. Создай в рабочей папке .bestgen-lines.json с объектом {"lines":[{"id":"intro","text":"Текст реплики"}]}. Каждая реплика получает отдельный файл. При необходимости укажи для неё model и voice, доступные у настроенного провайдера. Выполни bun "${voice.helper}" ".bestgen-lines.json". Команда вернёт по id путь file, длительность duration в секундах, выбранные model и voice или ошибку. Используй успешные файлы в index.html как отдельные элементы audio с уникальными id, относительным src, нужным data-start, фактическим data-duration и подходящим data-track-index. Размещай реплики по сценам. В ответе дай каждой созданной записи отдельную Markdown-ссылку на фактический путь из file с префиксом ./, например [Вступление](./assets/narration/имя.mp3). При ошибке сообщи её или исправь параметры вызова.`
         : null,
       narrate
         ? `Подготовь композицию по просьбе автора. В narration.md должен быть только текст диктора. На ключевых клипах в index.html задай числовой data-start и data-bestgen-cue с уникальной фразой целиком из текста диктора в том же порядке. Для смены сцен размести соседние клипы вплотную на одной дорожке. Bestgen озвучит итоговый текст и синхронизирует события.${exportVideo ? " Затем Bestgen экспортирует MP4." : ""}${options.duration ? ` Хронометраж ${options.duration} с.` : ""}`
@@ -389,13 +393,13 @@ async function runAgent(
 export async function sendChat(id: string, engine: Engine, text: string, options: SendOptions) {
   const project = findProject(id);
   if (!project) throw new Error("Откройте проект заново.");
-  if (projectLocks.has(id)) throw new Error("Предыдущая правка проекта ещё выполняется.");
-  projectLocks.add(id);
+  const unlock = tryLockProject(id);
+  if (!unlock) throw new Error("Предыдущая правка проекта ещё выполняется.");
   let chat: Chat;
   try {
     chat = await readChat(id, engine);
   } catch (error) {
-    projectLocks.delete(id);
+    unlock();
     throw error;
   }
   chat.running = true;
@@ -437,7 +441,7 @@ export async function sendChat(id: string, engine: Engine, text: string, options
       handles.get(identity)?.detach();
       handles.delete(identity);
       interruptions.delete(identity);
-      projectLocks.delete(id);
+      unlock();
       await persist(id, engine, chat).catch((error: unknown) => {
         operationLog.error({ errorType: errorKind(error) }, "chat.persist_failed");
       });
@@ -469,8 +473,8 @@ export function interruptChat(id: string, engine: Engine) {
 export async function undoTurn(id: string, engine: Engine, turn: string, force: boolean) {
   const project = findProject(id);
   if (!project) throw new Error("Откройте проект заново.");
-  if (projectLocks.has(id)) throw new Error("Дождитесь завершения активной правки.");
-  projectLocks.add(id);
+  const unlock = tryLockProject(id);
+  if (!unlock) throw new Error("Дождитесь завершения активной правки.");
   try {
     const chat = await readChat(id, engine);
     if (chat.undo !== turn) throw new Error("Эта правка уже отменена или появилась более новая.");
@@ -488,6 +492,6 @@ export async function undoTurn(id: string, engine: Engine, turn: string, force: 
     await persist(id, engine, chat);
     return { project: await openSavedProject(project.folder, "undo", savingAt, savedAt) };
   } finally {
-    projectLocks.delete(id);
+    unlock();
   }
 }

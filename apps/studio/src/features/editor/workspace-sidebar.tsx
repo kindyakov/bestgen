@@ -1,13 +1,6 @@
 "use client";
 
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-} from "@ui-sdk/react/dialog";
-import {
   Popover,
   PopoverClose,
   PopoverContent,
@@ -15,31 +8,15 @@ import {
   PopoverTrigger,
 } from "@ui-sdk/react/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import {
-  AudioLines,
-  ArrowUpRight,
-  BookOpen,
-  Clapperboard,
-  FileStack,
-  FileText,
-  Folder,
-  Palette,
-  X,
-} from "lucide-react";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { ArrowUpRight, BookOpen, Clapperboard, FileStack, Folder, X } from "lucide-react";
+import { type ReactNode, useSyncExternalStore } from "react";
 import { ProjectAssets } from "../projects/project-assets";
 import { LibraryPanel } from "@/features/library/library-panel";
-import { NarrationControls } from "@/features/narration/narration-controls";
-import { BriefPanel, briefLabels } from "@/features/video-brief/brief-panel";
+import type { BriefField } from "@/shared/api/brief";
 import type { OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
+import { projectDocuments } from "./project-document-dialogs";
 
-const documents = [
-  { field: "scenario", label: briefLabels.scenario, icon: FileText },
-  { field: "design", label: briefLabels.design, icon: Palette },
-  { field: "narration", label: "Озвучка", icon: AudioLines },
-] as const;
-type DocumentField = (typeof documents)[number]["field"];
 const sections = [
   { value: "projects", label: "Проекты", icon: Folder },
   { value: "library", label: "Библиотека", icon: BookOpen },
@@ -60,6 +37,7 @@ export function WorkspaceSidebar({
   opening,
   openProjectAction,
   onOpen,
+  onOpenDocument,
   onUpdated,
 }: {
   project: OpenProject;
@@ -67,10 +45,11 @@ export function WorkspaceSidebar({
   opening: boolean;
   openProjectAction: ReactNode;
   onOpen: (folder: string) => void;
+  onOpenDocument: (field: BriefField) => void;
   onUpdated: (project: OpenProject) => void;
 }) {
-  const [opened, setOpened] = useState<DocumentField>();
-  const projects = [...new Set([project.folder, ...folders])];
+  const projectFolder = project.variant?.projectFolder ?? project.folder;
+  const projects = [...new Set([projectFolder, ...folders])];
   const wide = useSyncExternalStore(
     subscribeToWidth,
     () => window.matchMedia(wideWorkspace).matches,
@@ -145,8 +124,10 @@ export function WorkspaceSidebar({
                 {payload === "projects" && (
                   <ul className="space-y-1 p-1.5">
                     {projects.map((folder) => {
-                      const active = folder === project.folder;
-                      const name = active ? project.name : folder.split(/[\\/]/).at(-1) || folder;
+                      const active = folder === projectFolder;
+                      const name = active
+                        ? (project.variant?.projectName ?? project.name)
+                        : folder.split(/[\\/]/).at(-1) || folder;
                       return (
                         <li key={folder}>
                           <ActionButton
@@ -179,57 +160,21 @@ export function WorkspaceSidebar({
                 {payload === "files" && (
                   <>
                     <div className="space-y-0.5 p-1.5">
-                      {documents.map(({ field, label, icon: Icon }) => (
-                        <Dialog
+                      {projectDocuments.map(({ field, icon: Icon }) => (
+                        <ActionButton
                           key={field}
-                          open={opened === field}
-                          onOpenChange={(open) => setOpened(open ? field : undefined)}
+                          intent="quiet"
+                          aria-haspopup="dialog"
+                          className="group w-full justify-start px-2"
+                          onClick={() => onOpenDocument(field)}
                         >
-                          <DialogTrigger
-                            render={
-                              <ActionButton
-                                intent="quiet"
-                                className="group w-full justify-start px-2"
-                              />
-                            }
-                          >
-                            <Icon aria-hidden="true" className="size-4 text-subtle" />{" "}
-                            <span className="truncate font-mono text-xs">{field}.md</span>
-                            <ArrowUpRight
-                              aria-hidden="true"
-                              className="ml-auto size-3.5 text-subtle group-hover:text-focus"
-                            />
-                          </DialogTrigger>
-                          <DialogContent
-                            data-studio-overlay
-                            keepMounted
-                            className="fixed inset-0 z-40 m-auto h-fit transform-none max-h-[90dvh] w-[min(54rem,calc(100vw-1.5rem))] max-w-none overflow-auto rounded-xl border border-edge bg-panel p-0 text-ink shadow-2xl"
-                          >
-                            <header className="sticky top-0 z-10 bg-panel flex items-center gap-3 border-b border-edge px-5 py-3 sm:px-8">
-                              <Icon aria-hidden="true" className="size-5 text-focus" />
-                              <DialogTitle className="text-lg font-semibold">{label}</DialogTitle>
-                              <DialogClose
-                                aria-label="Закрыть документ"
-                                render={
-                                  <ActionButton intent="quiet" className="ml-auto size-8 px-0" />
-                                }
-                              >
-                                <X aria-hidden="true" className="size-4" />
-                              </DialogClose>
-                            </header>
-                            <BriefPanel
-                              projectId={project.projectId}
-                              field={field}
-                              revision={project.revision}
-                              visible={opened === field}
-                            />
-                            {field === "narration" && (
-                              <div className="border-t border-edge p-4">
-                                <NarrationControls project={project} onUpdated={onUpdated} />
-                              </div>
-                            )}
-                          </DialogContent>
-                        </Dialog>
+                          <Icon aria-hidden="true" className="size-4 text-subtle" />
+                          <span className="truncate font-mono text-xs">{field}.md</span>
+                          <ArrowUpRight
+                            aria-hidden="true"
+                            className="ml-auto size-3.5 text-subtle group-hover:text-focus"
+                          />
+                        </ActionButton>
                       ))}
                     </div>
                     <ProjectAssets project={project} onUpdated={onUpdated} />

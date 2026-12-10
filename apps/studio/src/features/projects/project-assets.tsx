@@ -3,7 +3,7 @@
 import { FileInput, FileInputDropzone, FileInputTrigger } from "@ui-sdk/react/file-input";
 import { File, Folder, FolderOpen, ImagePlus } from "lucide-react";
 import { useState } from "react";
-import { requestProject, type OpenProject } from "@/shared/api/projects";
+import { projectFileUrl, requestProject, type OpenProject } from "@/shared/api/projects";
 import { apiRequest } from "@/shared/api/request";
 import type { paths } from "@/shared/api/schema.generated";
 import { ActionButton } from "@/shared/ui/action-button";
@@ -54,10 +54,7 @@ function FileList({
           <a
             className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-raised"
             title={prefix + name}
-            href={
-              previewUrl.slice(0, previewUrl.lastIndexOf("/") + 1) +
-              (prefix + name).split("/").map(encodeURIComponent).join("/")
-            }
+            href={projectFileUrl(previewUrl, prefix + name)}
             target="_blank"
             rel="noreferrer"
           >
