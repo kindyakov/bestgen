@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { compositionSize } from "@bestgen/hyperframes/editing";
 import { compositionSnapshot } from "../compositions/composition-revisions";
 import {
   archiveProjectFolder,
@@ -60,7 +61,31 @@ async function variantProject(projectId: string) {
 
 export async function listProjectVariants(projectId: string) {
   const { projectFolder } = await variantProject(projectId);
-  return { variants: await variantsIn(projectFolder) };
+  const variants = await variantsIn(projectFolder);
+  return {
+    variants: await Promise.all(
+      variants.map(async (variant) => {
+        try {
+          const { width, height } = compositionSize(
+            await readFile(join(variant.folder, "index.html"), "utf8"),
+          );
+          if (
+            !Number.isSafeInteger(width) ||
+            !Number.isSafeInteger(height) ||
+            width <= 0 ||
+            height <= 0
+          )
+            return variant;
+          let a = width;
+          let b = height;
+          while (b) [a, b] = [b, a % b];
+          return { ...variant, format: `${width / a}:${height / a}` };
+        } catch {
+          return variant;
+        }
+      }),
+    ),
+  };
 }
 
 async function variantsIn(projectFolder: string) {

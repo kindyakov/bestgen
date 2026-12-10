@@ -15,7 +15,7 @@ import { writeProjectFile } from "../projects/project-files";
 import { findProject, openProject, openSavedProject } from "../projects/project.service";
 import { compositionSnapshot } from "./composition-revisions";
 
-const edit = z.object({
+const timingEdit = z.object({
   id: z.string().min(1),
   startTime: z.number().min(0).finite(),
   duration: z.number().positive().finite(),
@@ -23,10 +23,12 @@ const edit = z.object({
   trackIndex: z.number().int().optional(),
   playbackStart: z.number().nonnegative().finite().optional(),
 });
+const visibilityEdit = z.object({ id: z.string().min(1), hidden: z.boolean() });
 const revision = z.object({ revision: z.string() });
 const editInput = z.union([
-  revision.extend({ changes: z.array(edit).min(1) }),
-  revision.extend(edit.shape),
+  revision.extend({ changes: z.array(z.union([timingEdit, visibilityEdit])).min(1) }),
+  revision.extend(timingEdit.shape),
+  revision.extend(visibilityEdit.shape),
 ]);
 const editRequest = editInput.transform((value) => {
   if ("changes" in value) return value;
@@ -44,6 +46,7 @@ const element = z.looseObject({
   playbackStart: z.number().optional(),
   playbackRate: z.number().optional(),
   content: z.string().optional(),
+  hidden: z.boolean().optional(),
 });
 
 export function registerTimelineRoutes(api: OpenAPIHono) {
@@ -105,10 +108,16 @@ export function registerTimelineRoutes(api: OpenAPIHono) {
       const originals = new Map(editable.map((element) => [element.id, element]));
       const limit = extractCompositionMetadata(source).compositionDuration;
       let updated = source;
-      for (const { id, startTime, duration, content, trackIndex, playbackStart } of changes) {
+      for (const edit of changes) {
+        const { id } = edit;
         const original =
           originals.get(id) ?? editable[legacy.findIndex((element) => element.id === id)];
         if (!original) return c.json({ message: "Элемент недоступен для редактирования." }, 404);
+        if ("hidden" in edit) {
+          updated = updateElementInHtml(updated, original.id, { hidden: edit.hidden });
+          continue;
+        }
+        const { startTime, duration, content, trackIndex, playbackStart } = edit;
         if (limit && startTime + duration > limit + 0.001)
           return c.json({ message: "Клип должен находиться внутри длительности композиции." }, 400);
         updated = updateElementInHtml(updated, original.id, {

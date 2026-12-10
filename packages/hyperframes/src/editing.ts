@@ -107,25 +107,28 @@ export function parseEditableTimeline(html: string) {
       ): (TimelineElement | SceneClip) & {
         playbackStart?: number;
         playbackRate?: number;
+        hidden?: boolean;
       } => {
         const element = authored.get(clip.id);
         if (!element) return clip;
+        const visibility = attribute(element, "data-hidden") !== undefined ? { hidden: true } : {};
         if (clip.type === "text") {
           const text = editableTextElement(element);
           if (scenes.has(clip.id) || !text) {
             const { id, startTime, duration, zIndex } = clip;
             const name = attribute(element, "data-bestgen-scene")?.trim() || clip.name;
-            return { id, type: "scene", name, startTime, duration, zIndex };
+            return { id, type: "scene", name, startTime, duration, zIndex, ...visibility };
           }
           const content = text.childNodes
             .map((node) => ("value" in node ? node.value : ""))
             .join("");
-          return { ...clip, content };
+          return { ...clip, content, ...visibility };
         }
-        if (clip.type !== "audio" && clip.type !== "video") return clip;
+        if (clip.type !== "audio" && clip.type !== "video") return { ...clip, ...visibility };
         const readAttribute = (name: string) => attribute(element, name) ?? null;
         return {
           ...clip,
+          ...visibility,
           playbackStart: readMediaOffsetSeconds(readAttribute),
           playbackRate: readPlaybackRate(readAttribute),
         };
@@ -153,6 +156,7 @@ export function updateElementInHtml(
     content?: string;
     trackIndex?: number;
     playbackStart?: number;
+    hidden?: boolean;
   },
 ) {
   const source = stampHfIdsInPlace(html);
@@ -165,6 +169,16 @@ export function updateElementInHtml(
   const replacements: { start: number; end: number; text: string }[] = [];
   const endOfTag =
     location.startTag.endOffset - (source[location.startTag.endOffset - 2] === "/" ? 2 : 1);
+  const hiddenAttribute = location.attrs?.["data-hidden"];
+  if (updates.hidden === true && !hiddenAttribute) {
+    replacements.push({ start: endOfTag, end: endOfTag, text: " data-hidden" });
+  } else if (updates.hidden === false && hiddenAttribute) {
+    replacements.push({
+      start: hiddenAttribute.startOffset - Number(source[hiddenAttribute.startOffset - 1] === " "),
+      end: hiddenAttribute.endOffset,
+      text: "",
+    });
+  }
   const offsetAttribute = location.attrs?.["data-playback-start"]
     ? "data-playback-start"
     : "data-media-start";

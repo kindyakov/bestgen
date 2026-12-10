@@ -22,5 +22,8 @@
   "workspaces": [
     "apps/*",
     "packages/*"
-  ]
+  ],
+  "patchedDependencies": {
+    "@hyperframes/studio@0.10.23": "patches/@hyperframes%2Fstudio@0.10.23.patch"
+  }
 }

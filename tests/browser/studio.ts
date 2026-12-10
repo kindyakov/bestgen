@@ -71,7 +71,12 @@ async function fixtureResponse(
       headers: { "Content-Type": "application/json" },
     });
   }
-  if (request.method() === "GET" && path.endsWith("/chat/codex")) return Response.json(chat);
+  if (request.method() === "GET" && path.endsWith("/chat/codex")) {
+    const etag = '"fixture-chat"';
+    if (request.headers()["if-none-match"] === etag)
+      return new Response(null, { status: 304, headers: { ETag: etag } });
+    return Response.json(chat, { headers: { ETag: etag } });
+  }
   if (request.method() === "GET" && path.endsWith("/chat/codex/options")) {
     return Response.json({ models: [], accepts: [], reasoningEfforts: [], skills: [] });
   }
@@ -108,11 +113,18 @@ async function fixtureResponse(
       body: await request.fetchPostData(),
       headers: {
         "Content-Type": "application/json",
-        Origin: process.env.BESTGEN_STUDIO_ORIGIN ?? "http://127.0.0.1:3000",
+        Origin: process.env.BESTGEN_STUDIO_ORIGIN ?? "http://127.0.0.1:3030",
       },
     });
   }
   if (request.method() === "PUT" && path.includes("/brief/")) {
+    return api.request(path, {
+      method: "PUT",
+      body: await request.fetchPostData(),
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  if (request.method() === "PUT" && path.endsWith("/timeline")) {
     return api.request(path, {
       method: "PUT",
       body: await request.fetchPostData(),
@@ -399,6 +411,77 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     { open: open.wait, preview: waitingPreview.wait },
   );
 
+  await check("Workspace panels resize with pointer and keyboard", async (page) => {
+    const widthHandle = '[role="separator"][aria-label="Изменить ширину чата и монтажной области"]';
+    const heightHandle =
+      '[role="separator"][aria-label="Изменить высоту предпросмотра и таймлайна"]';
+    const timeline = 'section[aria-label="Таймлайн"]';
+    const chat = ".bestgen-chat";
+    const size = (selector: string, dimension: "width" | "height") =>
+      page.$eval(selector, (element, axis) => element.getBoundingClientRect()[axis], dimension);
+
+    await page.goto(origin, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(play, { visible: true });
+    await page.waitForSelector(timeline, { visible: true });
+    const workspace = '[data-slot="resizable"][aria-label="Ширина панелей студии"]';
+    assert.equal(
+      await page.$eval(workspace, (group) => getComputedStyle(group).borderTopWidth),
+      "0px",
+    );
+    for (const selector of [preview, timeline, chat]) {
+      assert.equal(
+        await page.$eval(selector, (panel) => getComputedStyle(panel.parentElement!).paddingTop),
+        "0px",
+      );
+    }
+    const initialChatWidth = await size(chat, "width");
+    const initialPreviewWidth = await size(preview, "width");
+    const handle = await page.waitForSelector(widthHandle, { visible: true });
+    const bounds = await handle?.boundingBox();
+    assert.ok(bounds);
+    const x = bounds.x + bounds.width / 2;
+    const y = bounds.y + bounds.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 100, y, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForFunction(
+      (selector, width) =>
+        document.querySelector(selector)!.getBoundingClientRect().width > width + 50,
+      {},
+      chat,
+      initialChatWidth,
+    );
+    const previewWidth = await size(preview, "width");
+    assert.ok(previewWidth < initialPreviewWidth - 50);
+    assert.equal(previewWidth, await size(timeline, "width"));
+
+    const initialTimelineHeight = await size(timeline, "height");
+    const initialPreviewHeight = await size(preview, "height");
+    await page.focus(heightHandle);
+    await page.keyboard.press("ArrowUp");
+    await page.waitForFunction(
+      (selector, height) =>
+        document.querySelector(selector)!.getBoundingClientRect().height > height,
+      {},
+      timeline,
+      initialTimelineHeight,
+    );
+    assert.ok((await size(preview, "height")) < initialPreviewHeight);
+
+    const chatWidth = await size(chat, "width");
+    const timelineHeight = await size(timeline, "height");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForSelector(timeline, { visible: true });
+    assert.ok(Math.abs((await size(chat, "width")) - chatWidth) < 1);
+    assert.ok(Math.abs((await size(timeline, "height")) - timelineHeight) < 1);
+
+    await page.setViewport({ width: 445, height: 630 });
+    await page.waitForSelector(widthHandle, { hidden: true });
+    await page.waitForSelector(heightHandle, { hidden: true });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  });
+
   await check("Sidebar switches panels without closing or undimming the editor", async (page) => {
     await page.goto(origin, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(play, { visible: true });
@@ -418,6 +501,12 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     );
     const panel = await page.waitForSelector(sidePanel);
     assert.ok(panel, "Projects panel did not open");
+    const position = () =>
+      panel.evaluate((element) => {
+        const { x, y, width } = element.getBoundingClientRect();
+        return { x, y, width };
+      });
+    const originalPosition = await position();
     await panel.evaluate((element) => {
       const observer = new MutationObserver(() => {
         if (!element.hasAttribute("data-open")) element.setAttribute("data-smoke-closed", "");
@@ -439,7 +528,14 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
         backdrop,
       );
       assert.equal(intact, true, `${section} closed the panel or cleared the backdrop`);
+      assert.deepEqual(await position(), originalPosition, `${section} moved the panel`);
       assert.deepEqual(await previewBounds(), originalBounds);
+      const action = {
+        Библиотека: 'button[aria-label="Подключить библиотеку"]',
+        "Файлы проекта": 'button[aria-label="В Проводнике"]',
+        Проекты: 'button[aria-label="Открыть папку"]',
+      }[section];
+      await page.waitForSelector(`${sidePanel} ${action}`, { visible: true });
     }
     await page.keyboard.press("Escape");
     await page.waitForSelector(sidePanel, { hidden: true });
@@ -452,7 +548,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     await page.setViewport({ width: 390, height: 740 });
     await page.locator(trigger("Проекты")).click();
     await page.locator(`${sidePanel} button[aria-label="Открыть папку"]`).click();
-    const projectDialog = `[data-slot="dialog-content"]:has(${manualProjectFolder})`;
+    const projectDialog = '[data-slot="dialog-content"]:has(button[aria-label="Выбрать шаблон"])';
     await page.waitForSelector(projectDialog, { visible: true });
     assert.ok(
       await page.$eval(projectDialog, (dialog) => {
@@ -524,6 +620,10 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       await clickMenuItem("Основной");
       await active("Основной");
       await page.locator(variantTrigger).click();
+      const copyOption = await page.waitForSelector(
+        `[role="menuitemradio"][aria-label="${sampleCopy}"]`,
+      );
+      assert.match((await copyOption?.evaluate((item) => item.textContent ?? "")) ?? "", /9:16/);
       await clickMenuItem(sampleCopy);
       await active(sampleCopy);
       await page.reload({ waitUntil: "domcontentloaded" });
@@ -639,6 +739,110 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       assert.equal(await valueOf(manualVoice), "custom-voice");
       await page.setViewport({ width: 445, height: 630 });
       assert.equal(await listenLabelFits(), true, "Listen label overflows in the narrow drawer");
+    },
+  );
+
+  await check(
+    "Timeline selection, properties and a rejected edit keep the editor in place",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(loader, { hidden: true });
+      const panel = 'section[aria-label="Таймлайн"]';
+      const clip = `${panel} [data-clip="true"][data-clip-start="0"]`;
+      const properties = '[data-slot="popover-content"][data-open]';
+      const duration = `${properties} input[aria-label="Длительность, с"]`;
+      await page.waitForSelector(clip, { visible: true });
+      const geometry = () =>
+        page.$eval(panel, (section) => {
+          const { y, height, x } = section.getBoundingClientRect();
+          const firstClip = section.querySelector('[data-clip="true"][data-clip-start="0"]')!;
+          return { y, height, gutter: firstClip.getBoundingClientRect().x - x };
+        });
+      const before = await geometry();
+      await page.locator(clip).click();
+      assert.deepEqual(await geometry(), before, "Selecting a clip changed the timeline geometry");
+      const propertiesButton = `${panel} button[aria-label="Свойства клипа"]`;
+      assert.equal(
+        await page.$eval(propertiesButton, (button) => {
+          const bounds = button.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          const contents = range.getBoundingClientRect();
+          return contents.left > bounds.left && contents.right < bounds.right;
+        }),
+        true,
+        "The properties icon and label overflow their button",
+      );
+      await page.locator(propertiesButton).click();
+      await page.waitForSelector(duration, { visible: true });
+      assert.deepEqual(
+        await geometry(),
+        before,
+        "Opening properties changed the timeline geometry",
+      );
+      await page.locator(duration).fill("9");
+      await page.keyboard.press("Tab");
+      await page.click(`${properties} button[type="submit"]`);
+      await page.waitForSelector(`${panel} [role="alert"]`, { visible: true });
+      assert.match(
+        await page.$eval(`${panel} [role="alert"]`, (error) => error.textContent ?? ""),
+        /Клип должен находиться внутри длительности композиции/,
+      );
+      assert.deepEqual(await geometry(), before, "Error changed the timeline geometry");
+      assert.ok(before.gutter <= 48, `The first clip starts after ${before.gutter}px of gutter`);
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(properties, { hidden: true });
+      assert.deepEqual(
+        await geometry(),
+        before,
+        "Closing properties changed the timeline geometry",
+      );
+      await page.waitForSelector(play, { visible: true });
+      const activePlayer = `${preview} hyperframes-player:not([inert])`;
+      const soundButton = `${preview} button[aria-label="Звук предпросмотра"]`;
+      const slider = 'input[aria-label="Громкость предпросмотра"]';
+      assert.equal(await page.$(slider), null, "Volume slider takes up playback toolbar space");
+      await page.locator(soundButton).click();
+      await page.waitForSelector(slider);
+      await page.focus(slider);
+      await page.keyboard.press("Home");
+      await page.keyboard.press("ArrowRight");
+      const sound = () =>
+        page.$eval(activePlayer, (element) => {
+          const player = element as HTMLElement & { muted: boolean; volume: number };
+          return { muted: player.muted, volume: player.volume };
+        });
+      assert.deepEqual(await sound(), { muted: false, volume: 0.01 });
+      await page.locator('button[aria-label="Выключить звук"]').click();
+      assert.deepEqual(await sound(), { muted: true, volume: 0.01 });
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(slider, { hidden: true });
+
+      const trackHidden = `${panel} button[aria-label^="Show track"]`;
+      const trackVisible = `${panel} button[aria-label^="Hide track"]`;
+      async function toggleTrack(button: string, shown: string, hidden: boolean) {
+        const oldPlayer = await page.$(activePlayer);
+        assert.ok(oldPlayer);
+        await page.locator(button).click();
+        await page.waitForSelector(shown, { visible: true });
+        await page.waitForFunction((previous) => !previous.isConnected, {}, oldPlayer);
+        await page.waitForSelector(activePlayer, { visible: true });
+        const frame = page.frames().find((frame) => frame.url().includes("/preview/"));
+        assert.ok(frame);
+        await frame.waitForFunction(
+          (hide) => {
+            const firstClip = document.querySelector('.clip[data-start="0"]');
+            if (!firstClip || firstClip.hasAttribute("data-hidden") !== hide) return false;
+            const style = getComputedStyle(firstClip);
+            return (style.display === "none" || style.visibility === "hidden") === hide;
+          },
+          {},
+          hidden,
+        );
+      }
+      await toggleTrack(trackVisible, trackHidden, true);
+      assert.deepEqual(await sound(), { muted: true, volume: 0.01 });
+      await toggleTrack(trackHidden, trackVisible, false);
     },
   );
 
@@ -844,19 +1048,36 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     },
   );
 
+  const delayedLongChatPreview = holdRequest();
   await check(
     "Long chat scrolls and opens grouped calls and a fullscreen table",
     async (page) => {
       await page.goto(origin, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(play, { visible: true });
-      await page.waitForSelector(loader, { hidden: true });
       const groups = `${transcript} [data-tool-run]`;
       const card = '[data-slot="tool-call"]';
+      try {
+        await page.waitForFunction(
+          (selector) => document.querySelectorAll(selector).length === 20,
+          {},
+          groups,
+        );
+        assert.equal(await page.$(play), null, "The preview response is still held");
+      } finally {
+        delayedLongChatPreview.release();
+      }
+      await page.waitForSelector(play, { visible: true });
+      await page.waitForSelector(loader, { hidden: true });
+      await page.locator(play).click();
       await page.waitForFunction(
-        (selector) => document.querySelectorAll(selector).length === 20,
+        (selector) => {
+          const player = document.querySelector(selector) as
+            (HTMLElement & { currentTime: number }) | null;
+          return (player?.currentTime ?? 0) > 0;
+        },
         {},
-        groups,
+        `${preview} hyperframes-player:not([inert])`,
       );
+      await page.locator(`${preview} button[aria-label="Пауза"]`).click();
       assert.equal((await page.$$(card)).length, 0, "Collapsed runs mounted individual tool cards");
       const content = await page.waitForSelector(transcript);
       assert.ok(content, "Conversation is missing");
@@ -929,6 +1150,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       await page.waitForSelector(fullscreenTable, { hidden: true });
     },
     historyFixture(),
+    { open: Promise.resolve(), preview: delayedLongChatPreview.wait },
   );
 }
 
@@ -941,7 +1163,7 @@ function silentMp3(frames: number) {
   return sample;
 }
 
-function historyFixture(): typeof idleChat {
+export function historyFixture(): typeof idleChat {
   const table =
     "| Голос | Длительность | Путь |\n| --- | ---: | --- |\n| eve | 3,24 с | assets/eve.mp3 |\n| ara | 3,24 с | assets/ara.mp3 |";
   const messages: ChatState["messages"] = [];

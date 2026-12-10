@@ -5,16 +5,34 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import {
   NumberField,
   Timeline,
+  TimelineEditProvider,
   type TimelineElement,
   usePlayerStore,
   zoomTimelineToRange,
 } from "@bestgen/hyperframes/timeline";
 import type { HyperframesPlayer } from "@bestgen/hyperframes/player";
 import { Input } from "@ui-sdk/react/input";
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@ui-sdk/react/popover";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { Toolbar, ToolbarButton, ToolbarGroup } from "@ui-sdk/react/toolbar";
-import { Frame, Magnet, Maximize, Rows3, ZoomIn, ZoomOut } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  AlertCircle,
+  Frame,
+  Magnet,
+  Maximize,
+  Rows3,
+  SlidersHorizontal,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { OpenProject } from "@/shared/api/projects";
 import { readTimeline, type TimelineChange, updateTimeline } from "@/shared/api/timeline";
 import { ActionButton } from "@/shared/ui/action-button";
@@ -53,6 +71,7 @@ export function TimelinePanel({
           duration: clip.duration,
           track: lanes.get(clip.zIndex) ?? 0,
           authoredTrack: clip.zIndex,
+          hidden: clip.hidden,
           playbackStart: clip.playbackStart,
           playbackRate: clip.playbackRate,
           text: clip.content === undefined ? undefined : { value: clip.content },
@@ -100,77 +119,149 @@ export function TimelinePanel({
     }
   }
 
+  async function toggleTrack(track: number, hidden: boolean) {
+    if (saving) return;
+    const changes = usePlayerStore
+      .getState()
+      .elements.filter((clip) => clip.track === track && Boolean(clip.hidden) !== hidden)
+      .map((clip) => ({ id: clip.id, hidden }));
+    if (changes.length) await save(changes).catch(() => undefined);
+  }
+
   return (
     <section
-      className="bestgen-timeline shrink-0 overflow-hidden rounded-xl border border-edge bg-panel"
+      className="bestgen-timeline flex min-w-0 flex-col overflow-hidden rounded-xl border border-edge bg-panel lg:h-full"
       aria-label="Таймлайн"
     >
-      <header className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-edge px-3 py-1">
+      <header className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-edge px-3 py-1">
         <h3 className="flex shrink-0 items-center gap-2 text-sm font-semibold">
           <Rows3 aria-hidden="true" className="size-4 text-subtle" /> Таймлайн
         </h3>
-        <TimelineTools selected={picked} />
+        <TimelineTools selected={picked}>
+          <Popover>
+            <PopoverTrigger
+              disabled={!picked}
+              aria-label="Свойства клипа"
+              render={
+                <ToolbarButton className="inline-flex h-8 items-center gap-1.5 rounded-md border border-edge bg-raised/60 px-2 text-xs font-medium text-ink hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-focus data-open:border-action/40 aria-disabled:opacity-45 disabled:opacity-45" />
+              }
+            >
+              <SlidersHorizontal aria-hidden="true" className="size-4 shrink-0" />
+              <span className="whitespace-nowrap">Свойства</span>
+            </PopoverTrigger>
+            <PopoverContent
+              side="top"
+              align="end"
+              sideOffset={8}
+              initialFocus="content"
+              className="z-50 max-h-[min(70dvh,26rem)] w-[min(22rem,calc(100vw-1.5rem))] overflow-auto rounded-xl border border-edge bg-panel p-0 text-ink shadow-2xl"
+            >
+              <header className="flex items-start gap-3 border-b border-edge px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <PopoverTitle className="text-sm font-semibold">Свойства клипа</PopoverTitle>
+                  {picked && (
+                    <p className="mt-0.5 truncate text-xs text-subtle" title={picked.label}>
+                      {picked.label}
+                    </p>
+                  )}
+                </div>
+                <PopoverClose
+                  aria-label="Закрыть свойства клипа"
+                  render={
+                    <ActionButton
+                      intent="quiet"
+                      className="size-7 min-h-7 shrink-0 px-0 text-subtle"
+                    />
+                  }
+                >
+                  <X aria-hidden="true" className="size-3.5" />
+                </PopoverClose>
+              </header>
+              {picked && (
+                <Inspector
+                  key={`${project.revision}/${picked.id}`}
+                  element={picked}
+                  saving={saving}
+                  onSave={(change) => void save([change]).catch(() => undefined)}
+                />
+              )}
+            </PopoverContent>
+          </Popover>
+        </TimelineTools>
       </header>
-      <div className="h-44 overflow-hidden lg:h-[clamp(9rem,22svh,15rem)]">
-        <Timeline
-          showAudioEffects={false}
-          showKeyframes={false}
-          onSelectElement={setPicked}
-          onSeek={(time) => player?.seek(time)}
-          onMoveElement={(element, updates) =>
-            save([{ id: element.id, startTime: updates.start, duration: element.duration }])
-          }
-          onMoveElements={(edits, _coalesceKey, operation) =>
-            save(
-              edits.map(({ element, updates }, index) => ({
-                id: element.id,
-                startTime: updates.start,
-                duration: element.duration,
-                ...((operation === "track-insert" ||
-                  (operation === "lane-reorder" && index === 0)) && { trackIndex: updates.track }),
-              })),
-            )
-          }
-          onResizeElements={(changes) =>
-            save(
-              changes.map(({ element, start, duration, playbackStart }) => ({
-                id: element.id,
-                startTime: start,
-                duration,
-                playbackStart,
-              })),
-            )
-          }
-          onResizeElement={(element, updates) =>
-            save([
-              {
-                id: element.id,
-                startTime: updates.start,
-                duration: updates.duration,
-                playbackStart: updates.playbackStart,
-              },
-            ])
-          }
-        />
+      <div className="relative h-44 overflow-hidden lg:min-h-0 lg:flex-1">
+        <TimelineEditProvider value={{ onToggleTrackHidden: toggleTrack }}>
+          <Timeline
+            showAudioEffects={false}
+            showKeyframes={false}
+            onSelectElement={setPicked}
+            onSeek={(time) => player?.seek(time)}
+            onMoveElement={(element, updates) =>
+              save([{ id: element.id, startTime: updates.start, duration: element.duration }])
+            }
+            onMoveElements={(edits, _coalesceKey, operation) =>
+              save(
+                edits.map(({ element, updates }, index) => ({
+                  id: element.id,
+                  startTime: updates.start,
+                  duration: element.duration,
+                  ...((operation === "track-insert" ||
+                    (operation === "lane-reorder" && index === 0)) && {
+                    trackIndex: updates.track,
+                  }),
+                })),
+              )
+            }
+            onResizeElements={(changes) =>
+              save(
+                changes.map(({ element, start, duration, playbackStart }) => ({
+                  id: element.id,
+                  startTime: start,
+                  duration,
+                  playbackStart,
+                })),
+              )
+            }
+            onResizeElement={(element, updates) =>
+              save([
+                {
+                  id: element.id,
+                  startTime: updates.start,
+                  duration: updates.duration,
+                  playbackStart: updates.playbackStart,
+                },
+              ])
+            }
+          />
+        </TimelineEditProvider>
+        {error && (
+          <div className="absolute bottom-2.5 left-2.5 z-30 flex max-w-[calc(100%-1.25rem)] items-start gap-2 rounded-lg border border-danger/30 bg-panel py-1.5 pl-2.5 pr-1.5 text-ink shadow-lg sm:max-w-[min(26rem,calc(100%-12rem))]">
+            <AlertCircle aria-hidden="true" className="mt-1.5 size-4 shrink-0 text-danger" />
+            <p role="alert" className="max-h-20 overflow-auto py-1.5 text-xs leading-4">
+              {error}
+            </p>
+            <ActionButton
+              intent="quiet"
+              aria-label="Закрыть сообщение таймлайна"
+              className="size-7 min-h-7 shrink-0 px-0 text-subtle"
+              onClick={() => setError("")}
+            >
+              <X aria-hidden="true" className="size-3.5" />
+            </ActionButton>
+          </div>
+        )}
       </div>
-      {picked && (
-        <Inspector
-          key={`${project.revision}/${picked.id}`}
-          element={picked}
-          saving={saving}
-          onSave={(change) => void save([change]).catch(() => undefined)}
-        />
-      )}
-      {error && (
-        <p role="alert" className="px-3 py-2 text-sm text-danger">
-          {error}
-        </p>
-      )}
     </section>
   );
 }
 
-function TimelineTools({ selected }: { selected: TimelineElement | null }) {
+function TimelineTools({
+  selected,
+  children,
+}: {
+  selected: TimelineElement | null;
+  children: ReactNode;
+}) {
   const snap = usePlayerStore((state) => state.timelineSnapEnabled);
   const setSnap = usePlayerStore((state) => state.setTimelineSnapEnabled);
   const zoomMode = usePlayerStore((state) => state.zoomMode);
@@ -316,6 +407,7 @@ function TimelineTools({ selected }: { selected: TimelineElement | null }) {
           {"Приблизить выбранный клип"}
         </TooltipContent>
       </Tooltip>
+      {children}
     </Toolbar>
   );
 }
@@ -334,20 +426,21 @@ function Inspector({
 
   return (
     <form
-      className="flex flex-wrap items-end gap-3 border-t border-edge p-3"
+      className="grid grid-cols-2 gap-3 p-4"
       onSubmit={(event) => {
         event.preventDefault();
         const values = new FormData(event.currentTarget);
         const content = values.get("content");
+        const initialContent = element.text?.value.replace(/[\r\n]/g, "");
         onSave({
           id: element.id,
           startTime,
           duration,
-          ...(typeof content === "string" && { content }),
+          ...(typeof content === "string" && content !== initialContent && { content }),
         });
       }}
     >
-      <div className="grid gap-1 text-xs">
+      <div className="grid min-w-0 gap-1.5 text-xs text-subtle">
         <span>Начало</span>
         <NumberField
           label="Начало, с"
@@ -356,10 +449,10 @@ function Inspector({
           step={0.01}
           value={startTime}
           onCommit={setStartTime}
-          className="w-22"
+          className="h-9 w-full rounded-md border-edge bg-canvas px-2.5 [&_input]:text-ink"
         />
       </div>
-      <div className="grid gap-1 text-xs">
+      <div className="grid min-w-0 gap-1.5 text-xs text-subtle">
         <span>Длительность</span>
         <NumberField
           label="Длительность, с"
@@ -368,21 +461,26 @@ function Inspector({
           step={0.01}
           value={duration}
           onCommit={setDuration}
-          className="w-22"
+          className="h-9 w-full rounded-md border-edge bg-canvas px-2.5 [&_input]:text-ink"
         />
       </div>
       {element.text !== undefined && (
-        <label className="grid min-w-32 flex-1 gap-1 text-sm">
+        <label className="col-span-2 grid min-w-0 gap-1.5 text-xs text-subtle">
           Текст
           <Input
             name="content"
             defaultValue={element.text.value}
-            className="rounded-md border border-edge bg-canvas p-2"
+            className="min-h-9 w-full rounded-md border border-edge bg-canvas px-2.5 text-sm text-ink"
           />
         </label>
       )}
-      <ActionButton type="submit" disabled={saving}>
-        Применить
+      <ActionButton
+        type="submit"
+        intent="primary"
+        disabled={saving}
+        className="col-span-2 mt-1 justify-self-end"
+      >
+        {saving ? "Сохраняем…" : "Применить"}
       </ActionButton>
     </form>
   );

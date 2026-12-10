@@ -8,7 +8,7 @@ import {
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import { Input } from "@ui-sdk/react/input";
-import { Copy, FolderOpen, Plus, RefreshCw, Settings2, Upload, X } from "lucide-react";
+import { Copy, FolderOpen, Link2, Plus, RefreshCw, Settings2, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { type OpenProject, pickProjectFolder } from "@/shared/api/projects";
 import { apiRequest } from "@/shared/api/request";
@@ -116,11 +116,25 @@ export function LibraryPanel({
   const collectionOptions = collections.map((entry) => ({ value: entry.id, label: entry.name }));
 
   return (
-    <section
-      className="overflow-hidden rounded-xl border border-edge bg-panel"
-      aria-label="Материалы библиотеки"
-    >
-      <div className="flex min-h-11 items-center justify-end gap-1 border-b border-edge px-3">
+    <section aria-label="Материалы библиотеки">
+      <div
+        className={folder ? "flex items-center justify-between gap-2 px-3 pt-3" : "space-y-3 p-3"}
+      >
+        {folder ? (
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-ink">Подключённая папка</p>
+            <p className="truncate text-xs text-subtle" title={folder} dir="auto">
+              {folder}
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-lg border border-edge bg-canvas/65 p-3">
+            <p className="text-sm font-medium text-ink">Библиотека не подключена</p>
+            <p className="mt-1 text-xs leading-5 text-subtle">
+              Подключите папку с общими стилями, изображениями и аудио.
+            </p>
+          </div>
+        )}
         {folder && (
           <ActionButton
             intent="quiet"
@@ -137,15 +151,20 @@ export function LibraryPanel({
           <DialogTrigger
             render={
               <ActionButton
-                intent="quiet"
-                className={folder ? "size-8 min-h-8 px-0" : "min-h-8 w-auto px-2 text-xs"}
+                intent={folder ? "quiet" : "primary"}
+                className={folder ? "size-8 min-h-8 shrink-0 px-0" : "w-full"}
               />
             }
             aria-label={folder ? "Управление библиотекой" : "Подключить библиотеку"}
             title={folder ? "Управление библиотекой" : "Подключить библиотеку"}
           >
-            <Settings2 aria-hidden="true" className="size-3.5" />
-            {!folder && "Подключить"}
+            {folder ? (
+              <Settings2 aria-hidden="true" className="size-4" />
+            ) : (
+              <>
+                <Link2 aria-hidden="true" className="size-4" /> Подключить библиотеку
+              </>
+            )}
           </DialogTrigger>
           <DialogContent
             data-studio-overlay
@@ -268,68 +287,67 @@ export function LibraryPanel({
           </DialogContent>
         </Dialog>
       </div>
-      <div className="grid gap-2 p-2.5">
-        {!folder ? (
-          <p className="px-0.5 text-xs leading-5 text-subtle">
-            Подключите папку с общими стилями, изображениями и аудио.
-          </p>
-        ) : !selected ? (
-          <p className="px-0.5 text-xs text-subtle">
-            Создайте первую коллекцию в настройках библиотеки.
-          </p>
-        ) : (
-          <>
-            <StudioSelect
-              label="Коллекция"
-              value={selectedId}
-              onChange={(value) => {
-                setSelectedId(value);
-                setReplaceId("");
-              }}
-              options={collectionOptions}
-            />
-            {selected.assets.length > 0 ? (
-              <ul className="max-h-64 space-y-1 overflow-auto" aria-label="Материалы коллекции">
-                {selected.assets.map((asset) => (
-                  <li
-                    key={asset.id}
-                    className="flex items-center justify-between gap-2 rounded-md bg-canvas pl-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-medium" title={asset.filename}>
-                        {asset.filename}
-                      </p>
-                      <p className="text-xs text-subtle">{labels[asset.kind]}</p>
-                    </div>
-                    <ActionButton
-                      intent="quiet"
-                      disabled={busy}
-                      onClick={() => run(() => apply(asset.id))}
-                      aria-label={`Скопировать в проект ${asset.filename}`}
-                      title="Скопировать в проект"
-                      className="size-8 min-h-8 shrink-0 px-0"
-                    >
-                      <Copy aria-hidden="true" className="size-3.5" />
-                    </ActionButton>
-                  </li>
-                ))}
-              </ul>
+      {(folder || status || error) && (
+        <div className="grid gap-2 px-3 pb-3 pt-2">
+          {folder &&
+            (!selected ? (
+              <p className="px-0.5 text-xs text-subtle">
+                Создайте первую коллекцию в настройках библиотеки.
+              </p>
             ) : (
-              <p className="px-0.5 text-xs text-subtle">В коллекции пока нет материалов.</p>
-            )}
-          </>
-        )}
-        {status && (
-          <p className="text-xs text-success" role="status">
-            {status}
-          </p>
-        )}
-        {error && (
-          <p className="text-xs text-danger" role="alert">
-            {error}
-          </p>
-        )}
-      </div>
+              <>
+                <StudioSelect
+                  label="Коллекция"
+                  value={selectedId}
+                  onChange={(value) => {
+                    setSelectedId(value);
+                    setReplaceId("");
+                  }}
+                  options={collectionOptions}
+                />
+                {selected.assets.length > 0 ? (
+                  <ul className="max-h-64 space-y-1 overflow-auto" aria-label="Материалы коллекции">
+                    {selected.assets.map((asset) => (
+                      <li
+                        key={asset.id}
+                        className="flex items-center justify-between gap-2 rounded-md bg-canvas pl-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium" title={asset.filename}>
+                            {asset.filename}
+                          </p>
+                          <p className="text-xs text-subtle">{labels[asset.kind]}</p>
+                        </div>
+                        <ActionButton
+                          intent="quiet"
+                          disabled={busy}
+                          onClick={() => run(() => apply(asset.id))}
+                          aria-label={`Скопировать в проект ${asset.filename}`}
+                          title="Скопировать в проект"
+                          className="size-8 min-h-8 shrink-0 px-0"
+                        >
+                          <Copy aria-hidden="true" className="size-3.5" />
+                        </ActionButton>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="px-0.5 text-xs text-subtle">В коллекции пока нет материалов.</p>
+                )}
+              </>
+            ))}
+          {status && (
+            <p className="text-xs text-success" role="status">
+              {status}
+            </p>
+          )}
+          {error && (
+            <p className="text-xs text-danger" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
     </section>
   );
 }

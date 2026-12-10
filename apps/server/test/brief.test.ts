@@ -107,6 +107,73 @@ test("scene and caption clips can be moved independently and only the caption ex
   }
 });
 
+test("the timeline preserves template markup when editing the time of a scene", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-template-timing-"));
+  try {
+    const project = await (
+      await api.request(
+        "/projects/open",
+        json("POST", { folder, template: "bold-poster", format: "9:16" }),
+      )
+    ).json();
+    const path = `/projects/${project.projectId}/timeline`;
+    const { elements } = await (await api.request(`${path}/${project.revision}`)).json();
+    expect(elements).toHaveLength(5);
+    const headline = elements.find((element: { zIndex: number }) => element.zIndex === 2);
+    expect(headline).toMatchObject({ type: "scene", duration: 6 });
+    expect(headline).not.toHaveProperty("content");
+    const response = await api.request(
+      path,
+      json("PUT", {
+        revision: project.revision,
+        id: headline.id,
+        startTime: 0,
+        duration: 5,
+        content: "Время",
+      }),
+    );
+    expect(response.status).toBe(200);
+    const saved = await readFile(join(folder, "index.html"), "utf8");
+    expect(saved).toMatch(
+      /<h1[^>]*data-duration="5"[^>]*>[\s\S]*?<span[^>]*>Время<\/span>[\s\S]*?<span[^>]*>делать<\/span>[\s\S]*?<span[^>]*>смелее\.<\/span>/,
+    );
+  } finally {
+    await rm(folder, { force: true, recursive: true });
+  }
+});
+
+test("editing a caption in a single styled wrapper preserves the wrapper", () => {
+  const html =
+    '<p class="clip" data-start="0" data-duration="2"><span class="caption">Привет</span></p>';
+  const clip = parseEditableTimeline(html).elements[0];
+  if (!clip) throw new Error("Caption not found");
+  expect(clip).toMatchObject({ type: "text", content: "Привет" });
+  expect(updateElementInHtml(html, clip.id, { content: "Привет & пока" })).toMatch(
+    /<span[^>]*class="caption"[^>]*>Привет &amp; пока<\/span>/,
+  );
+});
+
+test("editing a formatted phrase in a caption preserves the surrounding words", () => {
+  const html = '<p class="clip" data-start="0" data-duration="2">Привет, <strong>мир</strong>!</p>';
+  const clip = parseEditableTimeline(html).elements[0];
+  if (!clip) throw new Error("Caption not found");
+  expect(clip).toMatchObject({ type: "text", content: "мир" });
+  expect(updateElementInHtml(html, clip.id, { content: "друг" })).toMatch(
+    />Привет, <strong[^>]*>друг<\/strong>!<\/p>/,
+  );
+});
+
+test("a semantic clip with an explicit text type remains editable", () => {
+  const html =
+    '<section class="clip" data-type="text" data-start="0" data-duration="2"><span>Время</span></section>';
+  const clip = parseEditableTimeline(html).elements[0];
+  if (!clip) throw new Error("Caption not found");
+  expect(clip).toMatchObject({ type: "text", content: "Время" });
+  expect(updateElementInHtml(html, clip.id, { content: "Темп" })).toMatch(
+    /<span[^>]*>Темп<\/span>/,
+  );
+});
+
 test("the three documents save independently and stale text cannot overwrite an edit", async () => {
   const folder = await mkdtemp(join(tmpdir(), "bestgen-brief-"));
   try {

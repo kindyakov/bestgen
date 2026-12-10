@@ -5,7 +5,8 @@ import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { BookmarkPlus, Download, Plus, X, MessageSquareText, Undo2 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { BriefField } from "@/shared/api/brief";
 import { apiRequest } from "@/shared/api/request";
 import { exportStatus, type ExportState } from "@/shared/api/exports";
@@ -66,27 +67,33 @@ export function ChatPanel({
   onStartupPart: (part: "chat") => void;
 }) {
   const [engine, setEngine] = useState<Engine>("codex");
+  const [statusSlot, setStatusSlot] = useState<HTMLDivElement | null>(null);
   return (
     <aside
       className="bestgen-chat wd-root flex h-[min(47rem,calc(100svh-8.5rem))] min-h-[28rem] min-w-0 flex-col overflow-hidden rounded-xl border border-edge bg-panel md:col-span-2 lg:col-span-1 lg:h-full lg:min-h-0"
       aria-label="Чат с агентом"
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge px-3 py-2.5 sm:px-4">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <MessageSquareText aria-hidden="true" className="size-4 text-focus" /> Чат с агентом
-        </h2>
+      <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-edge px-3 sm:px-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <MessageSquareText aria-hidden="true" className="size-4 shrink-0 text-focus" /> Чат с
+            агентом
+          </h2>
+          <div ref={setStatusSlot} />
+        </div>
         <StudioSelect
           label="Агент"
           value={engine}
           onChange={setEngine}
           options={engines}
-          className="w-auto min-w-0"
+          className="h-7 min-h-7! w-auto min-w-0 shrink-0"
         />
-      </div>
+      </header>
       <Conversation
         key={engine}
         project={project}
         engine={engine}
+        statusSlot={statusSlot}
         onOpenDocument={onOpenDocument}
         onUpdated={onUpdated}
         onStartupPart={onStartupPart}
@@ -98,17 +105,20 @@ export function ChatPanel({
 function Conversation({
   project,
   engine,
+  statusSlot,
   onOpenDocument,
   onUpdated,
   onStartupPart,
 }: {
   project: OpenProject;
   engine: Engine;
+  statusSlot: HTMLDivElement | null;
   onOpenDocument: (field: BriefField) => void;
   onUpdated: (project: OpenProject) => void;
   onStartupPart: (part: "chat") => void;
 }) {
   const [data, setData] = useState<Chat>();
+  const transcript = useDeferredValue(data);
   const [audio, setAudio] = useState<ChatAudio>();
   const [options, setOptions] = useState<ChatOptions>(noOptions);
   const [model, setModel] = useState<string>();
@@ -349,16 +359,22 @@ function Conversation({
 
   return (
     <>
-      <div
-        className="flex shrink-0 items-center gap-2 border-b border-edge bg-canvas/55 px-4 py-2 text-xs text-subtle"
-        role="status"
-      >
-        <span
-          className={`size-1.5 rounded-full ${running ? "bg-focus motion-safe:animate-pulse" : data?.available ? "bg-success" : "bg-subtle"}`}
-        />
-        {status}
-      </div>
-      <WorkerDeckTranscript chat={data} onOpenDocument={onOpenDocument} onOpenAudio={setAudio} />
+      {statusSlot &&
+        createPortal(
+          <div className="flex items-center gap-1.5 text-xs text-subtle" role="status">
+            <span
+              aria-hidden="true"
+              className={`size-1.5 shrink-0 rounded-full ${running ? "bg-focus motion-safe:animate-pulse" : data?.available ? "bg-success" : "bg-subtle"}`}
+            />
+            {status}
+          </div>,
+          statusSlot,
+        )}
+      <WorkerDeckTranscript
+        chat={transcript}
+        onOpenDocument={onOpenDocument}
+        onOpenAudio={setAudio}
+      />
       <ChatAudioDialog
         audio={audio}
         project={project}

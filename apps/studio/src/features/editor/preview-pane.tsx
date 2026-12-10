@@ -29,7 +29,12 @@ const initialPlayback = { ready: false, time: 0, duration: 0, paused: true, rati
 const playerLoadError = "Композиция не загрузилась в плеере. Попробуйте обновить превью.";
 const playbackEvents = ["durationchange", "timeupdate", "play", "pause", "ended"];
 
-function loadPlayer(element: HyperframesPlayer, source: string, signal: AbortSignal) {
+function loadPlayer(
+  host: HTMLDivElement,
+  element: HyperframesPlayer,
+  source: string,
+  signal: AbortSignal,
+) {
   const listeners = new AbortController();
   return new Promise<void>((resolve, reject) => {
     signal.throwIfAborted();
@@ -44,6 +49,8 @@ function loadPlayer(element: HyperframesPlayer, source: string, signal: AbortSig
     });
     signal.addEventListener("abort", () => reject(signal.reason), { signal: listeners.signal });
     element.setAttribute("src", source);
+    host.append(element);
+    ready();
   }).finally(() => listeners.abort());
 }
 
@@ -52,6 +59,7 @@ export function PreviewPane({
   attempt,
   onUpdated,
   resumeAt,
+  audio,
   resumePick,
   onPlayer,
   onStartupPart,
@@ -61,6 +69,7 @@ export function PreviewPane({
   attempt: number;
   onUpdated: (project: OpenProject) => void;
   resumeAt: { current: number };
+  audio: { current: { volume: number; muted: boolean } };
   resumePick: { current: { hfId?: string; id: string | null; properties: boolean } | null };
   onPlayer?: (player: HyperframesPlayer | null) => void;
   onStartupPart: (part: "preview") => void;
@@ -85,6 +94,16 @@ export function PreviewPane({
   const container = useRef<HTMLDivElement>(null);
   const player = useRef<HyperframesPlayer | null>(null);
   const [playback, setPlayback] = useState(initialPlayback);
+  const [sound, setSound] = useState(() => audio.current);
+
+  function changeSound(next: typeof sound) {
+    audio.current = next;
+    if (player.current) {
+      player.current.volume = next.volume / 100;
+      player.current.muted = next.muted;
+    }
+    setSound(next);
+  }
 
   const restoreSelection = useEffectEvent((nextFrame: HTMLIFrameElement) => {
     const target =
@@ -130,7 +149,7 @@ export function PreviewPane({
     const request = new AbortController();
     let pending: HyperframesPlayer | undefined;
 
-    async function preparePlayer() {
+    async function preparePlayer(target: HTMLDivElement) {
       if (videoPreview) {
         await waitForVideoPreview(videoPreview, request.signal);
         request.signal.throwIfAborted();
@@ -147,9 +166,11 @@ export function PreviewPane({
       element.setAttribute("sandbox-origin", "opaque");
       element.setAttribute("src-carries-runtime", "");
       element.setAttribute("disable-click-to-play", "");
-      host?.append(element);
+      element.volume = audio.current.volume / 100;
+      element.muted = audio.current.muted;
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
       await loadPlayer(
+        target,
         element,
         videoPreview ? `${source}?bestgen-preview-frame=1` : source,
         signal,
@@ -184,6 +205,8 @@ export function PreviewPane({
 
       const wasPlaying = previous && !previous.paused;
       previous?.pause();
+      element.volume = audio.current.volume / 100;
+      element.muted = audio.current.muted;
       element.style.removeProperty("opacity");
       element.inert = false;
       player.current = element;
@@ -206,7 +229,7 @@ export function PreviewPane({
       restoreSelection(nextFrame);
     }
 
-    void preparePlayer().catch((error: unknown) => {
+    void preparePlayer(host).catch((error: unknown) => {
       pending?.remove();
       if (request.signal.aborted) return;
       setLoad({
@@ -222,7 +245,17 @@ export function PreviewPane({
       request.abort();
       pending?.remove();
     };
-  }, [source, projectId, revision, version, onPlayer, onStartupPart, resumeAt, videoPreview]);
+  }, [
+    source,
+    projectId,
+    revision,
+    version,
+    onPlayer,
+    onStartupPart,
+    resumeAt,
+    videoPreview,
+    audio,
+  ]);
 
   useEffect(() => {
     player.current?.toggleAttribute("interactive", !updating && picker.isPickMode && !selected);
@@ -334,6 +367,14 @@ export function PreviewPane({
       {playback.ready ? (
         <PlaybackControls
           {...playback}
+          {...sound}
+          onVolume={(volume) => changeSound({ volume, muted: false })}
+          onMute={() =>
+            changeSound({
+              volume: sound.volume || 100,
+              muted: sound.volume > 0 && !sound.muted,
+            })
+          }
           onToggle={() => {
             const element = player.current;
             if (selected || picker.isPickMode) {

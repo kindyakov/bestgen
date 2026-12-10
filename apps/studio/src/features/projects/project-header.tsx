@@ -205,6 +205,9 @@ export function ProjectHeader({
                 <span className="min-w-0 flex-1 truncate" title={variant.name}>
                   {variant.name}
                 </span>
+                {"format" in variant && variant.format && (
+                  <span className="shrink-0 text-xs text-subtle">{variant.format}</span>
+                )}
                 {variant.folder === project.folder && (
                   <Check aria-hidden="true" className="size-4 shrink-0 text-focus" />
                 )}

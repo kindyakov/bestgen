@@ -266,7 +266,11 @@ export function registerProjectRoutes(api: OpenAPIHono) {
       request: { params: variantParams },
       responses: {
         200: jsonResponse(
-          z.object({ variants: z.array(z.object({ name: z.string(), folder: z.string() })) }),
+          z.object({
+            variants: z.array(
+              z.object({ name: z.string(), folder: z.string(), format: z.string().optional() }),
+            ),
+          }),
           "Варианты проекта",
         ),
         ...variantErrors,

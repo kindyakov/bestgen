@@ -31,8 +31,8 @@
   --bestgen-focus: #4f6812;
   --bestgen-danger: #a82d3d;
   --bestgen-success: #416512;
-  --bestgen-clip: #e0d8fb;
-  --bestgen-clip-active: #c5b1f9;
+  --bestgen-clip: #dedfdb;
+  --bestgen-clip-active: #ccddad;
 }
 
 [data-theme="dark"] {
@@ -50,8 +50,8 @@
   --bestgen-focus: #bef82e;
   --bestgen-danger: #ff9ca8;
   --bestgen-success: #bfe76a;
-  --bestgen-clip: #473765;
-  --bestgen-clip-active: #594281;
+  --bestgen-clip: #393b3b;
+  --bestgen-clip-active: #465339;
 }
 
 .bestgen-chat.wd-root {

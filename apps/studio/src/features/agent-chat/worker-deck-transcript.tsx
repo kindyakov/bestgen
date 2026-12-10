@@ -15,7 +15,7 @@ import {
   type ToolCallItem,
 } from "@workerdeck/ui";
 import { ChevronDown, List, MessageSquareText } from "lucide-react";
-import { type MouseEvent, useId, useMemo, useState } from "react";
+import { memo, type MouseEvent, useId, useMemo, useState } from "react";
 import type { BriefField } from "@/shared/api/brief";
 import { ActionButton } from "@/shared/ui/action-button";
 import type { ChatAudio } from "./chat-audio-dialog";
@@ -124,7 +124,7 @@ function TurnResult({ entry }: { entry: SummaryEntry }) {
   );
 }
 
-export function WorkerDeckTranscript({
+export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
   chat,
   onOpenDocument,
   onOpenAudio,
@@ -204,4 +204,4 @@ export function WorkerDeckTranscript({
       <ConversationScrollButton />
     </Conversation>
   );
-}
+});

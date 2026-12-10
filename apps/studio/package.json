@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "bun --bun next dev --hostname 127.0.0.1",
+    "dev": "bun --bun next dev --hostname 127.0.0.1 --port 3030",
     "build": "bun --bun next build",
-    "start": "bun --bun next start --hostname 127.0.0.1"
+    "start": "bun --bun next start --hostname 127.0.0.1 --port 3030"
   },
   "dependencies": {
     "@bestgen/hyperframes": "workspace:*",

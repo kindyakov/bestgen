@@ -9,6 +9,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
+import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { FolderOpen, RefreshCw, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -217,11 +218,11 @@ export function EditorScreen() {
       }}
     >
       <DialogTrigger
-        render={<ActionButton intent="quiet" className="min-h-8 w-auto px-2 text-xs" />}
+        render={<ActionButton intent="primary" className="w-full" />}
         aria-label="Открыть папку"
       >
-        <FolderOpen aria-hidden="true" className="size-3.5" />
-        Открыть
+        <FolderOpen aria-hidden="true" className="size-4" />
+        Открыть папку
       </DialogTrigger>
       <DialogContent
         data-studio-overlay
@@ -343,12 +344,13 @@ function Workspace({
   onOpen: (folder: string) => void;
 }) {
   const resumeAt = useRef(0);
+  const previewAudio = useRef({ volume: 100, muted: false });
   const resumePick = useRef<{ hfId?: string; id: string | null; properties: boolean } | null>(null);
   const [player, setPlayer] = useState<HyperframesPlayer | null>(null);
   const [openedDocument, setOpenedDocument] = useState<BriefField>();
 
   return (
-    <main className="grid items-start gap-3 px-3 py-3 sm:px-5 md:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] lg:h-[max(42rem,calc(100svh-4rem-1px))] lg:grid-cols-[3.25rem_minmax(0,2.2fr)_minmax(17.5rem,1fr)] lg:items-stretch lg:pl-0 xl:grid-cols-[3.25rem_minmax(0,2.65fr)_minmax(20rem,1fr)]">
+    <main className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 px-3 py-3 sm:px-5 lg:h-[max(42rem,calc(100svh-4rem-1px))] lg:grid-cols-[3.25rem_minmax(0,1fr)] lg:items-stretch lg:pl-0">
       <WorkspaceSidebar
         project={project}
         folders={folders}
@@ -358,49 +360,91 @@ function Workspace({
         onOpenDocument={setOpenedDocument}
         onUpdated={onUpdated}
       />
-      <div className="flex min-w-0 flex-col gap-3 md:col-span-2 lg:col-span-1 lg:min-h-0">
-        <PreviewPane
-          key={isYandexBrowser() ? project.projectId : `${project.revision}/${previewAttempt}`}
-          project={project}
-          attempt={previewAttempt}
-          onUpdated={onUpdated}
-          resumePick={resumePick}
-          resumeAt={resumeAt}
-          onPlayer={setPlayer}
-          onStartupPart={onStartupPart}
-          actions={
-            <ActionButton
-              intent="quiet"
-              disabled={refreshing}
-              onClick={onReload}
-              aria-label="Обновить превью"
-              title="Обновить превью"
+      <Resizable
+        aria-label="Ширина панелей студии"
+        autoSaveId="bestgen-workspace-width"
+        className="min-h-0 min-w-0 rounded-none border-0 max-lg:flex-col! max-lg:gap-3"
+      >
+        <ResizablePanel
+          id="workspace-editing"
+          minSize="27rem"
+          className="min-w-0 p-0 max-lg:flex-none! lg:min-h-0"
+        >
+          <Resizable
+            aria-label="Высота панелей монтажа"
+            autoSaveId="bestgen-workspace-height"
+            orientation="vertical"
+            className="max-lg:gap-3 lg:h-full"
+          >
+            <ResizablePanel
+              id="workspace-preview"
+              defaultSize={70}
+              minSize="15rem"
+              className="flex min-w-0 flex-col p-0 max-lg:flex-none! lg:min-h-0"
             >
-              <RefreshCw
-                aria-hidden="true"
-                className={`size-4 ${refreshing ? "motion-safe:animate-spin" : ""}`}
+              <PreviewPane
+                key={
+                  isYandexBrowser() ? project.projectId : `${project.revision}/${previewAttempt}`
+                }
+                project={project}
+                attempt={previewAttempt}
+                onUpdated={onUpdated}
+                resumePick={resumePick}
+                resumeAt={resumeAt}
+                audio={previewAudio}
+                onPlayer={setPlayer}
+                onStartupPart={onStartupPart}
+                actions={
+                  <ActionButton
+                    intent="quiet"
+                    disabled={refreshing}
+                    onClick={onReload}
+                    aria-label="Обновить превью"
+                    title="Обновить превью"
+                  >
+                    <RefreshCw
+                      aria-hidden="true"
+                      className={`size-4 ${refreshing ? "motion-safe:animate-spin" : ""}`}
+                    />
+                  </ActionButton>
+                }
               />
-            </ActionButton>
-          }
-        />
-        {reloadError && (
-          <p role="alert" className="text-sm text-danger">
-            {reloadError}
-          </p>
-        )}
-        <TimelinePanel
-          project={project}
-          player={player}
-          onUpdated={onUpdated}
-          onStartupPart={onStartupPart}
-        />
-      </div>
-      <ChatPanel
-        project={project}
-        onOpenDocument={setOpenedDocument}
-        onUpdated={onUpdated}
-        onStartupPart={onStartupPart}
-      />
+              {reloadError && (
+                <p role="alert" className="text-sm text-danger">
+                  {reloadError}
+                </p>
+              )}
+            </ResizablePanel>
+            <WorkspaceResizeHandle label="Изменить высоту предпросмотра и таймлайна" />
+            <ResizablePanel
+              id="workspace-timeline"
+              minSize="11rem"
+              className="min-w-0 p-0 max-lg:flex-none! lg:min-h-0"
+            >
+              <TimelinePanel
+                project={project}
+                player={player}
+                onUpdated={onUpdated}
+                onStartupPart={onStartupPart}
+              />
+            </ResizablePanel>
+          </Resizable>
+        </ResizablePanel>
+        <WorkspaceResizeHandle label="Изменить ширину чата и монтажной области" />
+        <ResizablePanel
+          id="workspace-chat"
+          defaultSize={28}
+          minSize="17.5rem"
+          className="min-w-0 p-0 max-lg:flex-none! lg:min-h-0"
+        >
+          <ChatPanel
+            project={project}
+            onOpenDocument={setOpenedDocument}
+            onUpdated={onUpdated}
+            onStartupPart={onStartupPart}
+          />
+        </ResizablePanel>
+      </Resizable>
       <ProjectDocumentDialogs
         project={project}
         opened={openedDocument}
@@ -408,5 +452,19 @@ function Workspace({
         onUpdated={onUpdated}
       />
     </main>
+  );
+}
+
+function WorkspaceResizeHandle({ label }: { label: string }) {
+  return (
+    <ResizableHandle
+      aria-label={label}
+      className="group relative grid shrink-0 place-items-center bg-transparent after:pointer-events-none after:col-start-1 after:row-start-1 after:bg-subtle after:opacity-30 after:transition max-lg:hidden! focus-visible:shadow-none focus-visible:after:bg-focus data-hovering:after:bg-action data-dragging:after:bg-action data-dragging:after:opacity-100 aria-[orientation=vertical]:w-3 aria-[orientation=vertical]:after:h-[calc(100%-1rem)] aria-[orientation=vertical]:after:w-px aria-[orientation=horizontal]:h-3 aria-[orientation=horizontal]:after:h-px aria-[orientation=horizontal]:after:w-[calc(100%-1rem)]"
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none z-10 col-start-1 row-start-1 rounded-xs bg-subtle opacity-55 transition group-focus-visible:bg-action group-focus-visible:opacity-100 group-focus-visible:ring-2 group-focus-visible:ring-focus group-data-hovering:bg-action group-data-dragging:bg-action group-data-dragging:opacity-100 group-aria-[orientation=vertical]:h-6 group-aria-[orientation=vertical]:w-1.5 group-aria-[orientation=horizontal]:h-1.5 group-aria-[orientation=horizontal]:w-6"
+      />
+    </ResizableHandle>
   );
 }

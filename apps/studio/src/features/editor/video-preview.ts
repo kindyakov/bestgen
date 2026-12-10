@@ -32,22 +32,36 @@ export async function waitForVideoPreview(url: string, signal: AbortSignal) {
 
 export function waitForPreviewFrame(frame: HTMLIFrameElement, signal: AbortSignal, time?: number) {
   const listeners = new AbortController();
+  let probeTimer: number | undefined;
   return new Promise<void>((resolve, reject) => {
     signal.throwIfAborted();
     const source = frame.contentWindow;
     if (!source) throw new Error("Плеер предпросмотра недоступен.");
+    const requestId = crypto.randomUUID();
     window.addEventListener(
       "message",
       (event) => {
-        if (event.source !== source || event.data?.type !== "bestgen:preview-frame") return;
+        if (
+          event.source !== source ||
+          event.data?.type !== "bestgen:preview-frame" ||
+          event.data.requestId !== requestId
+        )
+          return;
         if (event.data.failed) reject(new Error("Не удалось воспроизвести обновлённое превью."));
         else resolve();
       },
       { signal: listeners.signal },
     );
     signal.addEventListener("abort", () => reject(signal.reason), { signal: listeners.signal });
-    source.postMessage({ type: "bestgen:watch-preview-frame", time }, "*");
-  }).finally(() => listeners.abort());
+    // The runtime can report ready before the frame's probe listener has loaded.
+    const probe = () =>
+      source.postMessage({ type: "bestgen:watch-preview-frame", requestId, time }, "*");
+    probe();
+    probeTimer = window.setInterval(probe, 250);
+  }).finally(() => {
+    listeners.abort();
+    window.clearInterval(probeTimer);
+  });
 }
 
 export function reportPreviewReady(

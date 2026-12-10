@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Browser, HTTPRequest } from "puppeteer-core";
 import { api } from "../../apps/server/src/api";
+import { historyFixture } from "./studio";
 
 const apiPrefix = "/api/bestgen";
 const preview = 'section[aria-label="Предпросмотр композиции"]';
@@ -36,6 +37,7 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
     await page.setUserAgent({ userAgent: `${await browser.userAgent()} YaBrowser/99.0` });
 
     const media = Bun.file(new URL("./fixtures/solid-color.webm", import.meta.url));
+    const history = historyFixture();
 
     let built = false;
     let decode = Promise.withResolvers<void>();
@@ -73,7 +75,10 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
           assert.equal(input.folder, folder, "Only the isolated preview fixture can be opened");
         }
         if (path.endsWith("/chat/codex")) {
-          return Response.json({ available: true, running: false, messages: [] });
+          const etag = '"fixture-chat"';
+          if (request.headers()["if-none-match"] === etag)
+            return new Response(null, { status: 304, headers: { ETag: etag } });
+          return Response.json(history, { headers: { ETag: etag } });
         }
         if (path.endsWith("/chat/codex/options")) {
           return Response.json({ models: [], accepts: [], reasoningEfforts: [], skills: [] });
@@ -103,7 +108,7 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
 
         const headers = new Headers(request.headers());
         if (headers.has("Origin")) {
-          headers.set("Origin", process.env.BESTGEN_STUDIO_ORIGIN ?? "http://127.0.0.1:3000");
+          headers.set("Origin", process.env.BESTGEN_STUDIO_ORIGIN ?? "http://127.0.0.1:3030");
         }
         return api.fetch(
           new Request(new URL(`${path}${url.search}`, url), {
@@ -132,7 +137,19 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
       });
       await page.evaluateOnNewDocument(
         (site, activeFolder) => {
-          if (window.location.origin !== site || window.parent !== window) return;
+          if (window.location.origin !== site) return;
+          if (window.parent !== window) {
+            // A probe can arrive before the composition installs its message bridge.
+            const dropFirstProbe = (event: MessageEvent) => {
+              if (event.source !== parent || event.data?.type !== "bestgen:watch-preview-frame")
+                return;
+              event.stopImmediatePropagation();
+              document.documentElement.dataset.previewProbeDropped = "true";
+              window.removeEventListener("message", dropFirstProbe, true);
+            };
+            window.addEventListener("message", dropFirstProbe, true);
+            return;
+          }
           localStorage.setItem(
             "bestgen.workspace",
             JSON.stringify({
@@ -148,6 +165,11 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
       const original = await page.waitForSelector(activePlayer, { visible: true });
       assert.ok(original);
       await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+      await page.waitForFunction(
+        () =>
+          document.querySelectorAll('[data-slot="conversation-content"] [data-tool-run]').length ===
+          20,
+      );
 
       const checkReplacement = async () => {
         const oldPlayer = await page.$(activePlayer);
@@ -182,6 +204,15 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
         );
         assert.equal(await oldPlayer.evaluate((element) => element.isConnected), false);
         await page.waitForSelector(activePlayer, { visible: true });
+        const frame = page
+          .frames()
+          .find((frame) => frame.url().includes("bestgen-preview-frame=1"));
+        assert.ok(frame);
+        assert.equal(
+          await frame.evaluate(() => document.documentElement.dataset.previewProbeDropped),
+          "true",
+          "The test did not interrupt the first WebM readiness probe",
+        );
       };
 
       const index = join(folder, "index.html");
@@ -199,7 +230,7 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
       await checkReplacement();
       assert.deepEqual(failures, [], "The preview fixture issued unexpected requests");
       process.stdout.write(
-        "PASS Yandex preview keeps the current frame through WebM build and decode after external edits\n",
+        "PASS Yandex WebM refreshes with long chat history and a delayed frame acknowledgement\n",
       );
     } finally {
       decode.resolve();

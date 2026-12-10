@@ -1,0 +1,26 @@
+diff --git a/dist/index.js b/dist/index.js
+index 95e9540b7e4adfc79194d7aef51de714c0e17294..9a3e28b917d385422f1a0059d7df4898f9f2800f 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -2425,7 +2425,7 @@ function getTimelineLaneTop(laneIndex) {
+ }
+ var TRACKS_TOP_PAD = 8;
+ var TRACKS_BOTTOM_PAD = TRACK_H;
+-var TRACKS_LEFT_PAD = 48;
++var TRACKS_LEFT_PAD = 8;
+ function trackHeights(tracks, expandedClipIds) {
+   return tracks.map((clips) => {
+     let laneCount = 0;
+diff --git a/src/player/components/timelineLayout.ts b/src/player/components/timelineLayout.ts
+index c680e79dadc874c4c8f5bf9e56a9f9309865dc5a..ca224e084e451179dd31ef8be2fc8eddfd267dcf 100644
+--- a/src/player/components/timelineLayout.ts
++++ b/src/player/components/timelineLayout.ts
+@@ -79,7 +79,7 @@ export interface TimelineTrackPadding {
+  * gutter cell and the time-mapped content div, so all content-relative math
+  * (clip left = t·pps, beat lines, lane-menu time) is untouched.
+  */
+-export const TRACKS_LEFT_PAD = 48;
++export const TRACKS_LEFT_PAD = 8;
+ 
+ export interface TimelineTrackHeightClip {
+   clipId: string;

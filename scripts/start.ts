@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const smoke = process.argv.includes("--smoke");
 const desktop = process.argv.includes("--desktop");
 const apiPort = desktop ? desktopPorts.api : (process.env.BESTGEN_API_PORT ?? "4310");
-const studioPort = desktop ? desktopPorts.studio : (process.env.BESTGEN_STUDIO_PORT ?? "3000");
+const studioPort = desktop ? desktopPorts.studio : (process.env.BESTGEN_STUDIO_PORT ?? "3030");
 const origin = "http://127.0.0.1:" + studioPort;
 const studioFolder = join(root, "apps/studio");
 if (desktop) {

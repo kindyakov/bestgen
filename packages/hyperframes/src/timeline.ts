@@ -1,5 +1,6 @@
 export {
   Timeline,
+  TimelineEditProvider,
   usePlayerStore,
   formatTime,
   zoomTimelineToRange,

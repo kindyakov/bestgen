@@ -2,6 +2,8 @@
 
 # Bestgen
 
+![Bestgen cover with its signature mark and lime diagonals](docs/images/bestgen-cover.png)
+
 Bestgen is a local video studio for Windows. Start with a project folder, describe the script and visual style, review the edit on the timeline and export an MP4. Codex and Claude Code can edit the composition through the studio chat.
 
 ![Bestgen preview showing a video frame and playback controls](docs/images/preview.png)
@@ -15,7 +17,7 @@ bun install --frozen-lockfile
 bun scripts/start.ts
 ```
 
-Open the [local studio](http://127.0.0.1:3000/). The API listens on `127.0.0.1:4310`. For MP4 export, add FFmpeg and FFprobe to `PATH` or set `BESTGEN_FFMPEG_DIR` to their folder.
+Open the [local studio](http://127.0.0.1:3030/). The API listens on `127.0.0.1:4310`. For MP4 export, add FFmpeg and FFprobe to `PATH` or set `BESTGEN_FFMPEG_DIR` to their folder.
 
 If your chosen [release](https://github.com/kindyakov/bestgen/releases) includes `Bestgen-windows-x64-setup.exe`, run the installer and open Bestgen from the Start menu. Setup needs an internet connection to download Bun, FFmpeg, FFprobe and the rendering browser from that release. To update, run the newer installer.
 
@@ -41,7 +43,7 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Open the [local studio](http://127.0.0.1:3000/). The [studio guide](apps/studio/README.md), [architecture](docs/architecture.md), [glossary](GLOSSARY.md) and [issue tracker guide](docs/agents/issue-tracker.md) are available in Russian.
+Open the [local studio](http://127.0.0.1:3030/). The [studio guide](apps/studio/README.md), [architecture](docs/architecture.md), [glossary](GLOSSARY.md) and [issue tracker guide](docs/agents/issue-tracker.md) are available in Russian.
 
 ## Build and release
 

@@ -227,7 +227,7 @@ test("projects can create, duplicate, and reopen independent video variants", as
     await writeFile(join(root.folder, "sample.txt"), "Исходный материал");
     await writeFile(join(root.folder, ".env"), "TEST_PRIVATE=fixture");
     expect(await (await api.request(path)).json()).toEqual({
-      variants: [{ folder: root.folder, name: "Основной" }],
+      variants: [{ folder: root.folder, name: "Основной", format: "9:16" }],
     });
 
     const response = await create("Короткий", "new");
@@ -328,8 +328,8 @@ test("renaming preserves variant identity and deleting archives only the selecte
     const archived = join(root.folder, ".bestgen", "deleted-variants", basename(first.folder));
     expect(await readFile(join(archived, "scenario.md"), "utf8")).toBe("Сохранённый сценарий");
     expect((await (await api.request(variantsPath)).json()).variants).toEqual([
-      { folder: root.folder, name: "Оригинал" },
-      { folder: other.folder, name: "Другой" },
+      { folder: root.folder, name: "Оригинал", format: "9:16" },
+      { folder: other.folder, name: "Другой", format: "9:16" },
     ]);
     const recreated = await (await create("Переименованный")).json();
     expect(recreated.projectId).not.toBe(first.projectId);
@@ -343,7 +343,7 @@ test("player timing accepts only the local studio and a published revision", asy
   try {
     const project = await (await open(folder)).json();
     const base = `/preview/${project.projectId}`;
-    const origin = process.env.BESTGEN_STUDIO_ORIGIN ?? "http://127.0.0.1:3000";
+    const origin = process.env.BESTGEN_STUDIO_ORIGIN ?? "http://127.0.0.1:3030";
     const sample = { mode: "html", loadMs: 42 };
     const report = (revision: string, from: string, body: object = sample) =>
       api.request(`${base}/${revision}/player-ready`, {
@@ -424,7 +424,7 @@ test("project documents are real files and repeated image imports preserve both 
       form.set("file", new File([text], "кадр.png", { type: "image/png" }));
       const response = await api.request(`/projects/${project.projectId}/images`, {
         method: "POST",
-        headers: { origin: "http://localhost:3000" },
+        headers: { origin: "http://localhost:3030" },
         body: form,
       });
       expect(await response.json()).toEqual({ path: name });

@@ -614,6 +614,7 @@ export interface paths {
               variants: {
                 name: string;
                 folder: string;
+                format?: string;
               }[];
             };
           };
@@ -1524,6 +1525,7 @@ export interface paths {
                 playbackStart?: number;
                 playbackRate?: number;
                 content?: string;
+                hidden?: boolean;
               } & {
                 [key: string]: unknown;
               })[];
@@ -1585,14 +1587,20 @@ export interface paths {
           "application/json":
             | {
                 revision: string;
-                changes: {
-                  id: string;
-                  startTime: number;
-                  duration: number;
-                  content?: string;
-                  trackIndex?: number;
-                  playbackStart?: number;
-                }[];
+                changes: (
+                  | {
+                      id: string;
+                      startTime: number;
+                      duration: number;
+                      content?: string;
+                      trackIndex?: number;
+                      playbackStart?: number;
+                    }
+                  | {
+                      id: string;
+                      hidden: boolean;
+                    }
+                )[];
               }
             | {
                 revision: string;
@@ -1602,6 +1610,11 @@ export interface paths {
                 content?: string;
                 trackIndex?: number;
                 playbackStart?: number;
+              }
+            | {
+                revision: string;
+                id: string;
+                hidden: boolean;
               };
         };
       };

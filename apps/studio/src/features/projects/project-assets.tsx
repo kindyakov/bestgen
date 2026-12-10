@@ -1,7 +1,7 @@
 "use client";
 
 import { FileInput, FileInputDropzone, FileInputTrigger } from "@ui-sdk/react/file-input";
-import { File, Folder, FolderOpen, ImagePlus } from "lucide-react";
+import { ArrowUpRight, File, Folder, FolderOpen, ImagePlus } from "lucide-react";
 import { useState } from "react";
 import { projectFileUrl, requestProject, type OpenProject } from "@/shared/api/projects";
 import { apiRequest } from "@/shared/api/request";
@@ -39,7 +39,7 @@ function FileList({
       {[...groups].map(([name, children]) => (
         <li key={name}>
           <details open={name === "assets" || undefined}>
-            <summary className="cursor-pointer truncate rounded px-2 py-1.5 hover:bg-raised">
+            <summary className="cursor-pointer truncate rounded-md px-2 py-2 hover:bg-raised focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-focus">
               <Folder aria-hidden className="mx-1 inline size-3.5 text-subtle" />
               {name}
             </summary>
@@ -52,14 +52,18 @@ function FileList({
       {leaves.map((name) => (
         <li key={name}>
           <a
-            className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-raised"
+            className="group flex min-h-9 items-center gap-2.5 rounded-md px-2 hover:bg-raised focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-focus"
             title={prefix + name}
             href={projectFileUrl(previewUrl, prefix + name)}
             target="_blank"
             rel="noreferrer"
           >
-            <File aria-hidden className="size-3.5 shrink-0 text-subtle" />
-            <span className="truncate">{name}</span>
+            <File aria-hidden className="size-4 shrink-0 text-subtle" />
+            <span className="min-w-0 flex-1 truncate font-mono">{name}</span>
+            <ArrowUpRight
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-subtle group-hover:text-focus"
+            />
           </a>
         </li>
       ))}
@@ -106,49 +110,56 @@ export function ProjectAssets({
     }
   }
   return (
-    <div className="space-y-2 px-2 pb-2">
-      <FileList
-        files={(project.files ?? []).filter(
-          (name) => !["scenario.md", "design.md", "narration.md"].includes(name),
-        )}
-        previewUrl={project.previewUrl}
-      />
-      <FileInput
-        multiple
-        value={[]}
-        disabled={busy}
-        accept=".png,.jpg,.jpeg,.webp,.avif,.gif"
-        onValueChange={upload}
-        onReject={() => setError("Выберите изображение PNG, JPEG, WebP, GIF или AVIF.")}
-      >
-        <FileInputDropzone className="rounded-lg border border-dashed border-edge p-1 text-center data-drag-accept:border-focus">
-          <FileInputTrigger render={<ActionButton intent="quiet" className="w-full" />}>
-            <ImagePlus aria-hidden className="size-4" />
-            {busy ? "Загружаем…" : "Добавить изображения"}
-          </FileInputTrigger>
-        </FileInputDropzone>
-      </FileInput>
-      <ActionButton
-        intent="quiet"
-        className="w-full"
-        onClick={async () => {
-          try {
-            await apiRequest<OpenedExplorer>(base + "/explorer", "POST");
-            setError("");
-          } catch (e) {
-            setError(e instanceof Error ? e.message : "Не удалось открыть папку.");
-          }
-        }}
-      >
-        <FolderOpen aria-hidden className="size-4" />В Проводнике
-      </ActionButton>
+    <div>
+      <div className="px-2 pb-2">
+        <FileList
+          files={(project.files ?? []).filter(
+            (name) => !["scenario.md", "design.md", "narration.md"].includes(name),
+          )}
+          previewUrl={project.previewUrl}
+        />
+      </div>
+      <div className="flex items-center gap-2 border-t border-edge p-2.5">
+        <FileInput
+          className="min-w-0 flex-1"
+          multiple
+          value={[]}
+          disabled={busy}
+          accept=".png,.jpg,.jpeg,.webp,.avif,.gif"
+          onValueChange={upload}
+          onReject={() => setError("Выберите изображение PNG, JPEG, WebP, GIF или AVIF.")}
+        >
+          <FileInputDropzone className="rounded-md data-drag-accept:ring-2 data-drag-accept:ring-focus">
+            <FileInputTrigger render={<ActionButton className="w-full px-2 text-xs" />}>
+              <ImagePlus aria-hidden className="size-4" />
+              {busy ? "Загружаем…" : "Добавить изображения"}
+            </FileInputTrigger>
+          </FileInputDropzone>
+        </FileInput>
+        <ActionButton
+          intent="secondary"
+          aria-label="В Проводнике"
+          title="В Проводнике"
+          className="size-9 shrink-0 px-0 text-subtle"
+          onClick={async () => {
+            try {
+              await apiRequest<OpenedExplorer>(base + "/explorer", "POST");
+              setError("");
+            } catch (e) {
+              setError(e instanceof Error ? e.message : "Не удалось открыть папку.");
+            }
+          }}
+        >
+          <FolderOpen aria-hidden className="size-4" />
+        </ActionButton>
+      </div>
       {message && (
-        <p role="status" className="text-xs text-subtle">
+        <p role="status" className="px-3 pb-3 text-xs text-subtle">
           {message}
         </p>
       )}
       {error && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="px-3 pb-3 text-xs text-danger">
           {error}
         </p>
       )}

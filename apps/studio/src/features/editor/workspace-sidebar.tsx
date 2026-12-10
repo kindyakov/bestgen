@@ -8,7 +8,7 @@ import {
   PopoverTrigger,
 } from "@ui-sdk/react/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import { ArrowUpRight, BookOpen, Clapperboard, FileStack, Folder, X } from "lucide-react";
+import { BookOpen, Check, ChevronRight, Clapperboard, FileStack, Folder, X } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { ProjectAssets } from "../projects/project-assets";
 import { LibraryPanel } from "@/features/library/library-panel";
@@ -95,11 +95,12 @@ export function WorkspaceSidebar({
         <PopoverContent<SidebarSection>
           data-studio-overlay="sidebar"
           side={wide ? "right" : "bottom"}
-          anchor={wide ? undefined : "[data-workspace-rail]"}
+          anchor="[data-workspace-rail]"
           align="start"
-          sideOffset={14}
+          alignOffset={wide ? 12 : 0}
+          sideOffset={8}
           initialFocus="content"
-          className="max-h-[min(74dvh,38rem)] w-[min(20rem,calc(100vw-1.5rem))] overflow-auto overscroll-contain rounded-xl border border-edge bg-panel p-0 text-ink shadow-2xl"
+          className="flex max-h-[min(74dvh,38rem)] w-[min(21rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-edge bg-panel p-0 text-ink shadow-2xl"
         >
           {({ payload }) => {
             if (!payload) return null;
@@ -108,79 +109,97 @@ export function WorkspaceSidebar({
             const Icon = section.icon;
             return (
               <>
-                <header className="sticky top-0 z-10 flex min-h-11 items-center gap-2 border-b border-edge bg-panel px-3">
-                  <Icon aria-hidden="true" className="size-4 shrink-0 text-subtle" />
-                  <PopoverTitle className="mr-auto text-sm font-semibold">
+                <header className="flex shrink-0 items-center gap-2.5 border-b border-edge px-3 py-2.5">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-action/20 bg-action/10 text-focus">
+                    <Icon aria-hidden="true" className="size-4" />
+                  </span>
+                  <PopoverTitle className="mr-auto min-w-0 text-sm font-semibold">
                     {section.label}
                   </PopoverTitle>
-                  {payload === "projects" && openProjectAction}
                   <PopoverClose
                     aria-label="Закрыть панель"
-                    render={<ActionButton intent="quiet" className="size-8 min-h-8 px-0" />}
+                    render={
+                      <ActionButton intent="quiet" className="size-8 min-h-8 px-0 text-subtle" />
+                    }
                   >
                     <X aria-hidden="true" className="size-4" />
                   </PopoverClose>
                 </header>
-                {payload === "projects" && (
-                  <ul className="space-y-1 p-1.5">
-                    {projects.map((folder) => {
-                      const active = folder === projectFolder;
-                      const name = active
-                        ? (project.variant?.projectName ?? project.name)
-                        : folder.split(/[\\/]/).at(-1) || folder;
-                      return (
-                        <li key={folder}>
-                          <ActionButton
-                            intent="quiet"
-                            aria-current={active ? "true" : undefined}
-                            disabled={opening}
-                            onClick={() => {
-                              if (!active) onOpen(folder);
-                            }}
-                            title={folder}
-                            className="h-auto w-full justify-start px-2 py-2 text-left aria-[current=true]:border-edge aria-[current=true]:bg-raised aria-[current=true]:text-ink"
-                          >
-                            <Clapperboard
-                              aria-hidden="true"
-                              className={`size-4 shrink-0 ${active ? "text-focus" : "text-subtle"}`}
-                            />
-                            <span className="min-w-0 flex-1 truncate">{name}</span>
-                            {active && (
+                <div key={payload} className="min-h-0 overflow-auto overscroll-contain">
+                  {payload === "projects" && (
+                    <ul className="space-y-1 p-2">
+                      {projects.map((folder) => {
+                        const active = folder === projectFolder;
+                        const name = active
+                          ? (project.variant?.projectName ?? project.name)
+                          : folder.split(/[\\/]/).at(-1) || folder;
+                        return (
+                          <li key={folder}>
+                            <ActionButton
+                              intent="quiet"
+                              aria-current={active ? "true" : undefined}
+                              disabled={opening}
+                              onClick={() => {
+                                if (!active) onOpen(folder);
+                              }}
+                              title={folder}
+                              className="h-auto w-full justify-start gap-2.5 px-2 py-1.5 text-left aria-[current=true]:border-action/25 aria-[current=true]:bg-action/8"
+                            >
                               <span
-                                className="size-1.5 shrink-0 rounded-full bg-focus"
-                                aria-hidden="true"
-                              />
-                            )}
+                                className={`grid size-8 shrink-0 place-items-center rounded-md ${active ? "bg-action/12 text-focus" : "bg-raised text-subtle"}`}
+                              >
+                                <Clapperboard aria-hidden="true" className="size-4" />
+                              </span>
+                              <span className="grid min-w-0 flex-1 gap-0.5">
+                                <span className="truncate text-sm">{name}</span>
+                                <span
+                                  className="truncate text-xs font-normal text-subtle"
+                                  dir="auto"
+                                >
+                                  {folder}
+                                </span>
+                              </span>
+                              {active && (
+                                <Check aria-hidden="true" className="size-4 shrink-0 text-focus" />
+                              )}
+                            </ActionButton>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {payload === "files" && (
+                    <>
+                      <div className="space-y-0.5 px-2 pt-2">
+                        {projectDocuments.map(({ field, icon: Icon }) => (
+                          <ActionButton
+                            key={field}
+                            intent="quiet"
+                            aria-haspopup="dialog"
+                            className="group w-full justify-start gap-2.5 px-2"
+                            onClick={() => onOpenDocument(field)}
+                          >
+                            <Icon aria-hidden="true" className="size-4 text-subtle" />
+                            <span className="truncate font-mono text-xs">{field}.md</span>
+                            <ChevronRight
+                              aria-hidden="true"
+                              className="ml-auto size-3.5 text-subtle group-hover:text-focus"
+                            />
                           </ActionButton>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                        ))}
+                      </div>
+                      <ProjectAssets project={project} onUpdated={onUpdated} />
+                    </>
+                  )}
+                  {payload === "library" && (
+                    <LibraryPanel project={project} onUpdated={onUpdated} />
+                  )}
+                </div>
+                {payload === "projects" && (
+                  <footer className="shrink-0 border-t border-edge p-2.5">
+                    {openProjectAction}
+                  </footer>
                 )}
-                {payload === "files" && (
-                  <>
-                    <div className="space-y-0.5 p-1.5">
-                      {projectDocuments.map(({ field, icon: Icon }) => (
-                        <ActionButton
-                          key={field}
-                          intent="quiet"
-                          aria-haspopup="dialog"
-                          className="group w-full justify-start px-2"
-                          onClick={() => onOpenDocument(field)}
-                        >
-                          <Icon aria-hidden="true" className="size-4 text-subtle" />
-                          <span className="truncate font-mono text-xs">{field}.md</span>
-                          <ArrowUpRight
-                            aria-hidden="true"
-                            className="ml-auto size-3.5 text-subtle group-hover:text-focus"
-                          />
-                        </ActionButton>
-                      ))}
-                    </div>
-                    <ProjectAssets project={project} onUpdated={onUpdated} />
-                  </>
-                )}
-                {payload === "library" && <LibraryPanel project={project} onUpdated={onUpdated} />}
               </>
             );
           }}

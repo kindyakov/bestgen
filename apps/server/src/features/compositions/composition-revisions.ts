@@ -171,24 +171,15 @@ addEventListener("message", (event) => {
 const videoFrameScript = `<script>
 addEventListener("message", (event) => {
   if (event.source !== parent || event.data?.type !== "bestgen:watch-preview-frame") return;
-  const { time } = event.data;
+  const { requestId, time } = event.data;
   const url = new URL("./${videoPreviewFile}", location.href).href;
-  const checkFrame = () => {
-    const video = Array.from(document.querySelectorAll("video")).find(video =>
-      (video.currentSrc || video.src) === url
-    );
-    if (video?.error) {
-      parent.postMessage({ type: "bestgen:preview-frame", failed: true }, "*");
-      return;
-    }
-    if (video && video.readyState >= 2 && !video.seeking &&
-        (time == null || Math.abs(video.currentTime - Math.min(time, video.duration)) <= 0.125)) {
-      parent.postMessage({ type: "bestgen:preview-frame" }, "*");
-      return;
-    }
-    setTimeout(checkFrame, 50);
-  };
-  checkFrame();
+  const video = Array.from(document.querySelectorAll("video")).find(video =>
+    (video.currentSrc || video.src) === url
+  );
+  const failed = Boolean(video?.error);
+  const ready = video && video.readyState >= 2 && !video.seeking &&
+    (time == null || Math.abs(video.currentTime - Math.min(time, video.duration)) <= 0.125);
+  if (failed || ready) parent.postMessage({ type: "bestgen:preview-frame", requestId, failed }, "*");
 });
 </script>`;
 
