@@ -375,18 +375,12 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
         await page.goto(origin, { waitUntil: "domcontentloaded" });
         const gallery = () => page.locator('button[aria-label="Выбрать шаблон"]').click();
         const figures = 'button[aria-label="Цифры"]';
-        const formatSelect = '[role="combobox"][aria-label="Формат нового проекта"]';
         const closeGallery = 'button[aria-label="Закрыть галерею"]';
         const hoverPlayer = `${figures} hyperframes-player`;
         for (const format of ["16:9", "9:16"]) {
-          await page.locator(formatSelect).click();
-          await page.locator(`[role="option"][id$="-option-${format}"]`).click();
-          await page.waitForFunction(
-            (selector, format) => document.querySelector(selector)?.textContent?.startsWith(format),
-            {},
-            formatSelect,
-            format,
-          );
+          const formatRadio = `input[name="launch-format"][value="${format}"]`;
+          await page.locator(`label:has(${formatRadio})`).click();
+          await page.waitForSelector(`${formatRadio}:checked`);
           await gallery();
           await page.waitForFunction(
             (selector, portrait) => {
@@ -471,10 +465,59 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
           await page.evaluate(() => document.activeElement?.getAttribute("aria-label")),
           "Яркий анонс",
         );
+        async function replaceField(selector: string, value: string) {
+          await page.click(selector);
+          await page.keyboard.down("Control");
+          await page.keyboard.press("a");
+          await page.keyboard.up("Control");
+          await page.keyboard.sendCharacter(value);
+        }
+        await page.locator('button[aria-label="Линейный график"]').click();
+        const chartField = 'textarea[name="series"]';
+        await page.waitForSelector(chartField, { visible: true });
+        await replaceField(chartField, "Одна строка");
+        await page.waitForFunction(() =>
+          document
+            .querySelector('[data-slot="dialog-content"] [role="alert"]')
+            ?.textContent?.includes("от 2 до 12"),
+        );
+        const useDisabled = await page.evaluate(() =>
+          Array.from(document.querySelectorAll("button")).some(
+            (button) => button.textContent?.trim() === "Использовать шаблон" && button.disabled,
+          ),
+        );
+        assert.equal(useDisabled, true);
+        await replaceField(chartField, "Январь\t5\nФевраль\t18");
+        const chartFrame = await page.waitForFrame(
+          (frame) =>
+            frame.url().includes("/templates/editorial-chart/preview") &&
+            frame.url().includes("config="),
+        );
+        await chartFrame.waitForFunction(() =>
+          document.querySelector("svg")?.textContent?.includes("Февраль"),
+        );
+        await page.locator('button[aria-label="К шаблонам"]').click();
         await page.click(figures);
+        await page.locator('[aria-label="Сцена шаблона"]').click();
+        await page.locator('[role="option"][id$="-option-2"]').click();
+        const secondValue = 'input[name="scene-2-title"]';
+        await page.waitForSelector(secondValue, { visible: true });
+        await replaceField(secondValue, "+42%");
+        const customized = await page.waitForFrame(
+          (frame) =>
+            frame.url().includes("/templates/figures/preview") && frame.url().includes("config="),
+        );
+        await customized.waitForFunction(() => {
+          const scene = document.querySelector("#scene-2");
+          return (
+            scene?.querySelector("h1")?.textContent === "+42%" &&
+            getComputedStyle(scene).visibility === "visible" &&
+            getComputedStyle(scene).display !== "none"
+          );
+        });
         const useTemplate = await page.waitForFunction(() =>
           Array.from(document.querySelectorAll("button")).find(
-            (button) => button.textContent?.trim() === "Использовать шаблон",
+            (button) => button.textContent?.trim() === "Использовать шаблон" && !button.disabled,
           ),
         );
         const confirm = useTemplate.asElement();
@@ -487,6 +530,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
         await page.waitForSelector('section[aria-label="Таймлайн"]', { visible: true });
         const html = await readFile(join(galleryFolder, "index.html"), "utf8");
         assert.match(html, /12 480/);
+        assert.match(html, /<h1>\+42%<\/h1>/);
         assert.match(html, /data-width="1080" data-height="1920"/);
       },
       idleChat,

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
@@ -15,7 +15,12 @@ import {
   templatePosterManifestPath,
 } from "../../../scripts/template-preview-artifacts";
 import { api } from "../src/api";
-import { projectTemplateComposition } from "../src/features/projects/project-templates";
+import { createCollection, putMaterial } from "../src/features/library/library.service";
+import {
+  projectTemplateCatalog,
+  projectTemplateComposition,
+  renderProjectTemplate,
+} from "../src/features/projects/project-templates";
 import { adaptedProjectComposition } from "../src/features/projects/project-templates/adapted";
 import { projectFormats } from "../src/features/projects/starter-composition";
 import { tryLockProject } from "../src/features/projects/project.service";
@@ -230,6 +235,113 @@ test("the template gallery posters match the shipped compositions", async () => 
     await collectTemplatePosterManifest(),
     "Run bun scripts/update-template-previews.ts",
   ).toEqual(expected);
+});
+
+test("all template fields render together in both formats without injecting markup", async () => {
+  for (const { id, fields } of projectTemplateCatalog) {
+    expect(fields.length, id).toBeGreaterThan(0);
+    for (const format of projectFormats) {
+      const source = projectTemplateComposition(id, format);
+      const defaults = Object.fromEntries(fields.map((field) => [field.id, field.defaultValue]));
+      expect(await renderProjectTemplate(id, format, { values: defaults })).toBe(source);
+      const values = Object.fromEntries(
+        fields.map((field, i) => [
+          field.id,
+          field.kind === "series" ? "Утро\t-2\nВечер\t11" : `<правка ${i}>`,
+        ]),
+      );
+      const customized = await renderProjectTemplate(id, format, { values });
+      for (const [i, field] of fields.entries()) {
+        expect(customized).toContain(
+          field.kind === "series" ? ">Вечер</text>" : `&lt;правка ${i}&gt;`,
+        );
+      }
+      expect(customized).not.toContain("<правка ");
+      expect(compositionSize(customized)).toMatchObject(
+        format === "9:16" ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 },
+      );
+    }
+  }
+});
+
+test("configured preview and new project use the same HTML, with data and versioned library logos", async () => {
+  const root = await mkdtemp(join(tmpdir(), "bestgen-template-fields-"));
+  const chartFolder = join(root, "chart");
+  const logoFolder = join(root, "logo");
+  const library = join(root, "library");
+  await Promise.all([chartFolder, logoFolder, library].map((path) => mkdir(path)));
+  const preview = (id: string, templateConfig: object, format = "16:9") =>
+    api.request(
+      `/projects/templates/${id}/preview?${new URLSearchParams({ format, config: JSON.stringify(templateConfig) })}`,
+    );
+  const open = (id: string, folder: string, templateConfig: object, format = "16:9") =>
+    api.request("/projects/open", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder, format, template: id, templateConfig }),
+    });
+  try {
+    const invalid = { values: { series: "2025; не число" } };
+    expect((await preview("editorial-chart", invalid)).status).toBe(422);
+    expect((await open("editorial-chart", chartFolder, invalid)).status).toBe(422);
+    expect(await readdir(chartFolder)).toEqual([]);
+    const chart = {
+      values: { series: "Период;Значение\n2025;8,5\n2026;19", source: "Данные проекта" },
+    };
+    const previewResponse = await preview("editorial-chart", chart, "9:16");
+    expect(previewResponse.status).toBe(200);
+    expect(previewResponse.headers.get("cache-control")).toBe("no-store");
+    const previewHtml = await previewResponse.text();
+    expect((await open("editorial-chart", chartFolder, chart, "9:16")).status).toBe(200);
+    const chartHtml = await readFile(join(chartFolder, "index.html"), "utf8");
+    expect(previewHtml).toContain(chartHtml.slice(0, chartHtml.lastIndexOf("</body>")));
+    expect(chartHtml).toContain(">2026</text>");
+    expect(chartHtml).toContain("Данные проекта");
+    expect(
+      (await open("editorial-chart", chartFolder, { values: { source: "Другая подпись" } })).status,
+    ).toBe(200);
+    expect(await readFile(join(chartFolder, "index.html"), "utf8")).toBe(chartHtml);
+
+    const collection = await createCollection(library, "Логотипы");
+    const logoBytes = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle r="6" cx="6" cy="6"/></svg>',
+    );
+    const asset = await putMaterial(library, collection.id, "mark.svg", "image", logoBytes);
+    const logo = {
+      folder: library,
+      collectionId: collection.id,
+      assetId: asset.id,
+      version: asset.version,
+    };
+    const packaged = await preview("logo-outro", { logo });
+    expect(packaged.status).toBe(200);
+    const image = `data:image/svg+xml;base64,${logoBytes.toString("base64")}`;
+    expect(await packaged.text()).toContain(image);
+    await putMaterial(library, collection.id, "mark.svg", "image", Buffer.from("<svg/>"), asset.id);
+    expect((await open("logo-outro", logoFolder, { logo })).status).toBe(422);
+    expect(await readdir(logoFolder)).toEqual([]);
+    const savedFolder = join(root, "standalone");
+    await mkdir(savedFolder);
+    const standalone = await putMaterial(
+      library,
+      collection.id,
+      "original.svg",
+      "image",
+      logoBytes,
+    );
+    expect(
+      (await open("logo-outro", savedFolder, { logo: { ...logo, assetId: standalone.id } })).status,
+    ).toBe(200);
+    expect(await readFile(join(savedFolder, "index.html"), "utf8")).toContain(image);
+    expect((await readdir(savedFolder)).sort()).toEqual([
+      "design.md",
+      "index.html",
+      "narration.md",
+      "scenario.md",
+    ]);
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
 });
 
 test("projects can create, duplicate, and reopen independent video variants", async () => {

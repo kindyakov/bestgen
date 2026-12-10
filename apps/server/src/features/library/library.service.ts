@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, realpath, stat } from "node:fs/promises";
-import { basename, isAbsolute, parse } from "node:path";
+import { basename, isAbsolute, parse, relative } from "node:path";
 import { z } from "@hono/zod-openapi";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField, saveBriefField } from "../video-brief/brief.service";
@@ -110,22 +110,38 @@ export async function putMaterial(
   });
 }
 
-export async function copyMaterial(
+export async function readMaterial(
   root: string,
-  project: string,
   collectionId: string,
   assetId: string,
+  options?: { version: string; maxBytes: number },
 ) {
   const { collections } = await readCollections(root);
   const asset = collections
     .find((entry) => entry.id === collectionId)
     ?.assets.find((entry) => entry.id === assetId);
   if (!asset) throw new Error("Материал не найден.");
+  if (options && asset.version !== options.version)
+    throw new Error("Версия материала изменилась. Выберите его заново.");
   const source = projectPath(root, storage(collectionId, asset));
-  if (!(await lstat(source)).isFile()) throw new Error("Версия материала недоступна.");
-  const bytes = await readFile(source);
+  const file = await lstat(source);
+  if (!file.isFile()) throw new Error("Версия материала недоступна.");
+  if (options && file.size > options.maxBytes)
+    throw new Error("Выберите логотип размером до 2 МБ.");
+  const resolved = projectPath(root, relative(root, await realpath(source)));
+  const bytes = await readFile(resolved);
   if (createHash("sha256").update(bytes).digest("hex") !== asset.version)
     throw new Error("Файл библиотеки не совпадает с опубликованной версией.");
+  return { asset, bytes };
+}
+
+export async function copyMaterial(
+  root: string,
+  project: string,
+  collectionId: string,
+  assetId: string,
+) {
+  const { asset, bytes } = await readMaterial(root, collectionId, assetId);
   const path = `assets/library/${collectionId}/${asset.id}/${asset.filename}`;
   if (!(await writeProjectFile(project, path, bytes)))
     throw new Error("Копия материала уже обновляется.");

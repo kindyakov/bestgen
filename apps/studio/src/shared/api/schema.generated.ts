@@ -287,6 +287,17 @@ export interface paths {
                 name: string;
                 description: string;
                 duration: number;
+                fields: {
+                  id: string;
+                  label: string;
+                  /** @enum {string} */
+                  kind: "text" | "series";
+                  defaultValue: string;
+                  maxLength: number;
+                  scene?: number;
+                  startTime?: number;
+                }[];
+                supportsLogo: boolean;
                 previewUrls: {
                   "9:16": string;
                   "16:9": string;
@@ -320,6 +331,7 @@ export interface paths {
       parameters: {
         query: {
           format: "9:16" | "16:9";
+          config?: string;
         };
         header?: never;
         path: {
@@ -358,6 +370,17 @@ export interface paths {
           };
           content: {
             "text/plain": string;
+          };
+        };
+        /** @description Не удалось применить значения шаблона */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
           };
         };
       };
@@ -922,6 +945,19 @@ export interface paths {
               | "title"
               | "explainer"
               | "figures";
+            templateConfig?: {
+              values?: {
+                [key: string]: string;
+              };
+              logo?: {
+                folder: string;
+                /** Format: uuid */
+                collectionId: string;
+                /** Format: uuid */
+                assetId: string;
+                version: string;
+              };
+            };
           };
         };
       };

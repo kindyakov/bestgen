@@ -3,10 +3,12 @@ import type { paths } from "./schema.generated";
 type OpenOperation = paths["/projects/open"]["post"];
 type OpenProjectBody = OpenOperation["requestBody"]["content"]["application/json"];
 export type ProjectFormat = NonNullable<OpenProjectBody["format"]>;
-export type NewProjectOptions = Pick<OpenProjectBody, "format" | "template">;
+export type NewProjectOptions = Pick<OpenProjectBody, "format" | "template" | "templateConfig">;
 type ProjectTemplates =
   paths["/projects/templates"]["get"]["responses"][200]["content"]["application/json"];
 export type ProjectTemplate = ProjectTemplates["templates"][number];
+export type ProjectTemplateConfig = NonNullable<OpenProjectBody["templateConfig"]>;
+export type ProjectTemplateSelection = { template: ProjectTemplate; config: ProjectTemplateConfig };
 export type OpenProject = OpenOperation["responses"][200]["content"]["application/json"];
 type VariantsOperation = paths["/projects/{id}/variants"];
 type CurrentVariantOperation = paths["/projects/{id}/variant"];

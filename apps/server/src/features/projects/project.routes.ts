@@ -23,8 +23,13 @@ import {
   projectTemplateCatalog,
   projectTemplateIds,
   projectTemplatePosterFile,
-  projectTemplatePreview,
+  renderTemplatePreview,
 } from "./project-templates";
+import {
+  projectTemplateConfigSchema,
+  templateFieldSchema,
+  TemplateInputError,
+} from "./project-templates/fields";
 import { projectFormats } from "./starter-composition";
 
 const previewLog = logger("preview");
@@ -84,6 +89,7 @@ const open = createRoute({
               description: "Формат начальной композиции для пустой папки. По умолчанию 9:16.",
             }),
             template: z.enum(projectTemplateIds).optional(),
+            templateConfig: projectTemplateConfigSchema.optional(),
           }),
         },
       },
@@ -121,7 +127,7 @@ const templatePreview = createRoute({
   path: "/projects/templates/{id}/preview",
   request: {
     params: z.object({ id: z.enum(projectTemplateIds) }),
-    query: z.object({ format: z.enum(projectFormats) }),
+    query: z.object({ format: z.enum(projectFormats), config: z.string().max(8000).optional() }),
   },
   responses: {
     200: {
@@ -132,6 +138,7 @@ const templatePreview = createRoute({
       description: "Шаблон или формат недоступен",
       content: { "text/plain": { schema: z.string() } },
     },
+    422: errorResponse("Не удалось применить значения шаблона"),
   },
 });
 const templateFormatUrls = z.object({ "9:16": z.string(), "16:9": z.string() });
@@ -164,6 +171,8 @@ export function registerProjectRoutes(api: OpenAPIHono) {
                 name: z.string(),
                 description: z.string(),
                 duration: z.number(),
+                fields: z.array(templateFieldSchema),
+                supportsLogo: z.boolean(),
                 previewUrls: templateFormatUrls,
                 posterUrls: templateFormatUrls,
               }),
@@ -196,13 +205,27 @@ export function registerProjectRoutes(api: OpenAPIHono) {
   );
   api.openapi(
     templatePreview,
-    (c) => {
+    async (c) => {
       const { id } = c.req.valid("param");
-      const { format } = c.req.valid("query");
-      return c.html(projectTemplatePreview(id, format), 200, {
-        "Content-Security-Policy": previewPolicy,
-        "X-Content-Type-Options": "nosniff",
-      });
+      const { format, config } = c.req.valid("query");
+      try {
+        const values =
+          config === undefined ? undefined : projectTemplateConfigSchema.parse(JSON.parse(config));
+        return c.html(await renderTemplatePreview(id, format, values), 200, {
+          "Content-Security-Policy": previewPolicy,
+          "X-Content-Type-Options": "nosniff",
+          ...(config !== undefined && {
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+          }),
+        });
+      } catch (error) {
+        const message =
+          error instanceof TemplateInputError
+            ? error.message
+            : "Не удалось применить значения шаблона.";
+        return c.json({ message }, 422);
+      }
     },
     (result, c) => {
       if (!result.success) return c.text("Шаблон или формат недоступен.", 404);
@@ -349,8 +372,8 @@ export function registerProjectRoutes(api: OpenAPIHono) {
       return c.json({ message: "Откройте проект из локальной студии Bestgen." }, 403);
     }
     try {
-      const { folder, format, template } = c.req.valid("json");
-      return c.json(await openProject(folder, { format, template }), 200);
+      const { folder, format, template, templateConfig } = c.req.valid("json");
+      return c.json(await openProject(folder, { format, template, templateConfig }), 200);
     } catch (error) {
       if (error instanceof ProjectError) return c.json({ message: error.message }, error.status);
       return c.json({ message: "Не удалось прочитать или подготовить папку проекта." }, 500);

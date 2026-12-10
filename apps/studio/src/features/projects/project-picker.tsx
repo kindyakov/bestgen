@@ -11,7 +11,11 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { NewProjectOptions, ProjectFormat, ProjectTemplate } from "@/shared/api/projects";
+import type {
+  NewProjectOptions,
+  ProjectFormat,
+  ProjectTemplateSelection,
+} from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { StudioSelect } from "@/shared/ui/studio-select";
 import { ProjectBeams } from "./project-beams";
@@ -105,9 +109,13 @@ export function ProjectPicker({
   const [path, setPath] = useState("");
   const [manual, setManual] = useState(false);
   const [format, setFormat] = useState<ProjectFormat>("9:16");
-  const [template, setTemplate] = useState<ProjectTemplate>();
+  const [template, setTemplate] = useState<ProjectTemplateSelection>();
   const pathInput = useRef<HTMLInputElement>(null);
-  const options = { format, template: template?.id };
+  const options: NewProjectOptions = {
+    format,
+    template: template?.template.id,
+    templateConfig: template?.config,
+  };
   const opening = pending === "project";
 
   useEffect(() => {

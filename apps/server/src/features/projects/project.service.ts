@@ -4,7 +4,8 @@ import { basename, dirname, isAbsolute, join, parse } from "node:path";
 import { publishComposition, type CompositionSave } from "../compositions/composition-revisions";
 import { briefFiles } from "../video-brief/brief.service";
 import { isArchivedProjectFolder } from "./project-files";
-import { projectTemplateComposition, type ProjectTemplateId } from "./project-templates";
+import { renderProjectTemplate, type ProjectTemplateId } from "./project-templates";
+import { type ProjectTemplateConfig, TemplateInputError } from "./project-templates/fields";
 import type { ProjectFormat } from "./starter-composition";
 
 const composeError = "Не удалось подготовить композицию HyperFrames";
@@ -82,8 +83,14 @@ export async function openProject(
   {
     format = "9:16",
     template = "starter",
+    templateConfig,
     save,
-  }: { format?: ProjectFormat; template?: ProjectTemplateId; save?: CompositionSave } = {},
+  }: {
+    format?: ProjectFormat;
+    template?: ProjectTemplateId;
+    templateConfig?: ProjectTemplateConfig;
+    save?: CompositionSave;
+  } = {},
 ) {
   if (
     !isAbsolute(input) ||
@@ -103,8 +110,11 @@ export async function openProject(
   const entries = await readdir(root);
   if (entries.length === 0) {
     try {
-      await writeFile(index, projectTemplateComposition(template, format), { flag: "wx" });
+      await writeFile(index, await renderProjectTemplate(template, format, templateConfig), {
+        flag: "wx",
+      });
     } catch (error) {
+      if (error instanceof TemplateInputError) throw new ProjectError(422, error.message);
       if (!error || typeof error !== "object" || !("code" in error) || error.code !== "EEXIST") {
         throw error;
       }

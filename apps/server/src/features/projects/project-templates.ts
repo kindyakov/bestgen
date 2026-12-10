@@ -1,6 +1,13 @@
 import { getHyperframeRuntimeScript } from "@bestgen/hyperframes/compiler";
 import { extractCompositionMetadata, insertHtmlBeforeClosing } from "@bestgen/hyperframes/editing";
 import { adaptedProjectComposition, adaptedProjectTemplates } from "./project-templates/adapted";
+import {
+  fillTemplate,
+  type ProjectTemplateConfig,
+  sceneFields,
+  templateFieldInfo,
+  templateTextSlots,
+} from "./project-templates/fields";
 import { type ProjectFormat, starterComposition, starterDuration } from "./starter-composition";
 
 const templates = {
@@ -46,13 +53,23 @@ export function projectTemplatePosterFile(id: ProjectTemplateId, format: Project
 
 const sceneDuration = 3;
 
+function fieldsFor(id: ProjectTemplateId) {
+  if (id !== "starter") {
+    const template = templates[id];
+    if ("scenes" in template) return sceneFields(template.scenes, id === "figures", sceneDuration);
+  }
+  return templateTextSlots[id] ?? [];
+}
+
 export const projectTemplateCatalog = projectTemplateIds.map((id) => {
+  const fields = templateFieldInfo(id, fieldsFor(id));
   if (id === "starter") {
     return {
       id,
       name: "Начальный проект",
       description: "Базовая композиция с двумя текстовыми клипами.",
       duration: starterDuration,
+      ...fields,
     };
   }
   const template = templates[id];
@@ -66,6 +83,7 @@ export const projectTemplateCatalog = projectTemplateIds.map((id) => {
     name: template.name,
     description: template.description,
     duration,
+    ...fields,
   };
 });
 
@@ -137,9 +155,31 @@ ${clips}
 }
 
 export function projectTemplatePreview(id: ProjectTemplateId, format: ProjectFormat) {
+  return addTemplateRuntime(projectTemplateComposition(id, format));
+}
+
+function addTemplateRuntime(html: string) {
   return insertHtmlBeforeClosing(
-    projectTemplateComposition(id, format),
+    html,
     "body",
     `<script>${getHyperframeRuntimeScript()}</script>\n`,
   );
+}
+
+export async function renderProjectTemplate(
+  id: ProjectTemplateId,
+  format: ProjectFormat,
+  config: ProjectTemplateConfig | undefined,
+) {
+  return fillTemplate(id, projectTemplateComposition(id, format), fieldsFor(id), config);
+}
+
+export async function renderTemplatePreview(
+  id: ProjectTemplateId,
+  format: ProjectFormat,
+  config?: ProjectTemplateConfig,
+) {
+  return config
+    ? addTemplateRuntime(await renderProjectTemplate(id, format, config))
+    : projectTemplatePreview(id, format);
 }

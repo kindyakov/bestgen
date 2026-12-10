@@ -12,9 +12,14 @@ import { useEffect, useId, useRef, useState } from "react";
 import {
   type ProjectFormat,
   type ProjectTemplate,
+  type ProjectTemplateConfig,
+  type ProjectTemplateSelection,
   requestProjectTemplates,
 } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
+import { ProjectTemplateFields } from "./project-template-fields";
+
+const defaultConfig: ProjectTemplateConfig = {};
 
 export function ProjectTemplateGallery({
   disabled,
@@ -24,8 +29,8 @@ export function ProjectTemplateGallery({
 }: {
   disabled: boolean;
   format: ProjectFormat;
-  selected?: ProjectTemplate;
-  onSelect: (template: ProjectTemplate) => void;
+  selected?: ProjectTemplateSelection;
+  onSelect: (selection: ProjectTemplateSelection) => void;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -34,10 +39,12 @@ export function ProjectTemplateGallery({
       <DialogTrigger
         render={<ActionButton />}
         disabled={disabled}
-        aria-label={selected ? `Выбрать шаблон, текущий ${selected.name}` : "Выбрать шаблон"}
+        aria-label={
+          selected ? `Выбрать шаблон, текущий ${selected.template.name}` : "Выбрать шаблон"
+        }
       >
         <LayoutTemplate aria-hidden="true" className="size-4 shrink-0" />
-        <span>{selected ? `Шаблон: ${selected.name}` : "Выбрать шаблон"}</span>
+        <span>{selected ? `Шаблон: ${selected.template.name}` : "Выбрать шаблон"}</span>
       </DialogTrigger>
       <DialogContent
         data-studio-overlay
@@ -66,11 +73,14 @@ function TemplateChoices({
   onSelect,
 }: {
   format: ProjectFormat;
-  selected?: ProjectTemplate;
-  onSelect: (template: ProjectTemplate) => void;
+  selected?: ProjectTemplateSelection;
+  onSelect: (selection: ProjectTemplateSelection) => void;
 }) {
   const [choice, setChoice] = useState<ProjectTemplate>();
   const [hovered, setHovered] = useState<ProjectTemplate["id"]>();
+  const [drafts, setDrafts] = useState<
+    Partial<Record<ProjectTemplate["id"], ProjectTemplateConfig>>
+  >(() => (selected ? { [selected.template.id]: selected.config } : {}));
   const [templates, setTemplates] = useState<ProjectTemplate[]>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -122,6 +132,7 @@ function TemplateChoices({
       <div className="min-h-0 overflow-y-auto p-1">
         <ActionButton
           ref={backButton}
+          aria-label="К шаблонам"
           intent="quiet"
           className="mb-3"
           onClick={() => setChoice(undefined)}
@@ -129,23 +140,14 @@ function TemplateChoices({
           <ArrowLeft aria-hidden="true" className="size-4" />
           <span>К шаблонам</span>
         </ActionButton>
-        <div className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(13rem,1fr)] md:gap-6">
-          <TemplatePreview key={choice.previewUrls[format]} template={choice} format={format} />
-          <div className="flex min-w-0 flex-col items-start gap-3 rounded-xl border border-edge bg-raised p-4 sm:p-5">
-            <h3 className="text-xl font-semibold tracking-tight">{choice.name}</h3>
-            <p className="text-sm leading-6 text-subtle">{choice.description}</p>
-            <DialogClose
-              render={<ActionButton intent="primary" />}
-              onClick={() => onSelect(choice)}
-              className="mt-1"
-            >
-              Использовать шаблон
-            </DialogClose>
-            <p className="text-xs leading-5 text-subtle">
-              Шаблон применяется при выборе пустой папки.
-            </p>
-          </div>
-        </div>
+        <TemplateDetails
+          key={choice.previewUrls[format]}
+          template={choice}
+          format={format}
+          config={drafts[choice.id] ?? defaultConfig}
+          onChange={(config) => setDrafts((old) => ({ ...old, [choice.id]: config }))}
+          onSelect={onSelect}
+        />
       </div>
     );
   }
@@ -159,7 +161,7 @@ function TemplateChoices({
             id={`${id}-${item.id}`}
             key={item.id}
             aria-label={item.name}
-            aria-current={item.id === selected?.id ? true : undefined}
+            aria-current={item.id === selected?.template.id ? true : undefined}
             onClick={() => {
               lastCard.current = item.id;
               setHovered(undefined);
@@ -208,6 +210,112 @@ function TemplateChoices({
             </span>
           </Button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function TemplateDetails({
+  template,
+  format,
+  config,
+  onChange,
+  onSelect,
+}: {
+  template: ProjectTemplate;
+  format: ProjectFormat;
+  config: ProjectTemplateConfig;
+  onChange: (config: ProjectTemplateConfig) => void;
+  onSelect: (selection: ProjectTemplateSelection) => void;
+}) {
+  const base = template.previewUrls[format];
+  const customized = Boolean(config.values || config.logo);
+  const requested = customized
+    ? `${base}&${new URLSearchParams({ config: JSON.stringify(config) })}`
+    : base;
+  const [preview, setPreview] = useState({ requested: base, source: base, error: "" });
+  const [scene, setScene] = useState("1");
+  const [focusScene, setFocusScene] = useState(false);
+  const seekAt = focusScene
+    ? template.fields.find((field) => String(field.scene) === scene)?.startTime
+    : undefined;
+  const updating = customized && preview.requested !== requested;
+  const error = customized && !updating ? preview.error : "";
+
+  useEffect(() => {
+    if (requested === base) return;
+    const request = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(requested, { signal: request.signal, cache: "no-store" });
+        if (!response.ok) {
+          const issue = await response.json().catch(() => undefined);
+          throw new Error(issue?.message ?? "Не удалось обновить превью.");
+        }
+        await response.body?.cancel();
+        if (!request.signal.aborted) setPreview({ requested, source: requested, error: "" });
+      } catch (reason) {
+        if (!request.signal.aborted)
+          setPreview((last) => ({
+            ...last,
+            requested,
+            error: reason instanceof Error ? reason.message : "Не удалось обновить превью.",
+          }));
+      }
+    }, 240);
+    return () => {
+      window.clearTimeout(timer);
+      request.abort();
+    };
+  }, [base, requested]);
+
+  const source = customized ? preview.source : base;
+  return (
+    <div className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)] md:gap-6">
+      <TemplatePreview key={source} template={template} source={source} seekAt={seekAt} />
+      <div className="grid min-w-0 gap-4 rounded-xl border border-edge bg-raised p-4 sm:p-5">
+        <div className="grid gap-1">
+          <h3 className="text-xl font-semibold tracking-tight">{template.name}</h3>
+          <p className="text-sm leading-5 text-subtle">{template.description}</p>
+        </div>
+        <ProjectTemplateFields
+          template={template}
+          config={config}
+          scene={scene}
+          onScene={(value) => {
+            setScene(value);
+            setFocusScene(true);
+          }}
+          onChange={(value) => {
+            setFocusScene(true);
+            onChange(value);
+          }}
+        />
+        {updating && (
+          <p role="status" className="text-xs text-subtle">
+            Обновляем превью…
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <DialogClose
+            render={<ActionButton intent="primary" />}
+            disabled={updating || Boolean(error)}
+            onClick={() => onSelect({ template, config })}
+          >
+            Использовать шаблон
+          </DialogClose>
+          {customized && (
+            <ActionButton intent="quiet" onClick={() => onChange(defaultConfig)}>
+              Вернуть пример
+            </ActionButton>
+          )}
+        </div>
+        <p className="text-xs leading-5 text-subtle">Шаблон применяется при выборе пустой папки.</p>
       </div>
     </div>
   );
@@ -294,17 +402,25 @@ function TemplateHoverPreview({ source }: { source: string }) {
 }
 
 function TemplatePreview({
-  format,
   template,
+  source,
+  seekAt,
 }: {
-  format: ProjectFormat;
   template: ProjectTemplate;
+  source: string;
+  seekAt?: number;
 }) {
-  const { host, player, status, playing } = useTemplatePlayer(template.previewUrls[format]);
+  const { host, player, status, playing } = useTemplatePlayer(source);
+  useEffect(() => {
+    if (status === "ready" && seekAt !== undefined) {
+      player.current?.pause();
+      player.current?.seek(seekAt + 0.05);
+    }
+  }, [status, player, seekAt]);
 
   return (
-    <div className="min-w-0 self-start overflow-hidden rounded-lg border border-edge bg-raised">
-      <div className="relative h-[min(31rem,52svh)] bg-[#111411]">
+    <div className="min-w-0 self-start overflow-hidden rounded-lg border border-edge bg-raised md:sticky md:top-0">
+      <div className="relative h-[min(31rem,40svh)] bg-[#111411] md:h-[min(31rem,52svh)]">
         <span ref={host} aria-hidden="true" className="absolute inset-0 block" />
         {status !== "ready" && (
           <p
