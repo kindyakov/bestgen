@@ -5,6 +5,7 @@ import {
   Menu,
   MenuContent,
   MenuItem,
+  MenuItemIndicator,
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
@@ -13,6 +14,7 @@ import {
 import {
   Check,
   ChevronDown,
+  Clapperboard,
   Copy,
   Folder,
   Layers,
@@ -35,7 +37,7 @@ import { StudioSelect } from "@/shared/ui/studio-select";
 import { projectFormats } from "./project-picker";
 
 const menuItem =
-  "flex min-h-9 w-full cursor-default items-center gap-2 rounded-md px-2.5 text-sm data-highlighted:bg-control-hover";
+  "flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-sm data-highlighted:bg-control-hover";
 type VariantAction = CreateVariant["mode"] | "rename" | "delete";
 
 export function ProjectHeader({
@@ -159,17 +161,19 @@ export function ProjectHeader({
           render={
             <ActionButton
               ref={trigger}
-              intent="quiet"
               disabled={busy}
               aria-label={`Выбрать вариант, текущий ${variantName}`}
-              className="group ms-auto flex min-h-10 max-w-48 shrink-0 gap-2 rounded-lg border border-edge bg-raised/60 px-2.5 text-start sm:ms-0"
+              title={variantName}
+              className="group ms-auto flex h-auto min-h-10 max-w-48 shrink-0 gap-2 rounded-xl px-1.5 py-1 pe-2 text-start aria-expanded:border-focus/45 aria-expanded:bg-control-hover sm:ms-0"
             />
           }
         >
-          <Layers aria-hidden="true" className="size-4 shrink-0 text-focus" />
+          <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-action/15 text-focus">
+            <Layers aria-hidden="true" className="size-4" />
+          </span>
           <span className="grid min-w-0 leading-tight">
-            <span className="text-[0.625rem] font-medium text-subtle">Вариант</span>
-            <span className="max-w-[25vw] truncate text-xs font-semibold sm:max-w-28 lg:max-w-36">
+            <span className="text-[0.6875rem] font-medium text-subtle">Вариант</span>
+            <span className="max-w-[25vw] truncate text-xs font-semibold sm:max-w-28">
               {variantName}
             </span>
           </span>
@@ -180,18 +184,17 @@ export function ProjectHeader({
         </MenuTrigger>
         <MenuContent
           align="start"
-          sideOffset={7}
-          className="z-50 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-edge bg-panel p-1.5 text-ink shadow-xl"
+          sideOffset={8}
+          className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-edge bg-panel p-2 text-ink shadow-xl"
         >
-          <div className="px-2.5 pt-1.5 pb-1 text-[0.6875rem] font-medium text-subtle">
-            Варианты проекта
-          </div>
+          <div className="px-2.5 pt-1 pb-2 text-xs font-semibold text-subtle">Варианты проекта</div>
           <MenuRadioGroup
             value={project.folder}
             onValueChange={(folder) => {
               if (typeof folder === "string" && folder !== project.folder) onOpen(folder);
             }}
-            className="max-h-60 overflow-auto"
+            aria-label="Варианты проекта"
+            className="grid max-h-[min(13rem,30dvh)] grid-cols-1 gap-1 overflow-x-hidden overflow-y-auto overscroll-contain"
           >
             {variants.map((variant) => (
               <MenuRadioItem
@@ -200,17 +203,23 @@ export function ProjectHeader({
                 label={variant.name}
                 aria-label={variant.name}
                 closeOnSelect
-                className={menuItem}
+                className={`${menuItem} group min-h-10 min-w-0 border border-transparent data-checked:border-focus/25 data-checked:bg-action/12 data-checked:font-semibold data-checked:data-highlighted:border-focus/55 data-checked:data-highlighted:bg-action/20`}
               >
+                <Clapperboard
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-subtle group-data-checked:text-focus"
+                />
                 <span className="min-w-0 flex-1 truncate" title={variant.name}>
                   {variant.name}
                 </span>
                 {"format" in variant && variant.format && (
-                  <span className="shrink-0 text-xs text-subtle">{variant.format}</span>
+                  <span className="shrink-0 rounded-md bg-raised px-1.5 py-0.5 font-mono text-[0.6875rem] tabular-nums text-subtle">
+                    {variant.format}
+                  </span>
                 )}
-                {variant.folder === project.folder && (
-                  <Check aria-hidden="true" className="size-4 shrink-0 text-focus" />
-                )}
+                <MenuItemIndicator keepMounted className="static size-4 shrink-0 text-focus">
+                  <Check aria-hidden="true" className="size-4" />
+                </MenuItemIndicator>
               </MenuRadioItem>
             ))}
           </MenuRadioGroup>
@@ -219,20 +228,23 @@ export function ProjectHeader({
               {currentList?.problem ?? "Загружаем варианты…"}
             </p>
           )}
-          <MenuSeparator className="my-1 border-t border-edge" />
-          <MenuItem value="new" className={menuItem}>
-            <Plus aria-hidden="true" className="size-4 text-focus" /> Новый ролик
+          <MenuSeparator className="mx-1 my-1.5 bg-edge" />
+          <MenuItem value="new" className={`${menuItem} font-semibold`}>
+            <Plus aria-hidden="true" className="size-4 shrink-0 text-focus" /> Новый ролик
           </MenuItem>
           <MenuItem value="duplicate" className={menuItem}>
-            <Copy aria-hidden="true" className="size-4 text-subtle" /> Дублировать текущий
+            <Copy aria-hidden="true" className="size-4 shrink-0 text-subtle" /> Дублировать текущий
           </MenuItem>
-          <MenuSeparator className="my-1 border-t border-edge" />
           <MenuItem value="rename" className={menuItem}>
-            <Pencil aria-hidden="true" className="size-4 text-subtle" /> Переименовать текущий
+            <Pencil aria-hidden="true" className="size-4 shrink-0 text-subtle" /> Переименовать
+            текущий
           </MenuItem>
           {!isMain && (
-            <MenuItem value="delete" className={`${menuItem} text-danger`}>
-              <Trash2 aria-hidden="true" className="size-4" /> Удалить текущий
+            <MenuItem
+              value="delete"
+              className={`${menuItem} text-danger data-highlighted:bg-danger/10`}
+            >
+              <Trash2 aria-hidden="true" className="size-4 shrink-0" /> Удалить текущий
             </MenuItem>
           )}
         </MenuContent>
