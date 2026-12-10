@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Bestgen",
+  "mainBinaryName": "bestgen",
+  "version": "0.1.0",
+  "identifier": "dev.bestgen.desktop",
+  "build": {
+    "frontendDist": [
+      "../startup/index.html",
+      "../../studio/public/studio-loader/loader.css",
+      "../../studio/public/studio-loader/frame.webp",
+      "../../studio/public/studio-loader/slate.webp",
+      "../../studio/public/studio-loader/play.webp",
+      "../../studio/public/studio-loader/lens.webp",
+      "../../studio/public/studio-loader/audio.webp",
+      "../../studio/public/studio-loader/timeline.webp"
+    ]
+  },
+  "app": { "windows": [], "security": { "capabilities": [] } },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

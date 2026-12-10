@@ -10,6 +10,7 @@ import {
   putMaterial,
 } from "../src/features/library/library.service";
 import { createNarration, synthesizeSpeech } from "../src/features/narration/narration.service";
+import { withSpeechSettings } from "./speech-fixture";
 
 test("assistant streaming retains text only and drops replayed deltas", () => {
   const stream = assistantStream();
@@ -73,10 +74,6 @@ test("a project keeps its own copy until the selected material is explicitly rea
 });
 
 test("speech uses the saved text, reports a rejected call and accepts a retry", async () => {
-  const previous = process.env.ROUTERAI_API_KEY;
-  const previousProvider = process.env.BESTGEN_TTS_PROVIDER;
-  process.env.BESTGEN_TTS_PROVIDER = "routerai";
-  process.env.ROUTERAI_API_KEY = "local-fake-routerai-token";
   let requests = 0;
   const response = (async (input) => {
     const request = input as Request;
@@ -85,15 +82,18 @@ test("speech uses the saved text, reports a rejected call and accepts a retry", 
     if (++requests === 1) return Response.json({ error: "temporary" }, { status: 503 });
     return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "audio/mpeg" } });
   }) as typeof fetch;
-  try {
-    await expect(synthesizeSpeech("Проверка", response)).rejects.toThrow("503");
-    expect(await synthesizeSpeech("Проверка", response)).toEqual(new Uint8Array([1, 2, 3]));
-  } finally {
-    if (previous === undefined) delete process.env.ROUTERAI_API_KEY;
-    else process.env.ROUTERAI_API_KEY = previous;
-    if (previousProvider === undefined) delete process.env.BESTGEN_TTS_PROVIDER;
-    else process.env.BESTGEN_TTS_PROVIDER = previousProvider;
-  }
+  await withSpeechSettings(
+    {
+      provider: "routerai",
+      model: "fixture/tts",
+      voice: "fixture-voice",
+      apiKey: "local-fake-routerai-token",
+    },
+    async () => {
+      await expect(synthesizeSpeech("Проверка", response)).rejects.toThrow("503");
+      expect(await synthesizeSpeech("Проверка", response)).toEqual(new Uint8Array([1, 2, 3]));
+    },
+  );
 });
 
 test("a second synthesis cannot start for the same project until the first finishes", async () => {

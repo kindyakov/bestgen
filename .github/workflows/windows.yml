@@ -47,33 +47,65 @@ jobs:
             release/Bestgen-windows-x64.zip.sha256
           if-no-files-found: error
 
-  publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+  desktop:
     needs: build
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - name: Set up Rust
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - name: Build the Tauri installer
+        run: |
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $env:BESTGEN_DESKTOP_VERSION = $env:GITHUB_REF_NAME.Substring(1)
+          }
+          bun scripts/package-desktop.ts
+      - name: Verify network installation and app launch
+        run: bun .github/scripts/test-desktop-installer.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Bestgen-windows-x64-setup
+          path: |
+            release/Bestgen-windows-x64-setup.exe
+            release/Bestgen-windows-x64-setup.exe.sha256
+            release/Bestgen-windows-x64-runtime.tar.gz
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build, desktop]
+    runs-on: windows-2025
+    timeout-minutes: 35
     concurrency:
       group: bestgen-release-${{ github.ref }}
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: Bestgen-windows-x64
           path: release
-      - name: Publish GitHub Release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Bestgen-windows-x64-setup
+          path: release
+      - name: Verify the draft, publish and check the public download
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = $env:GITHUB_REF_NAME
-          if ($tag -cnotmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$') {
-            throw "Expected a version tag such as v0.1.0."
-          }
-          $arguments = @(
-            'release', 'create', $tag, '--repo', $env:GITHUB_REPOSITORY,
-            '--verify-tag', '--generate-notes',
-            'release/Bestgen-windows-x64.zip', 'release/Bestgen-windows-x64.zip.sha256'
-          )
-          if (($tag -split '\+', 2)[0].Contains('-')) { $arguments += '--prerelease' }
-          gh @arguments
-          exit $LASTEXITCODE
+        run: ./.github/scripts/release-windows.ps1

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z, type OpenAPIHono } from "@hono/zod-openapi";
+import { chatAgentIssue } from "@bestgen/workerdeck";
 import { chatFileLimit, chatFileProblem, chatUploadSize } from "@bestgen/workerdeck/attachments";
 import type { ChatState } from "@bestgen/workerdeck/chat";
 import { bodyLimit } from "hono/body-limit";
@@ -116,29 +117,10 @@ const failures = {
   422: problem("Операция чата не выполнена"),
 };
 
-let claudeAuth: boolean | undefined;
-let checkedAt = 0;
-async function claudeAvailable() {
-  if (claudeAuth !== undefined && Date.now() - checkedAt < 15_000) return claudeAuth;
-  checkedAt = Date.now();
-  try {
-    const child = Bun.spawn(["claude", "auth", "status", "--json"], {
-      stdout: "pipe",
-      stderr: "ignore",
-      timeout: 5000,
-    });
-    const [exit, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
-    claudeAuth = exit === 0 && JSON.parse(output).loggedIn === true;
-  } catch {
-    claudeAuth = false;
-  }
-  return claudeAuth;
-}
-
-function chatPollState(chat: ChatState, available: boolean, since: string) {
+function chatPollState(chat: ChatState, available: boolean, since: string, issue?: string) {
   const { messages: _messages, ...state } = chat;
   const { cursor, ...history } = chatHistoryUpdate(chat, since);
-  return { status: { ...state, available, cursor }, history };
+  return { status: { ...state, available, cursor, ...(issue && { issue }) }, history };
 }
 
 export function registerChatRoutes(api: OpenAPIHono) {
@@ -189,7 +171,7 @@ export function registerChatRoutes(api: OpenAPIHono) {
     responses: {
       ...failures,
       202: jsonResponse(z.union([chatPoll, chatState]), "Запрос принят"),
-      409: problem("Claude Code требует локального входа"),
+      409: problem("Требуется установка агента или вход"),
       413: problem("Превышен допустимый размер вложений"),
     },
   });
@@ -216,7 +198,7 @@ export function registerChatRoutes(api: OpenAPIHono) {
         "Доступные модели агента",
       ),
       404: notFound,
-      409: problem("Claude Code требует локального входа"),
+      409: problem("Требуется установка агента или вход"),
       503: problem("Настройки WorkerDeck недоступны"),
     },
   });
@@ -251,8 +233,8 @@ export function registerChatRoutes(api: OpenAPIHono) {
     const id = c.req.param("id");
     const project = findProject(id);
     if (!engine.success || !project) return c.notFound();
-    if (engine.data === "claude" && !(await claudeAvailable()))
-      return c.json({ message: "Claude Code требует локального входа." }, 409);
+    const issue = await chatAgentIssue(engine.data);
+    if (issue) return c.json({ message: issue }, 409);
     try {
       return c.json(await chatAgentOptions(id, engine.data, project.folder));
     } catch {
@@ -263,12 +245,13 @@ export function registerChatRoutes(api: OpenAPIHono) {
     const engine = engineSchema.safeParse(c.req.param("engine"));
     const id = c.req.param("id");
     if (!engine.success || !findProject(id)) return c.notFound();
-    const available = engine.data !== "claude" || (await claudeAvailable());
+    const issue = await chatAgentIssue(engine.data);
+    const available = issue === undefined;
     const chat = await readChat(id, engine.data);
     const since = c.req.query("since");
-    if (since === undefined) return c.json({ ...chat, available });
+    if (since === undefined) return c.json({ ...chat, available, ...(issue && { issue }) });
 
-    const { status, history } = chatPollState(chat, available, since);
+    const { status, history } = chatPollState(chat, available, since, issue);
     const etag = `W/"${createHash("sha256").update(JSON.stringify(status)).digest("hex")}"`;
     c.header("ETag", etag);
     c.header("Cache-Control", "no-store");
@@ -291,8 +274,8 @@ export function registerChatRoutes(api: OpenAPIHono) {
     try {
       const action = c.req.param("action");
       if (action === "send") {
-        if (engine.data === "claude" && !(await claudeAvailable()))
-          return c.json({ message: "Claude Code требует локального входа." }, 409);
+        const issue = await chatAgentIssue(engine.data);
+        if (issue) return c.json({ message: issue }, 409);
         const multipart = c.req.header("Content-Type")?.startsWith("multipart/form-data");
         const form = multipart ? await c.req.formData() : undefined;
         const files = z

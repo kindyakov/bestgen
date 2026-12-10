@@ -340,7 +340,7 @@ function Conversation({
   const status = !data
     ? "Подключаемся"
     : !data.available
-      ? "Требуется вход"
+      ? "Агент недоступен"
       : data.permission
         ? "Нужно разрешение"
         : running
@@ -366,9 +366,6 @@ function Conversation({
         onClose={() => setAudio(undefined)}
       />
       <div className="max-h-[55%] shrink-0 space-y-2 overflow-auto bg-panel px-1 pb-1">
-        {data?.available === false && (
-          <p className="text-sm text-subtle">Войдите в Claude Code в терминале.</p>
-        )}
         {data?.permission && (
           <div className="space-y-2 rounded-lg border border-edge bg-raised p-3 text-sm">
             <p className="font-medium">

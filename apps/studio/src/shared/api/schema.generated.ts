@@ -3023,7 +3023,7 @@ export interface paths {
           };
           content?: never;
         };
-        /** @description Claude Code требует локального входа */
+        /** @description Требуется установка агента или вход */
         409: {
           headers: {
             [name: string]: unknown;
@@ -3113,7 +3113,7 @@ export interface paths {
           };
           content?: never;
         };
-        /** @description Claude Code требует локального входа */
+        /** @description Требуется установка агента или вход */
         409: {
           headers: {
             [name: string]: unknown;

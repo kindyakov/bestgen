@@ -1,4 +1,4 @@
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
@@ -38,8 +38,11 @@ export async function renderMp4(projectFolder: string, output: string) {
   };
   delete env.ROUTERAI_API_KEY;
   delete env.POLZA_API_KEY;
-  const pathKey = Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "PATH";
-  if (ffmpegDir) env[pathKey] = `${ffmpegDir}${delimiter}${env[pathKey] ?? ""}`;
+  if (ffmpegDir) {
+    const extension = process.platform === "win32" ? ".exe" : "";
+    env.HYPERFRAMES_FFMPEG_PATH = join(ffmpegDir, `ffmpeg${extension}`);
+    env.HYPERFRAMES_FFPROBE_PATH = join(ffmpegDir, `ffprobe${extension}`);
+  }
   const child = Bun.spawn(
     [process.execPath, cli, "render", projectFolder, "--format", "mp4", "--output", output],
     {

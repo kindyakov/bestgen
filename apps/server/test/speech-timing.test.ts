@@ -2,30 +2,34 @@ import { expect, test } from "bun:test";
 import { narrationCues, withNarration } from "@bestgen/hyperframes/editing";
 import { resolveSpeechCues, speechWords } from "../src/features/narration/speech-timing";
 import { synthesizeSpeech } from "../src/features/narration/narration.service";
+import { withSpeechSettings } from "./speech-fixture";
 
 test("RouterAI receives a WAV and returns word timestamps through the transcription endpoint", async () => {
-  const previous = process.env.ROUTERAI_API_KEY;
-  process.env.ROUTERAI_API_KEY = "local-test-token";
-  try {
-    const words = [{ word: "Фигура", start: 2.4, end: 2.9 }];
-    const fetcher = (async (input: Request) => {
-      const form = await input.formData();
-      expect(input.url).toBe("https://routerai.ru/api/v1/audio/transcriptions");
-      expect(form.get("file")).toBeInstanceOf(File);
-      expect(form.get("response_format")).toBe("verbose_json");
-      expect(form.getAll("timestamp_granularities[]")).toEqual(["word"]);
-      return Response.json({ words });
-    }) as typeof fetch;
-    const audio = new Uint8Array([1, 2, 3]);
-    expect(await speechWords(audio, fetcher)).toEqual(words);
-    const withoutWords = Object.assign(async () => Response.json({ text: "Фигура" }), {
-      preconnect: fetch.preconnect,
-    });
-    await expect(speechWords(audio, withoutWords)).rejects.toThrow("временные метки");
-  } finally {
-    if (previous === undefined) delete process.env.ROUTERAI_API_KEY;
-    else process.env.ROUTERAI_API_KEY = previous;
-  }
+  await withSpeechSettings(
+    {
+      provider: "routerai",
+      model: "fixture/tts",
+      voice: "fixture-voice",
+      apiKey: "local-test-token",
+    },
+    async () => {
+      const words = [{ word: "Фигура", start: 2.4, end: 2.9 }];
+      const fetcher = (async (input: Request) => {
+        const form = await input.formData();
+        expect(input.url).toBe("https://routerai.ru/api/v1/audio/transcriptions");
+        expect(form.get("file")).toBeInstanceOf(File);
+        expect(form.get("response_format")).toBe("verbose_json");
+        expect(form.getAll("timestamp_granularities[]")).toEqual(["word"]);
+        return Response.json({ words });
+      }) as typeof fetch;
+      const audio = new Uint8Array([1, 2, 3]);
+      expect(await speechWords(audio, fetcher)).toEqual(words);
+      const withoutWords = Object.assign(async () => Response.json({ text: "Фигура" }), {
+        preconnect: fetch.preconnect,
+      });
+      await expect(speechWords(audio, withoutWords)).rejects.toThrow("временные метки");
+    },
+  );
 });
 
 test("a timed cut uses the context of the spoken phrase and closes the preceding clip", () => {
@@ -52,39 +56,34 @@ test("a timed cut uses the context of the spoken phrase and closes the preceding
 });
 
 test("PolzaAI uses the selected provider for both speech and timestamps", async () => {
-  const saved = { provider: process.env.BESTGEN_TTS_PROVIDER, key: process.env.POLZA_API_KEY };
-  process.env.BESTGEN_TTS_PROVIDER = "polza";
-  process.env.POLZA_API_KEY = "test-polza";
-  try {
-    const audio = new Uint8Array([1, 2, 3]);
-    const words = [{ word: "Фигура", start: 1.25, end: 1.75 }];
-    const transport = Object.assign(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request = new Request(input, init);
-        expect(request.headers.get("authorization")).toBe("Bearer test-polza");
-        expect(request.headers.get("content-type")).toContain("application/json");
-        const payload = await request.json();
-        if (request.url === "https://polza.ai/api/v1/audio/speech") {
-          expect(payload.input).toBe("Фигура");
-          expect(payload.response_format).toBe("mp3");
-          return new Response(audio);
-        }
-        expect(request.url).toBe("https://polza.ai/api/v1/audio/transcriptions");
-        expect(payload).toMatchObject({
-          file: "data:audio/wav;base64,AQID",
-          response_format: "verbose_json",
-          timestamp_granularities: ["word"],
-        });
-        return Response.json({ words });
-      },
-      { preconnect: fetch.preconnect },
-    );
-    expect(await synthesizeSpeech("Фигура", transport)).toEqual(audio);
-    expect(await speechWords(audio, transport)).toEqual(words);
-  } finally {
-    if (saved.provider === undefined) delete process.env.BESTGEN_TTS_PROVIDER;
-    else process.env.BESTGEN_TTS_PROVIDER = saved.provider;
-    if (saved.key === undefined) delete process.env.POLZA_API_KEY;
-    else process.env.POLZA_API_KEY = saved.key;
-  }
+  await withSpeechSettings(
+    { provider: "polza", model: "fixture/tts", voice: "fixture-voice", apiKey: "test-polza" },
+    async () => {
+      const audio = new Uint8Array([1, 2, 3]);
+      const words = [{ word: "Фигура", start: 1.25, end: 1.75 }];
+      const transport = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          expect(request.headers.get("authorization")).toBe("Bearer test-polza");
+          expect(request.headers.get("content-type")).toContain("application/json");
+          const payload = await request.json();
+          if (request.url === "https://polza.ai/api/v1/audio/speech") {
+            expect(payload.input).toBe("Фигура");
+            expect(payload.response_format).toBe("mp3");
+            return new Response(audio);
+          }
+          expect(request.url).toBe("https://polza.ai/api/v1/audio/transcriptions");
+          expect(payload).toMatchObject({
+            file: "data:audio/wav;base64,AQID",
+            response_format: "verbose_json",
+            timestamp_granularities: ["word"],
+          });
+          return Response.json({ words });
+        },
+        { preconnect: fetch.preconnect },
+      );
+      expect(await synthesizeSpeech("Фигура", transport)).toEqual(audio);
+      expect(await speechWords(audio, transport)).toEqual(words);
+    },
+  );
 });

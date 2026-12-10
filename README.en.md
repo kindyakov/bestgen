@@ -17,7 +17,7 @@ bun scripts/start.ts
 
 Open the [local studio](http://127.0.0.1:3000/). The API listens on `127.0.0.1:4310`. For MP4 export, add FFmpeg and FFprobe to `PATH` or set `BESTGEN_FFMPEG_DIR` to their folder.
 
-If your chosen [release](https://github.com/kindyakov/bestgen/releases) includes `Bestgen-windows-x64-setup.exe`, run the installer and open Bestgen from the Start menu. The desktop package includes Bun, FFmpeg, FFprobe and a rendering browser. To update, run the newer installer.
+If your chosen [release](https://github.com/kindyakov/bestgen/releases) includes `Bestgen-windows-x64-setup.exe`, run the installer and open Bestgen from the Start menu. Setup needs an internet connection to download Bun, FFmpeg, FFprobe and the rendering browser from that release. To update, run the newer installer.
 
 ## Make your first video
 
@@ -47,6 +47,6 @@ Open the [local studio](http://127.0.0.1:3000/). The [studio guide](apps/studio/
 
 Windows CI installs dependencies from `bun.lock`, runs `bun run verify` and builds the ZIP. It extracts the archive into a separate folder and checks API and studio startup, project opening and preview generation. Successful builds provide the archive and checksum as workflow artifacts.
 
-To build the desktop installer on Windows x64, install the pinned Bun version, Rust with the `x86_64-pc-windows-msvc` target and Microsoft C++ Build Tools, then run `bun scripts/package-desktop.ts`. The script stages the package in `release`, checks project opening, preview, file upload and MP4 export, then builds an NSIS installer. Windows CI repeats the checks after installation.
+To build the desktop installer on Windows x64, install the pinned Bun version, Rust with the `x86_64-pc-windows-msvc` target and Microsoft C++ Build Tools, then run `bun scripts/package-desktop.ts`. The script checks project opening, preview, file upload and MP4 export with narration, then writes the installer and `Bestgen-windows-x64-runtime.tar.gz` to `release`. Run `bun .github/scripts/test-desktop-installer.ts` in a Windows profile without Bestgen to verify download, update and launch. Windows CI tests the installer with files downloaded from a draft release, publishes the release and repeats the test using its public URL.
 
 Version tags such as `v0.1.0` publish release assets and SHA-256 checksums to GitHub Releases. Tags such as `v0.1.0-preview.1` mark prereleases.

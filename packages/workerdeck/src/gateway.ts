@@ -5,7 +5,10 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostAuth, WorkerDeckClient } from "@workerdeck/client";
+import { installedAgent, useInstalledAgents } from "./agent-cli";
 import { configureWindowsCodexWorkspace } from "./codex-sandbox";
+
+export { chatAgentIssue } from "./agent-cli";
 
 export const stateDirectory = resolve(
   process.env.BESTGEN_STATE_DIR ?? join(process.env.LOCALAPPDATA ?? homedir(), "Bestgen"),
@@ -23,6 +26,7 @@ export function agentWorkspace(projectId: string, engine: "codex" | "claude") {
 }
 
 function codexBinary() {
+  if (useInstalledAgents) return installedAgent("codex");
   if (process.env.BESTGEN_CODEX_PATH) return process.env.BESTGEN_CODEX_PATH;
   if (process.platform !== "win32" || process.arch !== "x64") return undefined;
   try {
@@ -58,8 +62,12 @@ async function connect() {
   } catch {
     /* Start the project-local gateway below. */
   }
-  const config = join(gatewayDirectory, "bestgen.config.mjs");
+  const config = join(
+    gatewayDirectory,
+    useInstalledAgents ? "bestgen-desktop.config.mjs" : "bestgen.config.mjs",
+  );
   const codexPathOverride = codexBinary();
+  const pathToClaudeCodeExecutable = useInstalledAgents ? installedAgent("claude") : undefined;
   const claudeConfig = resolve(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"));
   const claudeProfile = (await stat(claudeConfig).catch(() => undefined))?.isDirectory()
     ? [
@@ -75,11 +83,16 @@ async function connect() {
     config,
     `export default {
     allowedCwdRoots: [${JSON.stringify(runspaces)}],
+  ${useInstalledAgents ? "checkCredentials: false," : ""}
     profiles: [
       { name: 'codex', engine: 'codex', defaults: { permissionMode: 'acceptEdits' } },
       ...${JSON.stringify(claudeProfile)},
     ],
-    buildRunnerConfig: (config) => ({ ...config, codexPathOverride: ${JSON.stringify(codexPathOverride)} }),
+  buildRunnerConfig: (config) => ({
+    ...config,
+    codexPathOverride: ${JSON.stringify(codexPathOverride)},
+    pathToClaudeCodeExecutable: ${JSON.stringify(pathToClaudeCodeExecutable)},
+  }),
   };`,
   );
   const env: NodeJS.ProcessEnv = { ...process.env, WORKERDECK_AUTH_KEY: key };
