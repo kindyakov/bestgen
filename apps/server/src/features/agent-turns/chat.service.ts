@@ -66,6 +66,23 @@ export type SendOptions = {
 const chats = new Map<string, Chat>();
 const handles = new Map<string, AgentHandle>();
 const interruptions = new Set<string>();
+const turnIdleMs = 12 * 60 * 1000;
+const turnActivity = new Set([
+  "assistant_message",
+  "user_message",
+  "stream_delta",
+  "tool_output",
+  "execution_dispatched",
+  "execution_result",
+  "execution_failed",
+  "file_produced",
+  "context_compacted",
+  "context_usage",
+  "checklist",
+  "status_label",
+  "permission_requested",
+  "permission_resolved",
+]);
 const log = logger("agent-turns");
 const key = (id: string, engine: Engine) => `${id}-${engine}`;
 
@@ -250,13 +267,25 @@ async function runAgent(
     let sentAt: number | undefined;
     let completed = false;
     const stream = assistantStream();
-    const timeout = setTimeout(
-      () => {
-        handle.interrupt();
-        reject(new Error("Агент не завершил запрос вовремя."));
-      },
-      12 * 60 * 1000,
-    );
+    const timeout = setTimeout(() => {
+      finish(
+        new Error(
+          sentAt === undefined
+            ? "Не удалось подключиться к агенту за 12 минут. Запрос не отправлен."
+            : "От агента не было новых событий 12 минут. Запрос остановлен, правки в проект не применены.",
+        ),
+      );
+      if (sentAt !== undefined && !interruptions.has(identity)) {
+        try {
+          handle.interrupt();
+        } catch (error) {
+          log.warn(
+            { projectId: id, engine, turnId: turn, errorType: errorKind(error) },
+            "turn.interrupt_failed",
+          );
+        }
+      }
+    }, turnIdleMs);
     const finish = (error?: Error) => {
       if (completed) return;
       completed = true;
@@ -298,6 +327,13 @@ async function runAgent(
     );
     handle.on("event", (event) => {
       if (completed || sentAt === undefined || event.ts < sentAt) return;
+      if (
+        turnActivity.has(event.type) &&
+        !("replay" in event && event.replay) &&
+        !interruptions.has(identity)
+      ) {
+        timeout.refresh();
+      }
       if (event.type === "context_usage") {
         const usage = contextReading(event.usage, chosenModel ?? session.model);
         if (usage) chat.contextUsage = usage;
@@ -366,8 +402,9 @@ async function runAgent(
     });
     handle.on("attached", () => {
       // A restored WorkerDeck session can open its socket before it accepts commands.
-      if (sentAt !== undefined) return;
+      if (completed || sentAt !== undefined) return;
       sentAt = Date.now();
+      timeout.refresh();
       handle.send(prompt, attachmentIds);
       chat.canInterrupt = true;
     });
