@@ -1,7 +1,5 @@
 "use client";
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
-
 import {
   Drawer,
   DrawerBackdrop,
@@ -14,30 +12,23 @@ import { Settings, X } from "lucide-react";
 import { DesktopUpdateSettings } from "@/features/desktop-updates/desktop-updates";
 import { NarrationSettings } from "@/features/narration/narration-settings";
 import { ActionButton } from "@/shared/ui/action-button";
+import { ActionTooltip } from "@/shared/ui/action-tooltip";
 
 export function SettingsDrawer() {
   return (
     <Drawer side="end">
-      <Tooltip delay={250}>
-        <TooltipTrigger
-          render={
-            <DrawerTrigger
-              aria-label="Настройки"
+      <ActionTooltip
+        label="Настройки"
+        render={
+          <DrawerTrigger
+            aria-label="Настройки"
 
-              render={<ActionButton intent="quiet" className="size-9 shrink-0 px-0" />}
-            >
-              <Settings aria-hidden="true" className="size-[1.05rem]" />
-            </DrawerTrigger>
-          }
-        />
-        <TooltipContent
-          side="top"
-          sideOffset={8}
-          className="z-50 rounded-md border border-edge bg-raised px-2.5 py-1.5 text-xs text-ink"
-        >
-          {"Настройки"}
-        </TooltipContent>
-      </Tooltip>
+            render={<ActionButton intent="quiet" className="size-9 shrink-0 px-0" />}
+          >
+            <Settings aria-hidden="true" className="size-[1.05rem]" />
+          </DrawerTrigger>
+        }
+      />
       <DrawerBackdrop className="bg-transparent" />
       <DrawerContent
         data-studio-overlay

@@ -1,4 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 800" fill="none">
+  <style>
+    @media (prefers-color-scheme: light) {
+      #ray stop { stop-opacity: .91; }
+      #ray stop:nth-child(-n+2) { stop-color: #738345; }
+      #ray stop:nth-child(3) { stop-color: #778264; }
+      #ray stop:nth-child(n+4) { stop-color: #5f7768; }
+      .wave { opacity: .8; stroke-width: 1.65; }
+    }
+  </style>
   <defs>
     <linearGradient id="ray" x1="0" x2="1" y1="0" y2=".24">
       <stop stop-color="#78964c" stop-opacity=".2"/>
@@ -20,8 +29,8 @@
     </g>
   </defs>
   <path fill="url(#cross)" opacity=".35" d="M0 0h1600v800H0z"/>
-  <g opacity=".53"><use href="#bundle"/><use href="#bundle" transform="translate(0 41) skewY(-2.1)"/></g>
-  <g opacity=".37" transform="translate(1600 857) rotate(180)">
+  <g class="wave" opacity=".53"><use href="#bundle"/><use href="#bundle" transform="translate(0 41) skewY(-2.1)"/></g>
+  <g class="wave" opacity=".37" transform="translate(1600 857) rotate(180)">
     <use href="#bundle"/><use href="#bundle" transform="translate(0 42) skewY(-2.1)"/>
   </g>
   <g transform="translate(184 193) rotate(-17)" stroke="#bce655">

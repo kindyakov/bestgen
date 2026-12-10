@@ -73,11 +73,13 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
 
-### 5. Aggregate
+### 5. Aggregate and reconcile
 
-Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned. Do **not** merge or rerank findings, because the two axes are deliberately separate (see _Why two axes_).
+Keep the Standards and Spec reports under their own headings. Give each axis its count and highest-severity finding. Preserve both attributions when reviewers describe the same defect.
 
-End with a one-line summary: total findings per axis, and the worst issue _within each axis_ (if any). Don't pick a single winner across axes: that's the reranking the separation exists to prevent.
+For a repeat review, give both reviewers the full scope and withhold previous findings until they have returned their independent reports. Then compare each finding with the previous round using the observed symptom and triggering conditions. A new description, line number or second reporter can describe the same defect.
+
+Open the repeat report by naming the recurring, new and refuted findings, with a unique count for each group. Write zero when a group is empty. Identify still-open findings separately from regressions that had a verified fix. Combine duplicates for these counts and retain their references under each axis. Mark each item as a product defect, test defect or unverified scenario. Cite the reproduction, assertion or counterexample. An omitted finding stays unverified until there is evidence of a fix or refutation.
 
 ## Why two axes
 

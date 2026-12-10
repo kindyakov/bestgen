@@ -267,7 +267,11 @@ export function EditorScreen() {
           >
             <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
               <div className="flex shrink-0 items-center">
-                <img src="/bestgen-wordmark.png" alt="Bestgen" className="h-8 w-auto rounded-md" />
+                <img
+                  src="/bestgen-wordmark.png"
+                  alt="Bestgen"
+                  className="studio-wordmark h-8 w-auto rounded-md"
+                />
               </div>
               {project && (
                 <ProjectHeader

@@ -14,7 +14,13 @@ export function StudioErrorScreen({
   return (
     <main className="grid min-h-svh place-items-center bg-canvas p-6 text-ink">
       <div className="w-full max-w-[34rem]">
-        <img src="/bestgen-wordmark.png" alt="Bestgen" width="144" height="48" />
+        <img
+          src="/bestgen-wordmark.png"
+          alt="Bestgen"
+          className="studio-wordmark"
+          width="144"
+          height="48"
+        />
         <h1 className="mt-8 mb-3 text-3xl leading-tight font-extrabold tracking-tight sm:text-5xl">
           {title}
         </h1>

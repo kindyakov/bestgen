@@ -289,7 +289,18 @@ fn main() {
     }
 
     let smoke = std::env::args_os().any(|arg| arg == "--smoke");
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(move |app, _, _| {
+        if !smoke {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }
+    }));
+    let app = builder
         .plugin(tauri_plugin_shell::init())
         .setup(move |app| start_studio(app, smoke))
         .build(tauri::generate_context!());

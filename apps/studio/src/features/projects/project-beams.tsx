@@ -64,7 +64,7 @@ export function ProjectBeams() {
           top: point.y - size / 2 + "px",
           width: size + "px",
           height: size + "px",
-          color: i % 3 === 0 ? "#70ffce" : "#dcff42",
+          color: i % 3 === 0 ? "var(--beam-b, #70ffce)" : "var(--beam-a, #dcff42)",
         });
         particle.style.setProperty("--trail-angle", angle + "rad");
         particle.style.setProperty("--trail-length", size * 4 + "px");
@@ -102,7 +102,7 @@ export function ProjectBeams() {
         top: origin.y - 3 + "px",
         width: length + "px",
         transform: `rotate(${axis.angle}deg)`,
-        color: axis.x ? "#b6ff20" : "#45ffc3",
+        color: axis.x ? "var(--beam-a, #b6ff20)" : "var(--beam-b, #45ffc3)",
       });
       const head = document.createElement("span");
       head.className = "launch-beam-head";

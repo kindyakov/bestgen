@@ -60,13 +60,13 @@
     radial-gradient(
       circle,
       #ffffec 0 8%,
-      #eeff93 10%,
-      #bbff3bd1 19%,
-      #aaff3760 36%,
+      var(--beam-a, #eeff93) 10%,
+      var(--beam-b, #bbff3bd1) 19%,
+      color-mix(in srgb, var(--beam-b, #aaff37) 38%, transparent) 36%,
       transparent 70%
     ),
-    radial-gradient(ellipse 50% 5%, #edffb2, transparent),
-    radial-gradient(ellipse 5% 50%, #caff5a, transparent);
+    radial-gradient(ellipse 50% 5%, var(--beam-a, #edffb2), transparent),
+    radial-gradient(ellipse 5% 50%, var(--beam-b, #caff5a), transparent);
 }
 .launch-beam-particle {
   position: absolute;
@@ -178,7 +178,9 @@
   animation: launch-drift var(--drift-period) ease-in-out infinite alternate;
   animation-delay: var(--delay);
   filter: drop-shadow(0 13px 15px #10180429)
-    drop-shadow(0 0 2cqw color-mix(in srgb, var(--glow) 16%, transparent));
+    drop-shadow(
+      0 0 var(--halo-small, 2cqw) color-mix(in srgb, var(--glow) var(--halo-low, 16%), transparent)
+    );
 }
 .launch-object-lens {
   --glow: #c1fd4e;
@@ -222,7 +224,10 @@
   to {
     transform: translateY(-9px) rotate(calc(var(--angle) + 2deg)) scale(1.035);
     filter: drop-shadow(0 13px 15px #10180429)
-      drop-shadow(0 0 5cqw color-mix(in srgb, var(--glow) 43%, transparent));
+      drop-shadow(
+        0 0 var(--halo-large, 5cqw)
+          color-mix(in srgb, var(--glow) var(--halo-high, 43%), transparent)
+      );
   }
 }
 .project-launch-controls {
@@ -413,4 +418,35 @@
   .launch-ratios {
     width: fit-content;
   }
+}
+
+[data-theme="light"] .launch-scene {
+  background:
+    radial-gradient(ellipse at 18% 20%, #c6cab2 0%, transparent 49%),
+    radial-gradient(ellipse at 91% 87%, #bfc4b6 0%, transparent 50%), #dbdacf;
+}
+[data-theme="light"] .launch-beam-grid {
+  --beam-a: #b3ed23;
+  --beam-b: #79df97;
+  background-image: radial-gradient(circle at 2px 2px, #555b4d70 1.15px, transparent 1.6px);
+}
+[data-theme="light"] .launch-engraving {
+  mask-image: radial-gradient(ellipse at center, #000a, black 64%);
+}
+[data-theme="light"] .launch-object {
+  --halo-small: 3cqw;
+  --halo-large: 7cqw;
+  --halo-low: 52%;
+  --halo-high: 88%;
+}
+[data-theme="light"] .project-launch-controls {
+  background: linear-gradient(130deg, #e9e8dfe3, #e1e2d6d1);
+  border-color: #adb3a0;
+  box-shadow:
+    inset 0 1px #fff,
+    0 16px 48px -16px #373d292b;
+}
+[data-theme="light"] .launch-folder-mark {
+  color: #263019;
+  background: #d2e7a5;
 }
