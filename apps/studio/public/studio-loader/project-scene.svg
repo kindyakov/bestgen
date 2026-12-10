@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 800" fill="none">
+  <defs>
+    <linearGradient id="ray" x1="0" x2="1" y1="0" y2=".24">
+      <stop stop-color="#78964c" stop-opacity=".2"/>
+      <stop offset=".18" stop-color="#caf35c"/>
+      <stop offset=".42" stop-color="#78a772" stop-opacity=".45"/>
+      <stop offset=".72" stop-color="#6caba1"/>
+      <stop offset="1" stop-color="#d0ee67" stop-opacity=".3"/>
+    </linearGradient>
+    <pattern id="cross" width="101" height="83" patternUnits="userSpaceOnUse">
+      <path d="M47 40h8m-4-4v8" stroke="#9faa83"/>
+    </pattern>
+    <path id="strand" d="M-170 580C100 610 163 230 370 176S667 305 872 168 1118 -38 1325 98 1578 202 1750 16"/>
+    <g id="bundle" stroke="url(#ray)">
+      <use href="#strand"/><use href="#strand" transform="translate(0 7) skewY(-.35)"/>
+      <use href="#strand" transform="translate(0 14) skewY(-.7)"/>
+      <use href="#strand" transform="translate(0 21) skewY(-1.05)"/>
+      <use href="#strand" transform="translate(0 28) skewY(-1.4)"/>
+      <use href="#strand" transform="translate(0 35) skewY(-1.75)"/>
+    </g>
+  </defs>
+  <path fill="url(#cross)" opacity=".35" d="M0 0h1600v800H0z"/>
+  <g opacity=".53"><use href="#bundle"/><use href="#bundle" transform="translate(0 41) skewY(-2.1)"/></g>
+  <g opacity=".37" transform="translate(1600 857) rotate(180)">
+    <use href="#bundle"/><use href="#bundle" transform="translate(0 42) skewY(-2.1)"/>
+  </g>
+  <g transform="translate(184 193) rotate(-17)" stroke="#bce655">
+    <circle r="142" opacity=".37" stroke-dasharray="1 9"/>
+    <circle r="157" opacity=".6" stroke-dasharray="60 320 12 594"/>
+    <circle r="167" opacity=".21" stroke-dasharray="2 42"/>
+    <path d="M-179 0h14m330 0h14M0-179v14m0 330v14" opacity=".78"/>
+  </g>
+  <g stroke="#98b9ad" opacity=".53" transform="translate(1360 610) rotate(12)">
+    <path d="M-143-50v-22h24m238 0h24v22m0 102v22h-24m-238 0h-24V52"/>
+    <path d="M-145 86h290" stroke-dasharray="1 7"/>
+  </g>
+  <g fill="#c6ef73">
+    <circle cx="370" cy="176" r="3"/><circle cx="582" cy="192" r="2"/>
+    <circle cx="1160" cy="37" r="2"/><circle cx="1229" cy="680" r="3"/>
+  </g>
+</svg>

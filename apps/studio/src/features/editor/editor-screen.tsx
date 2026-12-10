@@ -258,7 +258,13 @@ export function EditorScreen() {
     <>
       {!restoring && (
         <div inert={showStartup} className="min-h-svh bg-canvas text-ink inert:isolate">
-          <header className="border-b border-edge bg-panel lg:sticky lg:top-0 lg:z-30">
+          <header
+            className={
+              project
+                ? "border-b border-edge bg-panel lg:sticky lg:top-0 lg:z-30"
+                : "absolute inset-x-0 top-0 z-30 bg-transparent"
+            }
+          >
             <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
               <div className="flex shrink-0 items-center">
                 <img src="/bestgen-wordmark.png" alt="Bestgen" className="h-8 w-auto rounded-md" />
@@ -295,9 +301,7 @@ export function EditorScreen() {
             </div>
           </header>
           {!project ? (
-            <main className="mx-auto max-w-5xl px-5 pt-[clamp(2.5rem,10svh,7.5rem)] pb-12 sm:px-8">
-              {projectPicker}
-            </main>
+            <main className="project-launch-page">{projectPicker}</main>
           ) : (
             <Workspace
               key={project.projectId}
