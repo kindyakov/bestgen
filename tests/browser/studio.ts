@@ -17,6 +17,7 @@ const variantTrigger = 'button[aria-label^="Выбрать вариант, те�
 const sampleVariant = "Короткая версия";
 const sampleCopy = "Короткая версия — копия";
 const renamedCopy = "Версия для публикации";
+const manualProjectFolder = 'button[aria-controls="manual-project-path"]';
 const idleChat: ChatState & { available: boolean } = {
   available: true,
   running: false,
@@ -286,6 +287,29 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       {},
       backdrop,
     );
+
+    await page.setViewport({ width: 390, height: 740 });
+    await page.locator(trigger("Проекты")).click();
+    await page.locator(`${sidePanel} button[aria-label="Открыть папку"]`).click();
+    const projectDialog = `[data-slot="dialog-content"]:has(${manualProjectFolder})`;
+    await page.waitForSelector(projectDialog, { visible: true });
+    assert.ok(
+      await page.$eval(projectDialog, (dialog) => {
+        const { left, right } = dialog.getBoundingClientRect();
+        return left > 0 && right < innerWidth && dialog.scrollWidth <= dialog.clientWidth;
+      }),
+      "Open project dialog overflows the narrow viewport",
+    );
+    const manualPath = `${projectDialog} #manual-project-path input`;
+    await page.locator(manualProjectFolder).click();
+    await page.waitForFunction(
+      (selector) => document.querySelector(selector) === document.activeElement,
+      {},
+      manualPath,
+    );
+    await page.locator(manualPath).fill(folder);
+    await page.locator(`${projectDialog} button[type="submit"]`).click();
+    await page.waitForSelector(projectDialog, { hidden: true });
   });
 
   await check(
@@ -309,7 +333,9 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
               ...document.querySelectorAll<HTMLElement>(
                 '[role="menuitem"], [role="menuitemradio"]',
               ),
-            ].find((item) => item.textContent?.trim() === name),
+            ].find(
+              (item) => (item.getAttribute("aria-label") ?? item.textContent?.trim()) === name,
+            ),
           {},
           name,
         );
@@ -375,7 +401,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       await page.waitForFunction(
         (initial) =>
           [...document.querySelectorAll('[role="menuitemradio"]')].some(
-            (item) => item.textContent?.trim() === initial,
+            (item) => item.getAttribute("aria-label") === initial,
           ),
         {},
         sampleVariant,

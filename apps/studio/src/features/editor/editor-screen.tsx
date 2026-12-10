@@ -5,6 +5,7 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogTitle,
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
@@ -224,15 +225,30 @@ export function EditorScreen() {
       </DialogTrigger>
       <DialogContent
         data-studio-overlay
-        className="fixed inset-0 z-40 m-auto h-fit transform-none max-h-[85svh] w-[min(39rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-edge bg-panel p-5 text-ink shadow-2xl sm:p-6"
+        className="fixed inset-0 z-40 m-auto flex h-fit max-h-[85svh] w-[min(36rem,calc(100vw-1.5rem))] transform-none flex-col overflow-hidden rounded-xl border border-edge bg-panel p-0 text-ink shadow-2xl"
       >
-        <div className="mb-5 flex items-center justify-between gap-3">
-          <DialogTitle className="text-lg font-semibold">Открыть проект</DialogTitle>
-          <DialogClose render={<ActionButton intent="quiet" />} aria-label="Закрыть">
+        <div className="flex shrink-0 items-start gap-3 border-b border-edge p-4 sm:px-5">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-action/20 bg-action/10 text-focus">
+            <FolderOpen aria-hidden="true" className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <DialogTitle className="text-lg leading-tight font-semibold tracking-tight">
+              Открыть проект
+            </DialogTitle>
+            <DialogDescription className="mt-1 text-sm leading-5 text-subtle">
+              Выберите папку с композицией HyperFrames или пустую папку для нового ролика.
+            </DialogDescription>
+          </div>
+          <DialogClose
+            render={
+              <ActionButton intent="quiet" className="size-8 min-h-8 shrink-0 px-0 text-subtle" />
+            }
+            aria-label="Закрыть"
+          >
             <X aria-hidden="true" className="size-4" />
           </DialogClose>
         </div>
-        {projectPicker}
+        <div className="min-h-0 overflow-auto overscroll-contain p-4 sm:p-5">{projectPicker}</div>
       </DialogContent>
     </Dialog>
   );
@@ -240,7 +256,7 @@ export function EditorScreen() {
   return (
     <>
       {!restoring && (
-        <div inert={showStartup} className="min-h-svh bg-canvas text-ink">
+        <div inert={showStartup} className="min-h-svh bg-canvas text-ink inert:isolate">
           <header className="border-b border-edge bg-panel lg:sticky lg:top-0 lg:z-30">
             <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6">
               <div className="flex shrink-0 items-center">

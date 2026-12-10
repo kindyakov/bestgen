@@ -9,7 +9,7 @@ import {
   LoaderCircle,
   SquareTerminal,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ProjectFormat } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { StudioSelect } from "@/shared/ui/studio-select";
@@ -39,7 +39,12 @@ export function ProjectPicker({
   const [path, setPath] = useState("");
   const [manual, setManual] = useState(false);
   const [format, setFormat] = useState<ProjectFormat>("9:16");
+  const pathInput = useRef<HTMLInputElement>(null);
   const opening = pending === "project";
+
+  useEffect(() => {
+    if (manual) pathInput.current?.focus();
+  }, [manual]);
 
   return (
     <section
@@ -71,10 +76,17 @@ export function ProjectPicker({
             <h2 className="text-xl font-semibold tracking-tight">Открыть проект</h2>
           </div>
         )}
-        <p className="text-sm leading-6 text-subtle">
-          Выберите папку с композицией HyperFrames или пустую папку для нового проекта.
-        </p>
-        <div className="mt-5 flex flex-wrap items-center gap-2">
+        {!compact && (
+          <p className="text-sm leading-6 text-subtle">
+            Выберите папку с композицией HyperFrames или пустую папку для нового проекта.
+          </p>
+        )}
+        {compact && <h3 className="mb-2.5 text-sm font-semibold">Папка проекта</h3>}
+        <div
+          className={
+            compact ? "grid gap-2 sm:grid-cols-2" : "mt-5 flex flex-wrap items-center gap-2"
+          }
+        >
           <ActionButton
             intent="primary"
             disabled={Boolean(pending)}
@@ -84,10 +96,11 @@ export function ProjectPicker({
             <FolderOpen aria-hidden="true" className="size-4" /> Выбрать папку
           </ActionButton>
           <ActionButton
-            intent="quiet"
+            intent={compact ? "secondary" : "quiet"}
             disabled={opening}
             aria-expanded={manual}
             aria-controls="manual-project-path"
+            className={compact ? "min-h-10" : undefined}
             onClick={() => {
               onCancel();
               setManual(!manual);
@@ -98,15 +111,20 @@ export function ProjectPicker({
         </div>
         <div id="manual-project-path" hidden={!manual}>
           <form
-            className="mt-4 flex flex-wrap items-end gap-3"
+            className={
+              compact
+                ? "mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-edge bg-canvas/60 p-3"
+                : "mt-4 flex flex-wrap items-end gap-3"
+            }
             onSubmit={(event) => {
               event.preventDefault();
               if (!opening && path.trim()) onOpen(path.trim(), format);
             }}
           >
-            <Field name="folder" className="min-w-36 flex-1">
+            <Field name="folder" className="min-w-0 flex-[1_1_12rem]">
               <FieldLabel className="mb-1.5 block text-sm font-medium">Путь к папке</FieldLabel>
               <Input
+                ref={pathInput}
                 value={path}
                 onValueChange={setPath}
                 placeholder={"C:\\Видео\\Мой проект"}
@@ -119,14 +137,17 @@ export function ProjectPicker({
             </ActionButton>
           </form>
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-subtle">Формат нового проекта</span>
-          <StudioSelect
-            label="Формат нового проекта"
-            value={format}
-            onChange={setFormat}
-            options={projectFormats}
-          />
+        <div className={compact ? "mt-5 rounded-lg border border-edge bg-canvas/60 p-3" : "mt-4"}>
+          {compact && <h3 className="mb-2.5 text-sm font-semibold">Новый проект</h3>}
+          <div className="flex flex-wrap items-center gap-2">
+            {!compact && <span className="text-xs text-subtle">Формат нового проекта</span>}
+            <StudioSelect
+              label="Формат нового проекта"
+              value={format}
+              onChange={setFormat}
+              options={projectFormats}
+            />
+          </div>
         </div>
         {pending && (
           <div className="mt-4 flex flex-wrap items-center gap-2 rounded-md border border-edge bg-raised px-3 py-2">

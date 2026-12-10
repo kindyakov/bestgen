@@ -197,6 +197,8 @@ export function ProjectHeader({
               <MenuRadioItem
                 key={variant.folder}
                 value={variant.folder}
+                label={variant.name}
+                aria-label={variant.name}
                 closeOnSelect
                 className={menuItem}
               >
