@@ -2842,6 +2842,10 @@ export interface paths {
             render?: boolean;
             /** @enum {string} */
             operation?: "edit" | "narrate" | "export" | "narrate-and-export";
+            scene?: {
+              id: string;
+              revision: string;
+            };
             duration?: number;
             model?: string;
             reasoningEffort?: string | null;

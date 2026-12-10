@@ -26,6 +26,7 @@ import {
   Frame,
   Magnet,
   Maximize,
+  MessageSquareText,
   Rows3,
   SlidersHorizontal,
   X,
@@ -42,15 +43,18 @@ export function TimelinePanel({
   player,
   onUpdated,
   onStartupPart,
+  onEditScene,
 }: {
   project: OpenProject;
   player: HyperframesPlayer | null;
   onUpdated: (project: OpenProject) => void;
   onStartupPart: (part: "timeline") => void;
+  onEditScene: (scene: { id: string; label: string; revision: string }) => void;
 }) {
   const [picked, setPicked] = useState<TimelineElement | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [scenes, setScenes] = useState<{ revision: string; ids: Set<string> }>();
 
   useEffect(() => {
     let active = true;
@@ -85,6 +89,10 @@ export function TimelinePanel({
             ),
         );
         store.setTimelineReady(true);
+        setScenes({
+          revision: project.revision,
+          ids: new Set(elements.filter((clip) => clip.type === "scene").map((clip) => clip.id)),
+        });
         setPicked((previous) => clips.find((element) => element.id === previous?.id) ?? null);
       })
       .catch((failure) => {
@@ -138,6 +146,22 @@ export function TimelinePanel({
           <Rows3 aria-hidden="true" className="size-4 text-subtle" /> Таймлайн
         </h3>
         <TimelineTools selected={picked}>
+          {picked && scenes?.revision === project.revision && scenes.ids.has(picked.id) && (
+            <ToolbarButton
+              aria-label="Править эту сцену"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-edge bg-raised/60 px-2 text-xs font-medium text-ink hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-focus"
+              onClick={() =>
+                onEditScene({
+                  id: picked.id,
+                  label: picked.label ?? "Сцена",
+                  revision: project.revision,
+                })
+              }
+            >
+              <MessageSquareText aria-hidden className="size-4 shrink-0" />
+              <span className="whitespace-nowrap">Править эту сцену</span>
+            </ToolbarButton>
+          )}
           <Popover>
             <PopoverTrigger
               disabled={!picked}

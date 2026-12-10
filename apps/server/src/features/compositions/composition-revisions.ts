@@ -167,6 +167,30 @@ addEventListener("message", (event) => {
 });
 </script>`;
 
+const canvasTextScript = `<script>
+addEventListener("message", (event) => {
+  if (event.source !== parent || event.data?.type !== "bestgen:find-canvas-text") return;
+  const { requestId, x, y } = event.data;
+  const text = document.caretRangeFromPoint(x, y)?.startContainer;
+  const element = text?.parentElement;
+  if (text?.nodeType !== Node.TEXT_NODE || !element || !text.textContent?.trim() ||
+      element.childNodes.length !== 1 || text.textContent.length > 8000 ||
+      element.closest("script, style, template, [data-hidden]") ||
+      element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return;
+  const hit = document.elementFromPoint(x, y);
+  if (!hit || !element.contains(hit)) return;
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  if (!Array.from(range.getClientRects()).some(r =>
+    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+  )) return;
+  const hfId = element.getAttribute("data-hf-id");
+  const id = element.id;
+  if (!hfId && !id) return;
+  parent.postMessage({ type: "bestgen:canvas-text", requestId, hfId, id, text: text.textContent }, "*");
+});
+</script>`;
+
 // The parent cannot inspect decoded frames inside the opaque-origin composition.
 const videoFrameScript = `<script>
 addEventListener("message", (event) => {
@@ -188,7 +212,10 @@ export function readPreview(projectId: string, revision: string, file: string) {
   if (!published) return undefined;
   if (file === "index.html")
     return (
-      published.html + restoreSelectionScript + (published.videoPreview ? videoFrameScript : "")
+      published.html +
+      restoreSelectionScript +
+      canvasTextScript +
+      (published.videoPreview ? videoFrameScript : "")
     );
   if (published.files.has(file)) return Bun.file(join(published.folder, file));
   return undefined;

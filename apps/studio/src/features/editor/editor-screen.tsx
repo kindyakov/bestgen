@@ -13,7 +13,7 @@ import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resiza
 import { FolderOpen, RefreshCw, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { ChatPanel } from "@/features/agent-chat/chat-panel";
+import { ChatPanel, type SceneFocus } from "@/features/agent-chat/chat-panel";
 import { ExportControls } from "@/features/exports/export-controls";
 import { ProjectHeader } from "@/features/projects/project-header";
 import { ProjectPicker } from "@/features/projects/project-picker";
@@ -348,6 +348,7 @@ function Workspace({
   const resumePick = useRef<{ hfId?: string; id: string | null; properties: boolean } | null>(null);
   const [player, setPlayer] = useState<HyperframesPlayer | null>(null);
   const [openedDocument, setOpenedDocument] = useState<BriefField>();
+  const [scene, setScene] = useState<SceneFocus>();
 
   return (
     <main className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 px-3 py-3 sm:px-5 lg:h-[max(42rem,calc(100svh-4rem-1px))] lg:grid-cols-[3.25rem_minmax(0,1fr)] lg:items-stretch lg:pl-0">
@@ -422,6 +423,7 @@ function Workspace({
               className="min-w-0 p-0 max-lg:flex-none! lg:min-h-0"
             >
               <TimelinePanel
+                onEditScene={setScene}
                 project={project}
                 player={player}
                 onUpdated={onUpdated}
@@ -438,6 +440,10 @@ function Workspace({
           className="min-w-0 p-0 max-lg:flex-none! lg:min-h-0"
         >
           <ChatPanel
+            scene={scene}
+            onClearScene={(target) =>
+              setScene((current) => (current === target ? undefined : current))
+            }
             project={project}
             onOpenDocument={setOpenedDocument}
             onUpdated={onUpdated}

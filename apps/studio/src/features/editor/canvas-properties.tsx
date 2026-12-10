@@ -4,12 +4,9 @@ import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { X } from "lucide-react";
 import { useState } from "react";
+import { updateCanvas } from "@/shared/api/canvas";
 import type { OpenProject } from "@/shared/api/projects";
-import { apiRequest } from "@/shared/api/request";
-import type { paths } from "@/shared/api/schema.generated";
 import { ActionButton } from "@/shared/ui/action-button";
-
-type Patch = paths["/projects/{id}/canvas"]["patch"]["requestBody"]["content"]["application/json"];
 
 export function CanvasProperties({
   selection,
@@ -44,17 +41,16 @@ export function CanvasProperties({
     setBusy(true);
     setError("");
     try {
-      const patch: Patch = {
-        revision: project.revision,
-        target: { id, hfId },
-        change: {
-          ...(canEditText && text !== selection.textContent && { text }),
-          ...(color && { color }),
-          ...(size && { fontSize: Number(size) }),
-        },
-      };
       onUpdated(
-        await apiRequest<OpenProject>(`/projects/${project.projectId}/canvas`, "PATCH", patch),
+        await updateCanvas(
+          project,
+          { id, hfId },
+          {
+            ...(canEditText && text !== selection.textContent && { text }),
+            ...(color && { color }),
+            ...(size && { fontSize: Number(size) }),
+          },
+        ),
       );
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Не удалось сохранить кадр.");

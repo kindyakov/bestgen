@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Browser, ElementHandle, HTTPRequest, Page } from "puppeteer-core";
 import { api } from "../../apps/server/src/api";
+import { projectTemplateComposition } from "../../apps/server/src/features/projects/project-templates";
 import type { ChatState } from "../../packages/workerdeck/src/chat";
 
 const loader = '[data-studio-loading="true"]';
@@ -131,6 +132,16 @@ async function fixtureResponse(
       headers: { "Content-Type": "application/json" },
     });
   }
+  if (request.method() === "PATCH" && path.endsWith("/canvas")) {
+    return api.request(path, {
+      method: "PATCH",
+      body: await request.fetchPostData(),
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  if (request.method() === "POST" && path.endsWith("/chat/codex/send")) {
+    return Response.json(chat, { status: 202 });
+  }
   if (
     request.method() === "GET" &&
     (path.startsWith("/preview/") || path.includes("/timeline/") || path.includes("/brief/"))
@@ -149,6 +160,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     gates?: { open: Promise<void>; preview: Promise<void> },
     freshFolder?: string,
     desktopUpdate?: { installedVersion: string; respond: () => Response },
+    restoreFolder = !freshFolder,
   ) {
     const context = await browser.createBrowserContext();
     try {
@@ -176,7 +188,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
         },
         origin,
         freshFolder ?? folder,
-        !freshFolder,
+        restoreFolder,
         desktopUpdate?.installedVersion,
       );
       await page.setRequestInterception(true);
@@ -510,6 +522,116 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     idleChat,
     { open: open.wait, preview: waitingPreview.wait },
   );
+
+  const sceneFolder = await mkdtemp(join(folder, "scene-"));
+  const sceneFile = join(sceneFolder, "index.html");
+  const sceneHtml = projectTemplateComposition("title", "16:9");
+  try {
+    await writeFile(sceneFile, sceneHtml);
+    await check(
+      "Text double-click edits the frame and a timeline scene scopes the chat request",
+      async (page) => {
+        await page.goto(origin, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector(play, { visible: true });
+        await page.waitForSelector(loader, { hidden: true });
+        const frame = page.frames().find((frame) => frame.url().includes("/preview/"));
+        assert.ok(frame);
+        const heading = await frame.waitForSelector("#scene-1 h1", { visible: true });
+        assert.ok(heading);
+        async function doubleClickHeading() {
+          const point = await heading!.evaluate((element) => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            const line = range.getClientRects()[0];
+            if (!line) throw new Error("The heading has no rendered text");
+            return {
+              x: (line.left + line.width / 2) / window.innerWidth,
+              y: (line.top + line.height / 2) / window.innerHeight,
+            };
+          });
+          const rect = await page.$eval(`${preview} hyperframes-player`, (element) =>
+            (element as HTMLElement & { iframeElement: HTMLIFrameElement }).iframeElement
+              .getBoundingClientRect()
+              .toJSON(),
+          );
+          await page.mouse.click(
+            rect.left + rect.width * point.x,
+            rect.top + rect.height * point.y,
+            {
+              count: 2,
+            },
+          );
+        }
+        const editor = '[aria-label="Правка текста в кадре"]';
+        const text = `${editor} textarea`;
+        await doubleClickHeading();
+        await page.waitForSelector(text, { visible: true });
+        assert.equal(await page.$eval(text, (element) => element === document.activeElement), true);
+        await page.keyboard.type("Отменённая правка");
+        await page.keyboard.press("Escape");
+        await page.waitForSelector(editor, { hidden: true });
+        assert.equal(await readFile(sceneFile, "utf8"), sceneHtml);
+        await doubleClickHeading();
+        await page.locator(text).fill("Новый заголовок");
+        const saved = page.waitForResponse(
+          (response) => response.url().endsWith("/canvas") && response.ok(),
+        );
+        await page.keyboard.down("Control");
+        await page.keyboard.press("Enter");
+        await page.keyboard.up("Control");
+        const updated = (await (await saved).json()) as { projectId: string; revision: string };
+        await page.waitForSelector(editor, { hidden: true });
+        const html = await readFile(sceneFile, "utf8");
+        assert.ok(html.includes(">Новый заголовок</h1>"));
+        assert.ok(html.includes(">В центре внимания</h1>"));
+
+        const editScene = 'button[aria-label="Править эту сцену"]';
+        const clip = '[aria-label="Таймлайн"] [data-clip-start="0"]';
+        const chatInput = '[data-slot="composer"] [contenteditable="true"]';
+        await page.locator(clip).click();
+        await page.locator(editScene).click();
+        await page.waitForFunction(
+          (selector) => document.querySelector(selector) === document.activeElement,
+          {},
+          chatInput,
+        );
+        const clear = 'button[aria-label="Убрать выбранную сцену"]';
+        await page.waitForSelector(clear, { visible: true });
+        await page.keyboard.type("Замени заголовок");
+        await page.locator(clear).click();
+        await page.waitForSelector(clear, { hidden: true });
+        assert.equal(
+          await page.$eval(chatInput, (element) => element.textContent),
+          "Замени заголовок",
+        );
+        await page.locator(editScene).click();
+        const sending = page.waitForRequest((request) =>
+          new URL(request.url()).pathname.endsWith("/chat/codex/send"),
+        );
+        await page.keyboard.press("Enter");
+        const request = await sending;
+        const body = JSON.parse((await request.fetchPostData()) ?? "{}");
+        const timeline = await (
+          await api.request(`/projects/${updated.projectId}/timeline/${updated.revision}`)
+        ).json();
+        const expected = timeline.elements.find(
+          (item: { startTime: number }) => item.startTime === 0,
+        );
+        assert.ok(expected);
+        assert.deepEqual(body.scene, { id: expected.id, revision: updated.revision });
+        assert.equal(body.operation, "edit");
+        assert.equal(body.text, "Замени заголовок");
+        await page.waitForSelector(clear, { hidden: true });
+      },
+      idleChat,
+      undefined,
+      sceneFolder,
+      undefined,
+      true,
+    );
+  } finally {
+    await rm(sceneFolder, { recursive: true, force: true });
+  }
 
   await check("Workspace panels resize with pointer and keyboard", async (page) => {
     const widthHandle = '[role="separator"][aria-label="Изменить ширину чата и монтажной области"]';

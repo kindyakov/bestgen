@@ -20,6 +20,7 @@ type ChatShortcut = { name: string; description?: string };
 
 export function WorkerDeckComposer({
   chatKey,
+  focusRequest,
   running,
   onSend,
   onInterrupt,
@@ -36,6 +37,7 @@ export function WorkerDeckComposer({
   skills,
 }: {
   chatKey: string;
+  focusRequest?: { id: string };
   running: boolean;
   onSend: (text: string, files: File[]) => Promise<"keep-files" | void>;
   onInterrupt: () => void;
@@ -51,9 +53,14 @@ export function WorkerDeckComposer({
   projectFiles: readonly string[];
   skills: readonly ChatShortcut[];
 }) {
+  const composer = useRef<HTMLDivElement>(null);
   const draft = useChatDrafts((state) => state.drafts[chatKey] ?? emptyDraft);
   const update = useChatDrafts((state) => state.update);
   const { files: staged, version, sending } = draft;
+  useEffect(() => {
+    if (focusRequest && !sending)
+      composer.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
+  }, [focusRequest, sending]);
   const saveText = useCallback(
     (text: string) =>
       update(chatKey, (current) =>
@@ -198,6 +205,7 @@ export function WorkerDeckComposer({
         </p>
       )}
       <div
+        ref={composer}
         data-slot="composer"
         className="rounded-lg border border-edge bg-canvas focus-within:border-focus"
         onDragOver={(event) => {

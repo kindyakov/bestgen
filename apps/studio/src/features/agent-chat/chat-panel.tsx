@@ -55,13 +55,19 @@ const noOptions: ChatOptions = { models: [], accepts: [], reasoningEfforts: [], 
 const fieldClass =
   "min-h-9 w-full rounded-md border border-edge bg-canvas px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-focus";
 
+export type SceneFocus = { id: string; label: string; revision: string };
+
 export function ChatPanel({
   project,
+  scene,
+  onClearScene,
   onOpenDocument,
   onUpdated,
   onStartupPart,
 }: {
   project: OpenProject;
+  scene?: SceneFocus;
+  onClearScene: (scene: SceneFocus) => void;
   onOpenDocument: (field: BriefField) => void;
   onUpdated: (project: OpenProject) => void;
   onStartupPart: (part: "chat") => void;
@@ -92,6 +98,8 @@ export function ChatPanel({
       <Conversation
         key={engine}
         project={project}
+        scene={scene}
+        onClearScene={onClearScene}
         engine={engine}
         statusSlot={statusSlot}
         onOpenDocument={onOpenDocument}
@@ -104,6 +112,8 @@ export function ChatPanel({
 
 function Conversation({
   project,
+  scene,
+  onClearScene,
   engine,
   statusSlot,
   onOpenDocument,
@@ -111,6 +121,8 @@ function Conversation({
   onStartupPart,
 }: {
   project: OpenProject;
+  scene?: SceneFocus;
+  onClearScene: (scene: SceneFocus) => void;
   engine: Engine;
   statusSlot: HTMLDivElement | null;
   onOpenDocument: (field: BriefField) => void;
@@ -253,7 +265,11 @@ function Conversation({
       return "keep-files";
     }
     const action = operations.find(({ value }) => value === command);
-    const requestedOperation = command === "review" ? "edit" : (action?.value ?? operation);
+    if (scene && scene.revision !== project.revision)
+      throw new Error("Композиция изменилась. Выберите сцену заново.");
+    if (scene && action) throw new Error("Уберите выбранную сцену, чтобы выполнить это действие.");
+    const requestedOperation =
+      scene || command === "review" ? "edit" : (action?.value ?? operation);
     const includesNarration =
       requestedOperation === "narrate" || requestedOperation === "narrate-and-export";
     const prompt = action
@@ -261,7 +277,7 @@ function Conversation({
       : command === "review"
         ? `Проведи ревью текущего проекта и перечисли найденные проблемы. Сохрани файлы проекта без правок.${task ? `\n\n${task}` : ""}`
         : text;
-    const publishMaterial = command !== "review" && publish;
+    const publishMaterial = !scene && command !== "review" && publish;
     if (publishMaterial && (!library || !collectionId || !material.trim())) {
       throw new Error("Выберите коллекцию и укажите файл для публикации.");
     }
@@ -277,6 +293,7 @@ function Conversation({
     const parameters: Send = {
       text: prompt,
       operation: requestedOperation,
+      ...(scene && { scene: { id: scene.id, revision: scene.revision } }),
       ...(model && { model }),
       ...(effort !== undefined && { reasoningEffort: effort }),
       ...(includesNarration && duration && { duration: Number(duration) }),
@@ -305,6 +322,7 @@ function Conversation({
       const value = applyChatResponse(latest.current.data, response);
       latest.current = { data: value, cursor: "cursor" in response ? response.cursor : "" };
       setData(value);
+      if (scene) onClearScene(scene);
     } finally {
       pendingSend.current = false;
     }
@@ -445,7 +463,7 @@ function Conversation({
             </div>
           </div>
         ) : null}
-        {publish && (
+        {publish && !scene && (
           <div className="grid gap-2 rounded-md border border-edge bg-raised p-2 sm:grid-cols-2">
             {!library && (
               <p className="sm:col-span-2 text-sm text-subtle">
@@ -490,7 +508,7 @@ function Conversation({
             />
           </div>
         )}
-        {operation !== "edit" && (
+        {operation !== "edit" && !scene && (
           <div className="flex items-center gap-2 px-1 text-xs">
             <span>{operations.find((item) => item.value === operation)?.label}</span>
             {narrate && (
@@ -516,9 +534,25 @@ function Conversation({
             </ActionButton>
           </div>
         )}
+        {scene && (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-edge bg-raised px-2 py-1 text-xs">
+            <p role="status" className="min-w-0 truncate" title={scene.label}>
+              Сцена · {scene.label}
+            </p>
+            <ActionButton
+              intent="quiet"
+              className="size-7 min-h-7 shrink-0 px-0"
+              aria-label="Убрать выбранную сцену"
+              onClick={() => onClearScene(scene)}
+            >
+              <X aria-hidden className="size-3.5" />
+            </ActionButton>
+          </div>
+        )}
         {data?.available && (
           <WorkerDeckComposer
             chatKey={path}
+            focusRequest={scene}
             projectFiles={project.files}
             skills={options.skills ?? noOptions.skills}
             commands={
@@ -527,54 +561,61 @@ function Conversation({
                   ? [{ name: "stop", description: "Остановить запрос агента" }]
                   : []
                 : [
-                    ...operations.map(({ value, description }) => ({ name: value, description })),
+                    ...(scene
+                      ? []
+                      : operations.map(({ value, description }) => ({ name: value, description }))),
                     { name: "review", description: "Проверить проект и перечислить проблемы" },
                     ...(data.undo ? [{ name: "undo", description: "Отменить правку агента" }] : []),
                   ]
             }
             actions={
-              <Menu
-                onAction={(value) => {
-                  const item = operations.find((item) => item.value === value);
-                  if (item) setOperation(item.value);
-                  else if (value === "publish") void togglePublish();
-                  else void act("undo", { turn: data?.undo, force: false });
-                }}
-              >
-                <MenuTrigger
-                  render={<ActionButton intent="quiet" className="size-8 min-h-8 px-0" />}
-                  aria-label="Добавить действие"
-                  title="Добавить действие"
+              (!scene || data.undo) && (
+                <Menu
+                  onAction={(value) => {
+                    const item = operations.find((item) => item.value === value);
+                    if (item) setOperation(item.value);
+                    else if (value === "publish") void togglePublish();
+                    else void act("undo", { turn: data?.undo, force: false });
+                  }}
                 >
-                  <Plus aria-hidden="true" className="size-4" />
-                </MenuTrigger>
-                <MenuContent className="z-50 min-w-48 rounded-lg border border-edge bg-panel p-1 text-sm text-ink shadow-xl">
-                  {operations.map((item) => (
-                    <MenuItem
-                      key={item.value}
-                      value={item.value}
-                      className="cursor-pointer rounded-md px-3 py-2 data-highlighted:bg-control-hover"
-                    >
-                      {item.label}
-                    </MenuItem>
-                  ))}
-                  <MenuItem
-                    value="publish"
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 data-highlighted:bg-control-hover"
+                  <MenuTrigger
+                    render={<ActionButton intent="quiet" className="size-8 min-h-8 px-0" />}
+                    aria-label="Добавить действие"
+                    title="Добавить действие"
                   >
-                    <BookmarkPlus aria-hidden="true" className="size-4" />{" "}
-                    {publish ? "Скрыть настройки публикации" : "Сохранить в библиотеку"}
-                  </MenuItem>
-                  {data?.undo && !running && (
-                    <MenuItem
-                      value="undo"
-                      className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 data-highlighted:bg-control-hover"
-                    >
-                      <Undo2 aria-hidden="true" className="size-4" /> Отменить правку агента
-                    </MenuItem>
-                  )}
-                </MenuContent>
-              </Menu>
+                    <Plus aria-hidden="true" className="size-4" />
+                  </MenuTrigger>
+                  <MenuContent className="z-50 min-w-48 rounded-lg border border-edge bg-panel p-1 text-sm text-ink shadow-xl">
+                    {!scene &&
+                      operations.map((item) => (
+                        <MenuItem
+                          key={item.value}
+                          value={item.value}
+                          className="cursor-pointer rounded-md px-3 py-2 data-highlighted:bg-control-hover"
+                        >
+                          {item.label}
+                        </MenuItem>
+                      ))}
+                    {!scene && (
+                      <MenuItem
+                        value="publish"
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 data-highlighted:bg-control-hover"
+                      >
+                        <BookmarkPlus aria-hidden="true" className="size-4" />{" "}
+                        {publish ? "Скрыть настройки публикации" : "Сохранить в библиотеку"}
+                      </MenuItem>
+                    )}
+                    {data?.undo && !running && (
+                      <MenuItem
+                        value="undo"
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 data-highlighted:bg-control-hover"
+                      >
+                        <Undo2 aria-hidden="true" className="size-4" /> Отменить правку агента
+                      </MenuItem>
+                    )}
+                  </MenuContent>
+                </Menu>
+              )
             }
             running={Boolean(data.canInterrupt)}
             accepts={options.accepts}

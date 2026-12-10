@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isSceneOnlyEdit, locateEditableScene } from "@bestgen/hyperframes/editing";
 import {
   agentWorkspace,
   prepareCodexWorkspace,
@@ -47,6 +48,7 @@ type Publish = {
 };
 export type SendOptions = {
   operation?: ChatOperation;
+  scene?: { id: string; revision: string };
   render?: boolean;
   duration?: number;
   publish?: Publish;
@@ -142,6 +144,19 @@ async function runAgent(
   const narrate = operation === "narrate" || operation === "narrate-and-export";
   const exportVideo = operation === "export" || operation === "narrate-and-export";
   const before = await collectFiles(folder);
+  const originalHtml = before.get("index.html")?.bytes.toString("utf8");
+  let scene: ReturnType<typeof locateEditableScene>;
+  if (options.scene) {
+    const snapshot = compositionSnapshot(id, options.scene.revision);
+    if (
+      !snapshot ||
+      originalHtml === undefined ||
+      (await readFile(join(snapshot, "index.html"), "utf8")) !== originalHtml
+    )
+      throw new Error("Композиция изменилась. Выберите сцену заново.");
+    scene = locateEditableScene(originalHtml, options.scene.id);
+    if (!scene) throw new Error("Не удалось найти выбранную сцену в index.html.");
+  }
   if ((await prepareAgentWorkspace(workspace, before)).length)
     throw new Error("Рабочая папка агента изменилась во время подготовки.");
   if (engine === "codex") await prepareCodexWorkspace(workspace);
@@ -196,7 +211,7 @@ async function runAgent(
     attachmentIds.push(attachment.id);
   }
   const turn = randomUUID();
-  const voice = operation === "edit" ? await startAgentVoice(workspace, turn) : undefined;
+  const voice = operation === "edit" && !scene ? await startAgentVoice(workspace, turn) : undefined;
   log.info({ projectId: id, engine, turnId: turn, resumed: Boolean(previous) }, "turn.attached");
   const identity = key(id, engine);
 
@@ -224,6 +239,9 @@ async function runAgent(
     const prompt = [
       "Ты работаешь в отдельной копии проекта Bestgen. Меняй файлы только в рабочей папке. index.html — композиция HyperFrames, scenario.md — сценарий, design.md — дизайн, narration.md — текст диктора. Сохраняй текущую структуру и относительные пути. Отвечай по-русски.",
       "Выполняй только текущую просьбу автора. Сначала опирайся на материалы проекта и локальные инструменты. Используй интернет, включая скачивание пакетов, по явной просьбе автора или когда для задачи действительно нужны сведения или ресурсы, недоступные локально. Открывай браузер по явной просьбе автора или для необходимой визуальной проверки композиции. Для сценария, текста диктора и описания дизайна работай с файлами проекта.",
+      scene
+        ? `Автор выбрал правку одной сцены ${JSON.stringify(scene.name)}. Она начинается в index.html на строке ${scene.line}${scene.id ? `, id=${JSON.stringify(scene.id)}` : ""}. Изменяй только элемент этой сцены в index.html. Сохрани его тег и идентификаторы. Остальные части HTML и другие файлы должны совпасть с исходными побайтно. Стили и скрипты внутри сцены ограничивай этой сценой. Объясни, если задача требует более широкой правки.`
+        : null,
       "Если автор просит только вставить или переставить готовые реплики, измени нужные клипы и проверь локально пути к файлам, тайминги и отсутствие случайных наложений. Bestgen сам обновит предпросмотр после сохранения правки. Для такой задачи запускай браузер, собирай превью или экспортируй ролик только по просьбе автора.",
       "Упоминание @путь указывает на файл проекта относительно его корня. Упоминание $имя указывает на навык, который автор просит использовать. Найди его среди доступных навыков и прочитай соответствующий SKILL.md.",
       "Синтез речи выполняет Bestgen через настроенного провайдера. Доступ к провайдеру и генерацию аудио оставь Bestgen. Готовую запись автора можно подключить по его просьбе.",
@@ -337,6 +355,18 @@ async function runAgent(
 
   if (narrate) await createNarration(workspace, options.duration);
   const changes = changedFiles(before, await collectFiles(workspace));
+  if (
+    scene &&
+    originalHtml !== undefined &&
+    changes.some(
+      (change) =>
+        change.path !== "index.html" ||
+        change.after === null ||
+        !isSceneOnlyEdit(originalHtml, Buffer.from(change.after, "base64").toString("utf8"), scene),
+    )
+  ) {
+    throw new Error("Агент вышел за пределы выбранной сцены. Правка отклонена.");
+  }
   if (changes.length) {
     if (changes.some((entry) => entry.path === "index.html" && entry.after === null))
       throw new Error("Агент удалил index.html. Правки в проект не применены.");
@@ -391,6 +421,11 @@ async function runAgent(
 }
 
 export async function sendChat(id: string, engine: Engine, text: string, options: SendOptions) {
+  if (
+    options.scene &&
+    ((options.operation && options.operation !== "edit") || options.render || options.publish)
+  )
+    throw new Error("Выберите отдельный запрос для экспорта, озвучки или публикации.");
   const project = findProject(id);
   if (!project) throw new Error("Откройте проект заново.");
   const unlock = tryLockProject(id);

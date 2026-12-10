@@ -6,6 +6,8 @@ import {
   compositionSize,
   extractCompositionMetadata,
   insertHtmlBeforeClosing,
+  isSceneOnlyEdit,
+  locateEditableScene,
   parseEditableTimeline,
 } from "@bestgen/hyperframes/editing";
 import {
@@ -177,6 +179,24 @@ test("all authored template clips are visible on the timeline in both formats", 
       expect(elements, `${id} ${format}`).toHaveLength(clipCounts[id]);
     }
   }
+});
+
+test("scene edits are bounded to the selected source element", () => {
+  const html = `<!doctype html><html><head></head><body><main data-composition-id="main" data-start="0" data-duration="8" data-width="640" data-height="360" data-no-timeline>
+    <div id="intro" class="clip" data-bestgen-scene="Intro" data-start="0" data-duration="4" data-track-index="0"><h1>Intro text</h1></div>
+    <div id="outro" class="clip" data-bestgen-scene="Outro" data-start="4" data-duration="4" data-track-index="0"><h1>Outro text</h1></div>
+  </main></body></html>`;
+  const clip = parseEditableTimeline(html).elements.find(
+    (clip) => clip.type === "scene" && clip.name === "Intro",
+  );
+  expect(clip).toBeDefined();
+  const scene = locateEditableScene(html, clip!.id);
+  expect(scene).toMatchObject({ name: "Intro", line: 2, id: "intro" });
+  expect(isSceneOnlyEdit(html, html.replace("Intro text", "Updated"), scene!)).toBe(true);
+  expect(isSceneOnlyEdit(html, html.replace("Outro text", "Updated"), scene!)).toBe(false);
+  expect(
+    isSceneOnlyEdit(html, html.replace("Intro text</h1>", "Intro text</h1></div><div>"), scene!),
+  ).toBe(false);
 });
 
 test("template dimensions are independent of attribute order and Swiss Grid carries its notice", () => {

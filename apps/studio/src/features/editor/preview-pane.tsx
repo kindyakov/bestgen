@@ -16,6 +16,7 @@ import { ActionButton } from "@/shared/ui/action-button";
 import { usePlayerStore } from "@bestgen/hyperframes/timeline";
 import { CanvasHandles } from "./canvas-handles";
 import { CanvasProperties } from "./canvas-properties";
+import { CanvasTextEditor } from "./canvas-text-editor";
 import { PlaybackControls } from "./playback-controls";
 import {
   browserVideoPreview,
@@ -93,6 +94,13 @@ export function PreviewPane({
   const selected = picker.pickedElement;
   const container = useRef<HTMLDivElement>(null);
   const player = useRef<HyperframesPlayer | null>(null);
+  const textRequest = useRef<{ id: string; version: string }>(null);
+  const [textEdit, setTextEdit] = useState<{
+    id?: string;
+    hfId?: string;
+    text: string;
+    version: string;
+  }>();
   const [playback, setPlayback] = useState(initialPlayback);
   const [sound, setSound] = useState(() => audio.current);
 
@@ -261,6 +269,35 @@ export function PreviewPane({
     player.current?.toggleAttribute("interactive", !updating && picker.isPickMode && !selected);
   }, [picker.isPickMode, selected, updating]);
 
+  const receiveText = useEffectEvent((event: MessageEvent) => {
+    const request = textRequest.current;
+    const { data } = event;
+    if (
+      updating ||
+      !request ||
+      request.version !== version ||
+      event.source !== frame.current?.contentWindow ||
+      data?.type !== "bestgen:canvas-text" ||
+      data.requestId !== request.id
+    )
+      return;
+    textRequest.current = null;
+    const id = typeof data.id === "string" && data.id ? data.id : undefined;
+    const hfId = typeof data.hfId === "string" && data.hfId ? data.hfId : undefined;
+    if ((!id && !hfId) || typeof data.text !== "string" || data.text.length > 8000) return;
+    player.current?.pause();
+    picker.disablePick();
+    picker.clearPick();
+    setProperties(false);
+    setTextEdit({ id, hfId, text: data.text, version });
+  });
+  useEffect(() => {
+    const listener = (event: MessageEvent) => receiveText(event);
+    window.addEventListener("message", listener);
+    return () => window.removeEventListener("message", listener);
+  }, []);
+
+  const editingText = textEdit?.version === version ? textEdit : undefined;
   return (
     <section
       aria-label="Предпросмотр композиции"
@@ -301,7 +338,26 @@ export function PreviewPane({
           className="relative col-start-1 row-start-1 w-full max-w-[calc(clamp(13rem,47svh,39rem)*var(--preview-ratio))] [aspect-ratio:var(--preview-ratio)] overflow-hidden rounded-sm bg-black lg:w-[min(100cqw,calc(100cqh*var(--preview-ratio)))] lg:max-w-none"
           style={{ "--preview-ratio": playback.ratio } as CSSProperties}
         >
-          <div className="absolute inset-0" ref={container} />
+          <div
+            className="absolute inset-0"
+            ref={container}
+            tabIndex={-1}
+            onDoubleClick={(event) => {
+              const iframe = frame.current;
+              if (!iframe || updating || editingText) return;
+              const rect = iframe.getBoundingClientRect();
+              if (!rect.width || !rect.height) return;
+              const x = ((event.clientX - rect.left) * iframe.clientWidth) / rect.width;
+              const y = ((event.clientY - rect.top) * iframe.clientHeight) / rect.height;
+              if (x < 0 || y < 0 || x >= iframe.clientWidth || y >= iframe.clientHeight) return;
+              const id = crypto.randomUUID();
+              textRequest.current = { id, version };
+              iframe.contentWindow?.postMessage(
+                { type: "bestgen:find-canvas-text", requestId: id, x, y },
+                "*",
+              );
+            }}
+          />
           {selected && !updating && (
             <CanvasHandles
               frame={frame}
@@ -312,6 +368,18 @@ export function PreviewPane({
             />
           )}
         </div>
+        {editingText && !updating && (
+          <CanvasTextEditor
+            target={{ id: editingText.id, hfId: editingText.hfId }}
+            text={editingText.text}
+            project={project}
+            onClose={() => {
+              setTextEdit(undefined);
+              container.current?.focus({ preventScroll: true });
+            }}
+            onUpdated={commitEdit}
+          />
+        )}
         {videoPreview && (phase === "webm" || phase === "player") && (
           <div
             data-preview-loading={phase}

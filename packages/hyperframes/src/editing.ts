@@ -384,6 +384,50 @@ export type CanvasChange = {
   size?: { width: number; height: number };
 };
 
+export function locateEditableScene(html: string, id: string) {
+  const clip = parseEditableTimeline(html).elements.find((item) => item.id === id);
+  if (clip?.type !== "scene") return undefined;
+  const tagged = Array.from(htmlElements(parseDocument(stampHfIdsInPlace(html))));
+  const matches = (element: Element) => attribute(element, "data-hf-id") === id;
+  const index = tagged.findIndex(matches);
+  if (index < 0 || index !== tagged.findLastIndex(matches)) return undefined;
+  const element = Array.from(htmlElements(parseDocument(html, { sourceCodeLocationInfo: true })))[
+    index
+  ];
+  const location = element?.sourceCodeLocation;
+  if (!element || !location?.endTag) return undefined;
+  return {
+    name: clip.name,
+    line: location.startLine,
+    start: location.startOffset,
+    end: location.endOffset,
+    tag: element.tagName,
+    id: attribute(element, "id"),
+    hfId: attribute(element, "data-hf-id"),
+  };
+}
+
+export function isSceneOnlyEdit(
+  before: string,
+  after: string,
+  scene: NonNullable<ReturnType<typeof locateEditableScene>>,
+) {
+  const suffix = before.slice(scene.end);
+  if (!after.startsWith(before.slice(0, scene.start)) || !after.endsWith(suffix)) return false;
+  const element = find(
+    parseDocument(after, { sourceCodeLocationInfo: true }),
+    (element) => element.sourceCodeLocation?.startOffset === scene.start,
+  );
+  return Boolean(
+    element &&
+    element.sourceCodeLocation?.endTag &&
+    element.sourceCodeLocation.endOffset === after.length - suffix.length &&
+    element.tagName === scene.tag &&
+    attribute(element, "id") === scene.id &&
+    attribute(element, "data-hf-id") === scene.hfId,
+  );
+}
+
 export function editCanvasSource(
   html: string,
   target: { id?: string; hfId?: string },

@@ -23,6 +23,7 @@ const send = z.object({
   text: z.string().trim().max(100_000),
   render: z.boolean().optional(),
   operation: z.enum(["edit", "narrate", "export", "narrate-and-export"]).optional(),
+  scene: z.object({ id: z.string().min(1).max(1000), revision: z.string().min(1) }).optional(),
   duration: z.number().positive().max(7200).optional(),
   model: z.string().trim().min(1).max(200).optional(),
   reasoningEffort: z.string().trim().min(1).max(80).nullable().optional(),
