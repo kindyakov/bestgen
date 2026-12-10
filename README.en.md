@@ -1,0 +1,52 @@
+[Русский](README.md) · **English**
+
+# Bestgen
+
+Bestgen is a local video studio for Windows. Start with a project folder, describe the script and visual style, review the edit on the timeline and export an MP4. Codex and Claude Code can edit the composition through the studio chat.
+
+![Bestgen preview showing a video frame and playback controls](docs/images/preview.png)
+
+## Run a Windows release
+
+The [v0.1.0-preview.4 release](https://github.com/kindyakov/bestgen/releases/tag/v0.1.0-preview.4) includes a Windows x64 ZIP and its SHA-256 checksum. Download `Bestgen-windows-x64.zip`, extract it and open PowerShell in the extracted folder. Install the Bun version specified in the archive’s `package.json`. The first launch requires access to the npm registry.
+
+```powershell
+bun install --frozen-lockfile
+bun scripts/start.ts
+```
+
+Open the [local studio](http://127.0.0.1:3000/). The API listens on `127.0.0.1:4310`. For MP4 export, add FFmpeg and FFprobe to `PATH` or set `BESTGEN_FFMPEG_DIR` to their folder.
+
+If your chosen [release](https://github.com/kindyakov/bestgen/releases) includes `Bestgen-windows-x64-setup.exe`, run the installer and open Bestgen from the Start menu. The desktop package includes Bun, FFmpeg, FFprobe and a rendering browser. To update, run the newer installer.
+
+## Make your first video
+
+The controls below use their Russian labels so you can find them in the studio.
+
+1. Click **Выбрать папку** (Choose folder). Select an empty folder to create a starter composition, or open a project folder containing an existing `index.html`.
+2. Open **Файлы проекта** (Project files) to set the script and visual style. To edit through chat, install Codex or Claude Code separately, sign in to its CLI, then describe a change and review the updated preview.
+3. For voice-over, open `narration.md`. Import a WAV or MP3 recording, or save your narration text and click **Озвучить текст** (Generate speech). For synthesis, first select RouterAI or PolzaAI, enter your API key and choose a voice under **Настройки → Озвучка** (Settings → Voice-over). Server-side provider settings can also be supplied in `apps/server/.env.local`.
+4. Play the video, check the timing of the clips, then click **Экспорт MP4** (Export MP4).
+
+![Bestgen timeline showing narration clips and their timing](docs/images/timeline.png)
+
+## Run from source
+
+Install Git and Bun 1.4.5 on Windows, then run these commands in PowerShell.
+
+```powershell
+git clone https://github.com/kindyakov/bestgen.git
+cd bestgen
+bun install --frozen-lockfile
+bun run dev
+```
+
+Open the [local studio](http://127.0.0.1:3000/). The [studio guide](apps/studio/README.md), [architecture](docs/architecture.md), [glossary](GLOSSARY.md) and [issue tracker guide](docs/agents/issue-tracker.md) are available in Russian.
+
+## Build and release
+
+Windows CI installs dependencies from `bun.lock`, runs `bun run verify` and builds the ZIP. It extracts the archive into a separate folder and checks API and studio startup, project opening and preview generation. Successful builds provide the archive and checksum as workflow artifacts.
+
+To build the desktop installer on Windows x64, install the pinned Bun version, Rust with the `x86_64-pc-windows-msvc` target and Microsoft C++ Build Tools, then run `bun scripts/package-desktop.ts`. The script stages the package in `release`, checks project opening, preview, file upload and MP4 export, then builds an NSIS installer. Windows CI repeats the checks after installation.
+
+Version tags such as `v0.1.0` publish release assets and SHA-256 checksums to GitHub Releases. Tags such as `v0.1.0-preview.1` mark prereleases.
