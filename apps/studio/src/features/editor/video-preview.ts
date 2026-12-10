@@ -1,3 +1,18 @@
+export function previewFrameUrl(source: string, studioOrigin: string, video = false) {
+  const url = new URL(source, studioOrigin);
+  if (
+    url.origin === studioOrigin &&
+    url.protocol === "http:" &&
+    url.pathname.startsWith("/api/bestgen/preview/")
+  ) {
+    // Distinct loopback sites let Chromium keep composition scripts off Studio's main thread.
+    if (url.hostname === "127.0.0.1") url.hostname = "localhost";
+    else if (url.hostname === "localhost") url.hostname = "127.0.0.1";
+  }
+  if (video) url.searchParams.set("bestgen-preview-frame", "1");
+  return url.href;
+}
+
 export function isYandexBrowser() {
   return typeof navigator !== "undefined" && /\bYaBrowser\//.test(navigator.userAgent);
 }

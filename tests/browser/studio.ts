@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Browser, ElementHandle, HTTPRequest, Page } from "puppeteer-core";
 import { api } from "../../apps/server/src/api";
+import { previewFrameUrl } from "../../apps/studio/src/features/editor/video-preview";
 import { projectTemplateComposition } from "../../apps/server/src/features/projects/project-templates";
 import type { ChatState } from "../../packages/workerdeck/src/chat";
 
@@ -185,6 +186,8 @@ async function fixtureResponse(
 }
 
 export async function checkStudio(browser: Browser, origin: string, folder: string) {
+  const previewPath = "/api/bestgen/preview/";
+  const frameOrigin = new URL(previewFrameUrl(previewPath, origin)).origin;
   async function check(
     name: string,
     action: (page: Page) => Promise<void>,
@@ -230,7 +233,11 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
             const url = new URL(request.url());
             if (url.protocol === "data:" || url.protocol === "blob:")
               return await request.continue();
-            if (url.origin !== origin) return await request.abort();
+            if (
+              url.origin !== origin &&
+              !(url.origin === frameOrigin && url.pathname.startsWith(previewPath))
+            )
+              return await request.abort();
             const prefix = "/api/bestgen";
             if (!url.pathname.startsWith(`${prefix}/`)) return await request.continue();
             const path = url.pathname.slice(prefix.length);
@@ -540,6 +547,35 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
   } finally {
     await rm(galleryFolder, { recursive: true, force: true });
   }
+
+  await check("A busy preview frame leaves the studio responsive", async (page) => {
+    await page.goto(origin, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector(play, { visible: true });
+    const frame = page.frames().find((frame) => frame.url().includes("/api/bestgen/preview/"));
+    assert.ok(frame);
+    assert.notEqual(new URL(frame.url()).origin, origin);
+    const probe = await page.evaluateHandle(() => {
+      const ticks: number[] = [];
+      const timer = window.setInterval(() => ticks.push(Date.now()), 50);
+      return { ticks, timer };
+    });
+    const { startedAt, finishedAt } = await frame.evaluate(() => {
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < 1200) {
+        // Stand in for a composition drawing a slow synchronous canvas frame.
+      }
+      return { startedAt, finishedAt: Date.now() };
+    });
+    const ticks = await probe.evaluate(({ ticks, timer }) => {
+      clearInterval(timer);
+      return ticks;
+    });
+    await probe.dispose();
+    assert.ok(
+      ticks.some((tick) => tick > startedAt && tick < finishedAt),
+      "Studio's event loop did not run while the preview was busy",
+    );
+  });
 
   const open = holdRequest();
   const waitingPreview = holdRequest();

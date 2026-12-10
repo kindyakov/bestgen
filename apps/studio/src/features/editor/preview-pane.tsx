@@ -20,6 +20,7 @@ import { CanvasTextEditor } from "./canvas-text-editor";
 import { PlaybackControls } from "./playback-controls";
 import {
   browserVideoPreview,
+  previewFrameUrl,
   reportPreviewReady,
   waitForPreviewFrame,
   waitForVideoPreview,
@@ -180,7 +181,7 @@ export function PreviewPane({
       await loadPlayer(
         target,
         element,
-        videoPreview ? `${source}?bestgen-preview-frame=1` : source,
+        previewFrameUrl(source, window.location.origin, Boolean(videoPreview)),
         signal,
       );
       const nextFrame = element.iframeElement;

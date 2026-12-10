@@ -5,32 +5,9 @@ import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
 import { checkStudio } from "../tests/browser/studio";
 import { checkVideoPreview } from "../tests/browser/video-preview";
+import { browserExecutable } from "./browser-executable";
 
 const studioDirectory = fileURLToPath(new URL("../apps/studio/", import.meta.url));
-
-async function browserExecutable() {
-  const override = process.env.BESTGEN_TEST_BROWSER;
-  const candidates = override
-    ? [override]
-    : process.platform === "win32"
-      ? [process.env["ProgramFiles(x86)"], process.env.ProgramFiles, process.env.LOCALAPPDATA]
-          .filter((directory): directory is string => Boolean(directory))
-          .flatMap((directory) => [
-            join(directory, "Microsoft", "Edge", "Application", "msedge.exe"),
-            join(directory, "Google", "Chrome", "Application", "chrome.exe"),
-          ])
-      : [
-          "/usr/bin/chromium",
-          "/usr/bin/google-chrome",
-          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        ];
-  for (const candidate of candidates) {
-    if (await Bun.file(candidate).exists()) return candidate;
-  }
-  throw new Error(
-    "Укажите путь к Chromium, Chrome, Edge или Яндекс Браузеру в BESTGEN_TEST_BROWSER.",
-  );
-}
 
 async function waitForStudio(studio: Bun.Subprocess<"ignore", "pipe", "inherit">) {
   const read = studio.stdout.getReader();
