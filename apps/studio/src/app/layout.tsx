@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { DesktopUpdates } from "@/features/desktop-updates/desktop-updates";
 import { applyThemeBeforePaint } from "@/shared/theme/theme-preference";
 import { OverlayProvider } from "@/shared/ui/overlay-provider";
+import { ToastViewport } from "@/shared/ui/toast";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -16,7 +18,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: applyThemeBeforePaint }} />
       </head>
       <body>
-        <OverlayProvider>{children}</OverlayProvider>
+        <OverlayProvider>
+          <DesktopUpdates>{children}</DesktopUpdates>
+          <ToastViewport />
+        </OverlayProvider>
       </body>
     </html>
   );

@@ -3403,6 +3403,62 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/desktop/update": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Доступное обновление настольного Bestgen */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json":
+              | {
+                  /** @enum {string} */
+                  status: "disabled";
+                }
+              | {
+                  /** @enum {string} */
+                  status: "current";
+                  currentVersion: string;
+                }
+              | {
+                  /** @enum {string} */
+                  status: "unavailable";
+                  currentVersion: string;
+                }
+              | {
+                  /** @enum {string} */
+                  status: "available";
+                  currentVersion: string;
+                  version: string;
+                  downloadUrl: string;
+                };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/health": {
     parameters: {
       query?: never;

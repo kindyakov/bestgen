@@ -63,6 +63,12 @@ export async function checkVideoPreview(browser: Browser, origin: string, folder
       if (url.origin !== origin) return request.abort();
       if (!url.pathname.startsWith(`${apiPrefix}/`)) return request.continue();
       const path = url.pathname.slice(apiPrefix.length);
+      if (path === "/desktop/update") {
+        return request.respond({
+          contentType: "application/json",
+          body: JSON.stringify({ status: "disabled" }),
+        });
+      }
       if (path.endsWith("/watch")) {
         return request.respond({
           status: 307,

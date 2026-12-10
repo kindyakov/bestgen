@@ -11,6 +11,7 @@ import {
   DrawerTrigger,
 } from "@ui-sdk/react/drawer";
 import { Settings, X } from "lucide-react";
+import { DesktopUpdateSettings } from "@/features/desktop-updates/desktop-updates";
 import { NarrationSettings } from "@/features/narration/narration-settings";
 import { ActionButton } from "@/shared/ui/action-button";
 
@@ -53,7 +54,8 @@ export function SettingsDrawer() {
             <X aria-hidden="true" className="size-4" />
           </DrawerClose>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+          <DesktopUpdateSettings />
           <NarrationSettings />
         </div>
       </DrawerContent>

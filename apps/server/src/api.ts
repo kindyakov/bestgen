@@ -8,6 +8,7 @@ import { registerTimelineRoutes } from "./features/compositions/timeline.routes"
 import { registerNarrationRoutes } from "./features/narration/narration.routes";
 import { registerLibraryRoutes } from "./features/library/library.routes";
 import { registerChatRoutes } from "./features/agent-turns/chat.routes";
+import { registerDesktopUpdateRoutes } from "./features/desktop/desktop-update.routes";
 import { requestLogging } from "./infrastructure/request-logging";
 
 export const api = new OpenAPIHono();
@@ -21,6 +22,7 @@ registerCanvasRoutes(api);
 registerNarrationRoutes(api);
 registerLibraryRoutes(api);
 registerChatRoutes(api);
+registerDesktopUpdateRoutes(api);
 const health = createRoute({
   method: "get",
   path: "/health",

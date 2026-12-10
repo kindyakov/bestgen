@@ -14,7 +14,10 @@ use std::{
     },
 };
 
-use tauri::{App, AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, webview::PageLoadEvent};
+use tauri::{
+    App, AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder,
+    webview::{NewWindowResponse, PageLoadEvent},
+};
 use tauri_plugin_shell::{
     ShellExt,
     process::{CommandChild, CommandEvent},
@@ -77,12 +80,14 @@ fn start_studio(app: &mut App, smoke: bool) -> Result<(), Box<dyn std::error::Er
     };
     #[cfg(not(windows))]
     let executable = runtime.join("bun.exe");
+    let version = app.package_info().version.to_string();
     let (mut events, child) = app.shell()
         .command(executable)
         .args(args)
         .current_dir(&runtime)
         .env("BESTGEN_FFMPEG_DIR", runtime.join("ffmpeg/bin"))
         .env("HYPERFRAMES_BROWSER_PATH", runtime.join("chrome/chrome-headless-shell.exe"))
+        .env("BESTGEN_INSTALLED_VERSION", &version)
         .env("NEXT_TELEMETRY_DISABLED", "1")
         .set_process_group(!cfg!(windows))
         .kill_on_drop(true)
@@ -104,19 +109,35 @@ fn start_studio(app: &mut App, smoke: bool) -> Result<(), Box<dyn std::error::Er
 
     let origin = Arc::new(OnceLock::<Url>::new());
     let allowed_origin = Arc::clone(&origin);
+    let popup_origin = Arc::clone(&origin);
     let loaded_origin = Arc::clone(&origin);
     let page_loaded = Arc::new(AtomicBool::new(false));
     let page_load_event = Arc::clone(&page_loaded);
+    let browser = app.handle().clone();
+    let popup_browser = browser.clone();
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Bestgen")
         .inner_size(1350.0, 860.0)
         .min_inner_size(800.0, 550.0)
         .visible(!smoke)
         .disable_drag_drop_handler()
+        .initialization_script(format!("window.__BESTGEN_DESKTOP_VERSION__ = {version:?};"))
         .on_navigation(move |url| {
             let startup = url.host_str() == Some("tauri.localhost")
                 && matches!(url.path(), "/" | "/index.html");
-            startup || allowed_origin.get().is_some_and(|studio| url.origin() == studio.origin())
+            if startup || allowed_origin.get().is_some_and(|studio| url.origin() == studio.origin()) {
+                return true;
+            }
+            if allowed_origin.get().is_some() {
+                open_in_browser(&browser, url);
+            }
+            false
+        })
+        .on_new_window(move |url, _| {
+            if popup_origin.get().is_some() {
+                open_in_browser(&popup_browser, &url);
+            }
+            NewWindowResponse::Deny
         })
         .on_page_load(move |_, payload| {
             if payload.event() == PageLoadEvent::Finished
@@ -168,6 +189,96 @@ fn start_studio(app: &mut App, smoke: bool) -> Result<(), Box<dyn std::error::Er
         }
     });
     Ok(())
+}
+
+fn is_browser_link(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+        && url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.host_str() != Some("tauri.localhost")
+}
+
+fn open_in_browser(app: &AppHandle, url: &Url) {
+    if !is_browser_link(url) {
+        return;
+    }
+
+    #[allow(deprecated)]
+    let result = app.shell().open(url.as_str(), None);
+    if result.is_err() {
+        error_dialog(if is_update_download(url) {
+            "Не удалось открыть ссылку на установщик Bestgen."
+        } else {
+            "Не удалось открыть ссылку в браузере."
+        });
+    }
+}
+
+fn is_update_download(url: &Url) -> bool {
+    if url.scheme() != "https"
+        || url.host_str() != Some("github.com")
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return false;
+    }
+    let Some(segments) = url.path_segments() else {
+        return false;
+    };
+    let segments: Vec<_> = segments.collect();
+    matches!(
+        segments.as_slice(),
+        ["kindyakov", "bestgen", "releases", "download", version, "Bestgen-windows-x64-setup.exe"]
+        if version.strip_prefix('v').is_some_and(|value| {
+            !value.is_empty() && value.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+')
+            })
+        })
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_only_the_official_setup_download() {
+        let official = "https://github.com/kindyakov/bestgen/releases/download/v0.1.0-preview.6/Bestgen-windows-x64-setup.exe";
+        assert!(is_update_download(&Url::parse(official).unwrap()));
+        for invalid in [
+            official.replace("https:", "http:"),
+            official.replace("github.com", "github.com.example"),
+            official.replace("/kindyakov/", "/another-owner/"),
+            official.replace("Bestgen-windows-x64-setup.exe", "other.exe"),
+            format!("{official}?redirect=elsewhere"),
+        ] {
+            assert!(!is_update_download(&Url::parse(&invalid).unwrap()), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn browser_handoff_accepts_web_links_only() {
+        for address in [
+            "https://example.com/a?b=c#section",
+            "http://127.0.0.1:4318/assets/narration.mp3",
+        ] {
+            assert!(is_browser_link(&Url::parse(address).unwrap()), "{address}");
+        }
+        for address in [
+            "file:///C:/Windows/notepad.exe",
+            "ms-settings:display",
+            "javascript:alert(1)",
+            "about:blank",
+            "https://user:password@example.com/",
+            "http://tauri.localhost/index.html",
+        ] {
+            assert!(!is_browser_link(&Url::parse(address).unwrap()), "{address}");
+        }
+    }
 }
 
 fn main() {

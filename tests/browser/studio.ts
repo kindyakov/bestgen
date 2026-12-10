@@ -148,6 +148,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     chat = idleChat,
     gates?: { open: Promise<void>; preview: Promise<void> },
     freshFolder?: string,
+    desktopUpdate?: { installedVersion: string; respond: () => Response },
   ) {
     const context = await browser.createBrowserContext();
     try {
@@ -156,8 +157,10 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       page.setDefaultTimeout(12_000);
       await page.setViewport({ width: 1543, height: 900 });
       await page.evaluateOnNewDocument(
-        (site, fixtureFolder, restoreFolder) => {
+        (site, fixtureFolder, restoreFolder, installedVersion) => {
           if (window.location.origin !== site || window.parent !== window) return;
+          if (installedVersion)
+            Object.assign(window, { __BESTGEN_DESKTOP_VERSION__: installedVersion });
           localStorage.setItem("bestgen.theme", "dark");
           if (localStorage.getItem("bestgen.workspace")) return;
           localStorage.setItem(
@@ -174,6 +177,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
         origin,
         freshFolder ?? folder,
         !freshFolder,
+        desktopUpdate?.installedVersion,
       );
       await page.setRequestInterception(true);
       page.on("request", (request) => {
@@ -185,13 +189,11 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
             if (url.origin !== origin) return await request.abort();
             const prefix = "/api/bestgen";
             if (!url.pathname.startsWith(`${prefix}/`)) return await request.continue();
-            const response = await fixtureResponse(
-              request,
-              url.pathname.slice(prefix.length),
-              freshFolder ?? folder,
-              chat,
-              gates,
-            );
+            const path = url.pathname.slice(prefix.length);
+            const response =
+              path === "/desktop/update"
+                ? (desktopUpdate?.respond() ?? Response.json({ status: "disabled" }))
+                : await fixtureResponse(request, path, freshFolder ?? folder, chat, gates);
             if (!page.isClosed())
               await request.respond({
                 status: response.status,
@@ -219,6 +221,104 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       await context.close();
     }
   }
+
+  const setupUrl =
+    "https://github.com/kindyakov/bestgen/releases/download/v0.1.0-preview.6/Bestgen-windows-x64-setup.exe";
+  const currentVersion = "0.1.0-preview.5";
+  const available = {
+    status: "available",
+    currentVersion,
+    version: "0.1.0-preview.6",
+    downloadUrl: setupUrl,
+  };
+  let updateResponse: object = available;
+  await check(
+    "Desktop startup announces an update and settings can check again",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      const notice = '[data-slot="toast"]';
+      await page.waitForSelector(notice, { visible: true });
+      assert.ok(await page.$('[aria-label="Уведомления"]'));
+      const title = await page.$eval(notice, (element) => element.textContent);
+      assert.match(title ?? "", /Доступно обновление Bestgen/);
+      assert.ok(await page.$(`${notice} a[href="${setupUrl}"]`));
+      await page.locator(`${notice} button[aria-label="Закрыть уведомление"]`).click();
+      await page.waitForSelector(notice, { hidden: true });
+      await page.waitForSelector(loader, { hidden: true });
+      await page.locator('button[aria-label="Настройки"]').click();
+      const section = 'section[aria-labelledby="desktop-update-title"]';
+      const checkButton = `${section} button`;
+      await page.waitForSelector(checkButton, { visible: true });
+      assert.equal(
+        await page.$eval(checkButton, (button) => button.textContent),
+        "Проверить обновления",
+      );
+      const pressCheck = async () => {
+        await page.focus(checkButton);
+        await page.keyboard.press("Enter");
+      };
+      const status = (message: string) =>
+        page.waitForFunction(
+          (selector, text) => document.querySelector(selector)?.textContent === text,
+          {},
+          `${section} [role="status"]`,
+          message,
+        );
+      updateResponse = { status: "current", currentVersion };
+      await pressCheck();
+      await status("У вас актуальная версия.");
+      updateResponse = { status: "unavailable", currentVersion };
+      await page.locator(checkButton).click();
+      await status("Не удалось проверить обновления. Попробуйте ещё раз.");
+      updateResponse = available;
+      await pressCheck();
+      await status("Доступна версия 0.1.0-preview.6.");
+      const download = page.waitForRequest((request) => request.url() === setupUrl);
+      await page.locator(`${section} a[href="${setupUrl}"]`).click();
+      await download;
+    },
+    idleChat,
+    undefined,
+    folder,
+    { installedVersion: currentVersion, respond: () => Response.json(updateResponse) },
+  );
+
+  let attempts = 0;
+  await check(
+    "Desktop settings can retry when the startup request returns HTTP 503",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(loader, { hidden: true });
+      await page.locator('button[aria-label="Настройки"]').click();
+      const section = 'section[aria-labelledby="desktop-update-title"]';
+      const hasStatus = (message: string) =>
+        page.waitForFunction(
+          (selector, text) => document.querySelector(selector)?.textContent === text,
+          {},
+          `${section} [role="status"]`,
+          message,
+        );
+      await hasStatus("Не удалось проверить обновления. Попробуйте ещё раз.");
+      assert.match(
+        await page.$eval(section, (element) => element.textContent ?? ""),
+        /0\.1\.0-preview\.5/,
+      );
+      assert.equal(attempts, 1);
+      await page.locator(`${section} button`).click();
+      await hasStatus("Доступна версия 0.1.0-preview.6.");
+      assert.equal(attempts, 2);
+      assert.ok(await page.$(`${section} a[href="${setupUrl}"]`));
+      assert.equal(await page.$('[data-slot="toast"]'), null);
+    },
+    idleChat,
+    undefined,
+    folder,
+    {
+      installedVersion: currentVersion,
+      respond: () =>
+        ++attempts === 1 ? new Response(null, { status: 503 }) : Response.json(available),
+    },
+  );
 
   const galleryFolder = await mkdtemp(join(folder, "gallery-"));
   try {
