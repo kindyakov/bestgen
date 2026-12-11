@@ -6,6 +6,6 @@
     "types": ["bun"],
     "jsx": "react-jsx"
   },
-  "include": ["src", "tests", "scripts"],
+  "include": ["src", "tests", "scripts", ".github/scripts/**/*.ts"],
   "extends": "./tsconfig.base.json"
 }

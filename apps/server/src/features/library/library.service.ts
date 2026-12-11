@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, parse } from "node:path";
 import { z } from "@hono/zod-openapi";
+import { isInstallerFolder } from "../../infrastructure/desktop-paths";
+import userFiles from "../../infrastructure/user-files.json";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField, saveBriefField } from "../video-brief/brief.service";
 
@@ -19,11 +21,13 @@ export const collectionSchema = z.object({
 });
 const manifestSchema = z.array(collectionSchema);
 type Asset = z.infer<typeof assetSchema>;
-const manifestFile = ".bestgen-library/collections.json";
+const manifestFile = `${userFiles.library}/collections.json`;
 
 export async function libraryFolder(path: string) {
   if (!isAbsolute(path)) throw new Error("Укажите абсолютный путь к библиотеке.");
   const root = await realpath(path);
+  if (await isInstallerFolder(root))
+    throw new Error("Выберите папку библиотеки вне служебных папок Bestgen.");
   if (parse(root).root === root || !(await stat(root)).isDirectory())
     throw new Error("Выберите папку для библиотеки.");
   return root;
@@ -75,7 +79,7 @@ export function createCollection(folder: string, name: string) {
 }
 
 function storage(collectionId: string, asset: Asset) {
-  return `.bestgen-library/materials/${collectionId}/${asset.id}/${asset.version}/${asset.filename}`;
+  return `${userFiles.library}/materials/${collectionId}/${asset.id}/${asset.version}/${asset.filename}`;
 }
 
 export async function putMaterial(

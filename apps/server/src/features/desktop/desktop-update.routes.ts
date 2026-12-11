@@ -10,7 +10,9 @@ const releaseSchema = z.object({
   tag_name: z.string(),
   draft: z.boolean(),
   prerelease: z.boolean(),
-  assets: z.array(z.object({ name: z.string(), state: z.string() })),
+  assets: z.array(
+    z.object({ name: z.string(), state: z.string(), digest: z.unknown().optional() }),
+  ),
 });
 const statusSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("disabled") }),
@@ -51,10 +53,16 @@ async function checkDesktopUpdate(currentVersion: string): Promise<z.infer<typeo
       if ((release.prerelease || match[1]) && (!channel || match[1]?.split(".")[0] !== channel)) {
         continue;
       }
-      const uploaded = release.assets
-        .filter(({ state }) => state === "uploaded")
-        .map(({ name }) => name);
-      if (!uploaded.includes(setupName) || !uploaded.includes(runtimeName)) continue;
+      const verified = [setupName, runtimeName].every((name) => {
+        const files = release.assets.filter(
+          (asset) => asset.name === name && asset.state === "uploaded",
+        );
+        const digest = files[0]?.digest;
+        return (
+          files.length === 1 && typeof digest === "string" && /^sha256:[a-f0-9]{64}$/i.test(digest)
+        );
+      });
+      if (!verified) continue;
       if (Bun.semver.order(version, latest) === 1) latest = version;
     }
     if (!response.headers.get("link")?.includes('rel="next"')) break;

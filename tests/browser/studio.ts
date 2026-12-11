@@ -187,7 +187,41 @@ async function fixtureResponse(
   throw new Error(`Unexpected fixture request: ${request.method()} ${path}`);
 }
 
+async function checkUpdateConfirmation(browser: Browser) {
+  const studio = join(import.meta.dir, "../../apps/studio");
+  const bundle = await Bun.build({
+    entrypoints: [join(studio, "test/desktop-update-agent.tsx")],
+    tsconfig: join(studio, "tsconfig.json"),
+    target: "browser",
+    define: { "process.env.NODE_ENV": '"production"' },
+  });
+  if (!bundle.success) throw new AggregateError(bundle.logs);
+  const [script] = bundle.outputs;
+  assert.ok(script);
+  for (const component of ["button", "toast"]) {
+    const page = await browser.newPage();
+    try {
+      await page.setContent('<div id="app"></div>');
+      await page.addScriptTag({ content: await script.text(), type: "module" });
+      await page.waitForSelector('[data-slot="toast-action"]');
+      await page.click('[data-slot="toast-action"]');
+      await page.waitForSelector('[data-slot="toast"][data-agent-confirm]');
+      const press = () =>
+        page.evaluate((kind) => Reflect.get(window, "pressRestart")(kind), component);
+      assert.deepEqual(await press(), { ok: false, commands: ["prepare_update"] });
+      await page.evaluate(() => {
+        document.body.dataset.approved = "yes";
+      });
+      assert.deepEqual(await press(), { ok: true, commands: ["prepare_update", "install_update"] });
+      process.stdout.write(`PASS Desktop restart requires agent approval via ${component}\n`);
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 export async function checkStudio(browser: Browser, origin: string, folder: string) {
+  await checkUpdateConfirmation(browser);
   const previewPath = "/api/bestgen/preview/";
   const frameOrigin = new URL(previewFrameUrl(previewPath, origin)).origin;
   async function check(
@@ -278,6 +312,24 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
   const setupUrl =
     "https://github.com/kindyakov/bestgen/releases/download/v0.1.0-preview.6/Bestgen-windows-x64-setup.exe";
   const currentVersion = "0.1.0-preview.5";
+  function mockUpdater(waitForDownload: boolean) {
+    Object.assign(window, {
+      __TAURI_INTERNALS__: {
+        async invoke(command: string, { version }: { version?: string } = {}) {
+          if (command === "update_progress") {
+            const progress = document.body.dataset.received;
+            return progress ? [Number(progress) * 1048576, 400 * 1048576] : null;
+          }
+          document.body.dataset.command = command + ":" + version;
+          if (waitForDownload && command === "prepare_update") {
+            await new Promise<void>((ready) => {
+              window.addEventListener("download-complete", () => ready(), { once: true });
+            });
+          }
+        },
+      },
+    });
+  }
   const available = {
     status: "available",
     currentVersion,
@@ -294,7 +346,33 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       assert.ok(await page.$('[aria-label="Уведомления"]'));
       const title = await page.$eval(notice, (element) => element.textContent);
       assert.match(title ?? "", /Доступно обновление Bestgen/);
-      assert.ok(await page.$(`${notice} a[href="${setupUrl}"]`));
+      assert.equal(await page.$(`${notice} a`), null);
+      assert.match(title ?? "", /Обновить/);
+      for (const theme of ["light", "dark"]) {
+        const contrast = await page.$eval(
+          '[data-slot="toast-action"]',
+          (button, theme) => {
+            document.documentElement.dataset.theme = theme;
+            function luminance(color: string) {
+              const [r = 0, g = 0, b = 0] = (color.match(/\d+/g) ?? []).map((channel) => {
+                const x = Number(channel) / 255;
+                return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+              });
+              return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            }
+            const style = getComputedStyle(button);
+            const edge = luminance(
+              parseFloat(style.borderWidth) ? style.borderColor : style.backgroundColor,
+            );
+            const panel = luminance(
+              getComputedStyle(button.closest('[data-slot="toast"]')!).backgroundColor,
+            );
+            return (Math.max(edge, panel) + 0.05) / (Math.min(edge, panel) + 0.05);
+          },
+          theme,
+        );
+        assert.ok(contrast >= 3, `Toast action contrast in ${theme}: ${contrast}`);
+      }
       await page.locator(`${notice} button[aria-label="Закрыть уведомление"]`).click();
       await page.waitForSelector(notice, { hidden: true });
       await page.waitForSelector(loader, { hidden: true });
@@ -303,7 +381,10 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       const checkButton = `${section} button`;
       await page.waitForSelector(checkButton, { visible: true });
       assert.equal(
-        await page.$eval(checkButton, (button) => button.textContent),
+        await page.$eval(
+          checkButton,
+          (button) => button.getAttribute("aria-label") ?? button.textContent,
+        ),
         "Проверить обновления",
       );
       const pressCheck = async () => {
@@ -326,14 +407,95 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       updateResponse = available;
       await pressCheck();
       await status("Доступна версия 0.1.0-preview.6.");
-      const download = page.waitForRequest((request) => request.url() === setupUrl);
-      await page.locator(`${section} a[href="${setupUrl}"]`).click();
-      await download;
+      const action = `${section} > button`;
+      assert.equal(await page.$eval(action, (button) => button.textContent), "Обновить");
+      await page.locator(action).click();
+      await status("Не удалось подготовить обновление. Попробуйте ещё раз.");
+      assert.equal(await page.$eval(action, (button) => button.textContent), "Повторить загрузку");
+      await page.evaluate(() => {
+        Object.assign(window, {
+          __TAURI_INTERNALS__: {
+            invoke: () =>
+              Promise.reject("user-data:Перенесите данные из D:\\Studio\\runtime\\Мой проект"),
+          },
+        });
+      });
+      await page.locator(action).click();
+      await status("Перенесите данные из D:\\Studio\\runtime\\Мой проект");
+      assert.equal(await page.$(`${section} [data-agent-confirm]`), null);
+      await page.evaluate(mockUpdater, false);
+      await page.locator(action).click();
+      await page.waitForSelector(`${section} [data-agent-confirm]`);
+      await page.waitForSelector('[data-slot="toast"]', { hidden: true });
+      assert.equal(
+        await page.evaluate(() => document.body.dataset.command),
+        "prepare_update:0.1.0-preview.6",
+      );
+      await page.focus(action);
+      await page.keyboard.press("Enter");
+      await status("Перезапускаем Bestgen…");
+      assert.equal(
+        await page.evaluate(() => document.body.dataset.command),
+        "install_update:0.1.0-preview.6",
+      );
     },
     idleChat,
     undefined,
     folder,
     { installedVersion: currentVersion, respond: () => Response.json(updateResponse) },
+  );
+
+  await check(
+    "Desktop notification downloads in the background and waits for a restart click",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.evaluate(mockUpdater, true);
+      const action = '[data-slot="toast-action"]';
+      await page.waitForSelector(action, { visible: true });
+      assert.equal(await page.$eval(action, (button) => button.textContent), "Обновить");
+      await page.locator(action).click();
+      await page.waitForSelector('body[data-command="prepare_update:0.1.0-preview.6"]');
+      const bar = '[data-slot="toast"] [role="progressbar"]';
+      await page.waitForSelector(bar + "[data-indeterminate]", { visible: true });
+      for (const received of [140, 80, 400]) {
+        await page.evaluate((bytes) => {
+          document.body.dataset.received = String(bytes);
+        }, received);
+        await page.waitForSelector(`${bar}[aria-valuenow="${received / 4}"]`, { visible: true });
+        const notice = await page.$eval('[data-slot="toast"]', (el) => el.textContent);
+        assert.ok(notice?.includes(`${received} из 400 МиБ`));
+        assert.ok(notice.includes(received === 400 ? "Проверяем файлы" : "Скачиваем обновление"));
+        if (received === 140) {
+          await page.locator('button[aria-label="Настройки"]').click();
+          await page.waitForSelector(
+            '[aria-labelledby="desktop-update-title"] [aria-valuenow="35"]',
+            { visible: true },
+          );
+          await page.waitForSelector(bar, { hidden: true });
+          await page.locator('[aria-label="Закрыть настройки"]').click();
+          await page.waitForSelector(bar, { visible: true });
+        }
+      }
+      await page.evaluate(() => window.dispatchEvent(new Event("download-complete")));
+      await page.waitForFunction(
+        (selector) =>
+          document.querySelector(selector)?.textContent === "Установить и перезапустить",
+        {},
+        action,
+      );
+      assert.equal(
+        await page.evaluate(() => document.body.dataset.command),
+        "prepare_update:0.1.0-preview.6",
+      );
+      assert.ok(await page.$('[data-slot="toast"][data-agent-confirm]'));
+      await page.locator(action).click();
+      await page.waitForSelector('body[data-command="install_update:0.1.0-preview.6"]');
+      assert.equal(new URL(page.url()).origin, origin);
+    },
+    idleChat,
+    undefined,
+    folder,
+    { installedVersion: currentVersion, respond: () => Response.json(available) },
   );
 
   let attempts = 0;
@@ -360,7 +522,10 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       await page.locator(`${section} button`).click();
       await hasStatus("Доступна версия 0.1.0-preview.6.");
       assert.equal(attempts, 2);
-      assert.ok(await page.$(`${section} a[href="${setupUrl}"]`));
+      assert.equal(
+        await page.$eval(`${section} > button`, (button) => button.textContent),
+        "Обновить",
+      );
       assert.equal(await page.$('[data-slot="toast"]'), null);
     },
     idleChat,

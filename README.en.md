@@ -24,7 +24,9 @@ For releases with a GitHub attestation, use the GitHub CLI to verify that the Be
 gh attestation verify .\Bestgen-windows-x64-setup.exe --repo kindyakov/bestgen --signer-workflow kindyakov/bestgen/.github/workflows/windows.yml
 ```
 
-Run the verified installer and open Bestgen from the Start menu. Setup needs an internet connection to download Bun, FFmpeg, FFprobe and the rendering browser from that release. To update, run the newer installer.
+Run the verified installer and open Bestgen from the Start menu. Setup needs an internet connection to download Bun, FFmpeg, FFprobe and the rendering browser from that release.
+
+To update Bestgen, click **Обновить** (Update) in the startup notification or Settings. You can keep working during the download. Save changes, let any export finish and click **Установить и перезапустить** (Install and restart). Bestgen reopens from the same folder. Users on preview.8 or earlier need to run the new installer once to get in-app updates.
 
 ### Run from the ZIP
 
@@ -66,5 +68,11 @@ Open the [local studio](http://127.0.0.1:3030/). The [studio guide](apps/studio/
 Windows CI installs dependencies from `bun.lock`, runs `bun run verify` and builds the ZIP. It extracts the archive into a separate folder and checks API and studio startup, project opening and preview generation. Successful builds provide the archive and checksum as workflow artifacts.
 
 To build the desktop installer on Windows x64, install the pinned Bun version, Rust with the `x86_64-pc-windows-msvc` target and Microsoft C++ Build Tools, then run `bun scripts/package-desktop.ts`. The script checks project opening, preview, file upload and MP4 export with narration, then writes the installer and `Bestgen-windows-x64-runtime.tar.gz` to `release`. Run `bun .github/scripts/test-desktop-installer.ts` in a Windows profile without Bestgen to verify download, update and launch. Windows CI tests the installer with files downloaded from a draft release, publishes the release and repeats the test using its public URL.
+
+Run `bun .github/scripts/test-desktop-installer.ts --update` in a clean Windows profile for the end-to-end update test. If you set `BESTGEN_DESKTOP_VERSION` when packaging, use the same value for the test. It builds a lower-version launcher from the current source, serves the release files locally, and clicks the update and restart buttons in WebView2. After restart it verifies the version, installation path, project files and settings. Windows CI runs this check before publishing.
+
+To run locally, close Bestgen and use `bun run test:update:windows` with PowerShell 7.2 or newer, the Windows build tools, WebView2 and NSIS 3. Set `BESTGEN_MAKENSIS` to the full path of `makensis.exe` if installed outside `%LOCALAPPDATA%\tauri\NSIS-3.13`. The command builds Studio from this checkout, takes Chrome and FFmpeg from the SHA-256 verified preview.8 archive and tests an update in a temporary directory. The test NSIS runs the production installation hooks without registering an installation. Tools and Cargo builds are cached under `%LOCALAPPDATA%\BestgenTestCache\update`.
+
+To reuse a built runtime, append `-RuntimeArchive <path> -RuntimeSha256 <SHA-256>`. This tests Studio and the server from that archive. Use `-ProbeFailure` to fail intentionally at the first download checkpoint. Failure diagnostics go to `release/update-diagnostics/` and are retained for seven days in Windows CI.
 
 Version tags such as `v0.1.0` publish release assets and SHA-256 checksums to GitHub Releases. Tags such as `v0.1.0-preview.1` mark prereleases.

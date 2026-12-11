@@ -18,7 +18,7 @@ use windows_sys::Win32::System::{
         JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
         QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
     },
-    Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE},
+    Threading::{CREATE_NO_WINDOW, OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE},
 };
 
 pub struct StudioJob(OwnedHandle);
@@ -70,7 +70,10 @@ impl StudioJob {
                 return Ok(());
             }
             if Instant::now() >= deadline {
-                return Err(io::Error::new(io::ErrorKind::TimedOut, "Studio processes did not exit"));
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Studio processes did not exit",
+                ));
             }
             thread::sleep(Duration::from_millis(25));
         }
@@ -98,7 +101,7 @@ pub fn handle_worker() {
         Command::new(runtime.join("bun.exe"))
             .args(args)
             .stdin(Stdio::null())
-            .creation_flags(0x0800_0000)
+            .creation_flags(CREATE_NO_WINDOW)
             .status()
     });
     match result {

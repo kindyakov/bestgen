@@ -136,7 +136,7 @@ export function chatImage(id: string, engine: Engine, imageId: string) {
   return readChatImage(conversationDirectory(id, engine), imageId);
 }
 
-async function persist(id: string, engine: Engine, chat: Chat) {
+export async function persistChat(id: string, engine: Engine, chat: Chat) {
   const directory = conversationDirectory(id, engine);
   if (
     !(await writeProjectFile(
@@ -543,7 +543,7 @@ export async function sendChat(id: string, engine: Engine, text: string, options
   const started = performance.now();
   void (async () => {
     try {
-      await persist(id, engine, chat);
+      await persistChat(id, engine, chat);
       await runAgent(id, engine, project.folder, chat, text, options);
       operationLog.info({ durationMs: Math.round(performance.now() - started) }, "turn.completed");
     } catch (error) {
@@ -560,7 +560,7 @@ export async function sendChat(id: string, engine: Engine, text: string, options
       handles.delete(identity);
       interruptions.delete(identity);
       unlock();
-      await persist(id, engine, chat).catch((error: unknown) => {
+      await persistChat(id, engine, chat).catch((error: unknown) => {
         operationLog.error({ errorType: errorKind(error) }, "chat.persist_failed");
       });
     }
@@ -607,7 +607,7 @@ export async function undoTurn(id: string, engine: Engine, turn: string, force: 
     chat.exportId = undefined;
     chat.reload = randomUUID();
     chats.set(key(id, engine), chat);
-    await persist(id, engine, chat);
+    await persistChat(id, engine, chat);
     return { project: await openSavedProject(project.folder, "undo", savingAt, savedAt) };
   } finally {
     unlock();

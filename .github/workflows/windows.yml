@@ -41,6 +41,8 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      - name: Check Windows scripts
+        run: ./scripts/check-powershell.ps1
       - run: bun run verify
       - run: bun run test:browser
       - name: Package Windows build
@@ -74,7 +76,7 @@ jobs:
   desktop:
     needs: build
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 60
     environment: ${{ needs.build.outputs.require-signature == '1' && 'windows-signing' || 'windows-ci' }}
     permissions:
       contents: read
@@ -91,8 +93,14 @@ jobs:
           bun-version-file: package.json
       - name: Set up Rust
         run: |
-          rustup toolchain install 1.100.1 --profile minimal
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
           rustup default 1.100.1
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+      - name: Lint desktop and test targets
+        run: cargo clippy --locked --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
+      - name: Test Windows runtime recovery and update guards
+        run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
       - name: Prepare Artifact Signing
         if: env.BESTGEN_REQUIRE_WINDOWS_SIGNATURE == '1'
         env:
@@ -119,8 +127,24 @@ jobs:
             $env:BESTGEN_DESKTOP_VERSION = $env:GITHUB_REF_NAME.Substring(1)
           }
           bun scripts/package-desktop.ts
-      - name: Verify network installation and app launch
-        run: bun .github/scripts/test-desktop-installer.ts
+      - name: Verify network installation, in-app update and WebView2 restart
+        id: update
+        run: |
+          bun install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'apps/desktop/src-tauri/target'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $env:BESTGEN_DESKTOP_VERSION = $env:GITHUB_REF_NAME.Substring(1)
+          }
+          bun .github/scripts/test-desktop-installer.ts --update
+      - name: Upload WebView2 failure diagnostics
+        if: failure() && steps.update.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Bestgen-WebView2-diagnostics
+          path: release/update-diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Attest the installer and runtime
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2

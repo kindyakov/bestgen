@@ -3,8 +3,9 @@ import { api } from "../src/api";
 
 test("desktop updates select an installable release in the installed channel", async () => {
   const previous = process.env.BESTGEN_INSTALLED_VERSION;
-  const setup = { name: "Bestgen-windows-x64-setup.exe", state: "uploaded" };
-  const runtime = { name: "Bestgen-windows-x64-runtime.tar.gz", state: "uploaded" };
+  const digest = "sha256:" + "a".repeat(64);
+  const setup = { name: "Bestgen-windows-x64-setup.exe", state: "uploaded", digest };
+  const runtime = { name: "Bestgen-windows-x64-runtime.tar.gz", state: "uploaded", digest };
   const release = (tag: string) => ({
     tag_name: tag,
     draft: false,
@@ -19,6 +20,10 @@ test("desktop updates select an installable release in the installed channel", a
     release("v0.1.0-beta.20"),
     { ...release("v0.1.0-preview.14"), assets: [{ ...setup, state: "starter" }, runtime] },
     release("v0.1.0-preview.015"),
+    { ...release("v0.1.0-preview.16"), assets: [setup, { ...runtime, digest: null }] },
+    { ...release("v0.1.0-preview.17"), assets: [{ ...setup, digest: undefined }, runtime] },
+    { ...release("v0.1.0-preview.18"), assets: [setup, { ...runtime, digest: "sha256:abc" }] },
+    { ...release("v0.1.0-preview.19"), assets: [setup, setup, runtime] },
   ];
   let olderReleases: ReturnType<typeof release>[] = [];
   let offline = false;

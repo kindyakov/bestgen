@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
@@ -42,6 +42,45 @@ function open(folder: string, origin?: string, format?: "9:16" | "16:9") {
     body: JSON.stringify({ folder, format }),
   });
 }
+
+test("installed Studio refuses runtime and staging paths before creating any files", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-install-"));
+  const saved = process.env.BESTGEN_RUNTIME_DIR;
+  const runtime = join(folder, "runtime");
+  const project = join(runtime, "Мой проект");
+  const staging = join(folder, "runtime.installing", "next");
+  const alias = join(folder, "alias");
+  try {
+    await mkdir(project, { recursive: true });
+    await mkdir(staging, { recursive: true });
+    await symlink(project, alias, process.platform === "win32" ? "junction" : "dir");
+    process.env.BESTGEN_RUNTIME_DIR = runtime;
+    const library = (folder: string, action: string) =>
+      api.request(`/library/${action}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ folder, name: "Коллекция" }),
+      });
+    for (const path of [runtime, project, staging, alias]) {
+      expect((await open(path)).status).toBe(400);
+      for (const action of ["open", "create"]) {
+        const response = await library(path, action);
+        expect(response.ok).toBe(false);
+        expect((await response.json()).message).toContain("служебных папок");
+      }
+    }
+    expect(await readdir(project)).toEqual([]);
+    expect(await readdir(staging)).toEqual([]);
+    const sibling = join(folder, "runtime projects");
+    await mkdir(sibling);
+    expect((await open(sibling)).status).toBe(200);
+    expect((await library(sibling, "create")).status).toBe(200);
+  } finally {
+    if (saved === undefined) delete process.env.BESTGEN_RUNTIME_DIR;
+    else process.env.BESTGEN_RUNTIME_DIR = saved;
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 
 test("an empty directory becomes a project with an isolated preview", async () => {
   const folder = await mkdtemp(join(tmpdir(), "bestgen-open-"));

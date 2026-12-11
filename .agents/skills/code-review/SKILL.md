@@ -55,6 +55,17 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 - **Middle Man**: a class or function that mostly just delegates onward. → cut it, call the real target direct.
 - **Refused Bequest**: a subclass or implementer that ignores or overrides most of what it inherits. → drop the inheritance, use composition.
 
+### Related scenarios for changes spanning components
+
+Include this step in both review prompts when an operation crosses components. Each reviewer traces the operation independently before reporting.
+
+- Follow each entry point to its effects. List the other callers, data owners and storage locations sharing those effects. For a directory replacement, include every writer under it and the data that must survive.
+- Compare what each layer accepts, returns and persists. Check one input accepted by the upstream layer against the next layer's actual validation.
+- At each irreversible step, trace interruption, retry and recovery. Identify which version and user data remain accessible.
+- For each claimed guarantee, describe a broken implementation that could still pass the test. Cite the assertion that would catch it or report the gap with a concrete counterexample.
+
+Include a short coverage note in each report. Separate observed failures from untested scenarios. Keep previous findings out of both prompts until reconciliation.
+
 ### 4. Spawn both sub-agents in parallel
 
 Issue both sub-agent calls together, in the foreground, and aggregate the reports they return.

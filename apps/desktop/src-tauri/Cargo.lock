@@ -230,10 +230,13 @@ name = "bestgen-desktop"
 version = "0.1.0"
 dependencies = [
  "rfd",
+ "semver",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-shell",
  "tauri-plugin-single-instance",
+ "tempfile",
  "windows-sys 0.61.2",
 ]
 

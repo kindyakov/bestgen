@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { compositionSize } from "@bestgen/hyperframes/editing";
+import userFiles from "../../infrastructure/user-files.json";
 import { compositionSnapshot } from "../compositions/composition-revisions";
 import {
   archiveProjectFolder,
@@ -34,7 +35,7 @@ async function fileInfo(path: string) {
 }
 
 async function variantStorage(projectFolder: string, create = false, directory = "variants") {
-  const storage = join(projectFolder, ".bestgen");
+  const storage = join(projectFolder, userFiles.variants);
   const variants = join(storage, directory);
   for (const path of [storage, variants]) {
     if (create) {
