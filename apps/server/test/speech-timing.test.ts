@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { narrationCues, withNarration } from "@bestgen/hyperframes/editing";
 import { resolveSpeechCues, speechWords } from "../src/features/narration/speech-timing";
 import { synthesizeSpeech } from "../src/features/narration/narration.service";
-import { withSpeechSettings } from "./speech-fixture";
+import { fixtureMp3, withSpeechSettings } from "./speech-fixture";
 
 test("RouterAI receives a WAV and returns word timestamps through the transcription endpoint", async () => {
   await withSpeechSettings(
@@ -59,6 +59,7 @@ test("PolzaAI uses the selected provider for both speech and timestamps", async 
   await withSpeechSettings(
     { provider: "polza", model: "fixture/tts", voice: "fixture-voice", apiKey: "test-polza" },
     async () => {
+      const sample = fixtureMp3();
       const audio = new Uint8Array([1, 2, 3]);
       const words = [{ word: "Фигура", start: 1.25, end: 1.75 }];
       const transport = Object.assign(
@@ -70,7 +71,7 @@ test("PolzaAI uses the selected provider for both speech and timestamps", async 
           if (request.url === "https://polza.ai/api/v1/audio/speech") {
             expect(payload.input).toBe("Фигура");
             expect(payload.response_format).toBe("mp3");
-            return new Response(audio);
+            return new Response(sample);
           }
           expect(request.url).toBe("https://polza.ai/api/v1/audio/transcriptions");
           expect(payload).toMatchObject({
@@ -82,7 +83,11 @@ test("PolzaAI uses the selected provider for both speech and timestamps", async 
         },
         { preconnect: fetch.preconnect },
       );
-      expect(await synthesizeSpeech("Фигура", transport)).toEqual(audio);
+      expect(await synthesizeSpeech("Фигура", transport)).toEqual({
+        bytes: sample,
+        extension: "mp3",
+        duration: expect.any(Number),
+      });
       expect(await speechWords(audio, transport)).toEqual(words);
     },
   );

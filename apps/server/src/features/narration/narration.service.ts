@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { narrationCues, withNarration } from "@bestgen/hyperframes/editing";
-import { mp3Duration } from "@bestgen/hyperframes/media";
+import { speechAudioInfo } from "@bestgen/hyperframes/media";
 import { errorKind, logger } from "@bestgen/logging";
 import createClient from "openapi-fetch";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField } from "../video-brief/brief.service";
-import { prepareNarrationWave } from "./narration-wave";
+import { prepareNarrationWave, wrapNarrationPcm } from "./narration-wave";
 import {
   defaultSpeechVoice,
   speechProvider,
@@ -17,7 +17,6 @@ import {
 import { resolveSpeechCues, speechWords } from "./speech-timing";
 
 const log = logger("narration");
-
 type SpeechApi = {
   "/audio/speech": {
     post: {
@@ -27,12 +26,18 @@ type SpeechApi = {
             model: string;
             input: string;
             voice: string;
-            response_format: "mp3";
+            response_format?: "mp3";
           };
         };
       };
       responses: {
-        200: { content: { "audio/mpeg": ArrayBuffer } };
+        200: {
+          content: {
+            "audio/mpeg": ArrayBuffer;
+            "audio/pcm": ArrayBuffer;
+            "audio/wav": ArrayBuffer;
+          };
+        };
         400: { content: { "application/json": unknown } };
       };
     };
@@ -61,7 +66,7 @@ export async function synthesizeSpeech(
         model,
         voice,
         input: text,
-        response_format: "mp3",
+        ...(provider === "PolzaAI" && { response_format: "mp3" }),
       },
       parseAs: "arrayBuffer",
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
@@ -76,12 +81,18 @@ export async function synthesizeSpeech(
     status: result.response.status,
     durationMs: Math.round(performance.now() - started),
   };
-  if (!result.response.ok || !(result.data instanceof ArrayBuffer) || !result.data.byteLength) {
+  if (!result.response.ok) {
     log.warn(fields, "speech.rejected");
     throw new Error(`Провайдер озвучки вернул HTTP ${result.response.status}.`);
   }
-  log.info({ ...fields, bytes: result.data.byteLength }, "speech.received");
-  return new Uint8Array(result.data);
+  if (!(result.data instanceof ArrayBuffer) || !result.data.byteLength)
+    throw new Error("Провайдер вернул пустую запись.");
+  const bytes = new Uint8Array(result.data);
+  const mime = result.response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  log.info({ ...fields, bytes: bytes.length }, "speech.received");
+  if (mime === "audio/pcm" && provider === "RouterAI")
+    return { ...wrapNarrationPcm(bytes), extension: "wav" as const };
+  return { bytes, ...(await speechAudioInfo(bytes)) };
 }
 
 export async function checkNarrationSettings(
@@ -90,17 +101,21 @@ export async function checkNarrationSettings(
   fetcher: typeof fetch = fetch,
 ) {
   const settings = speechProviderForSettings(input);
-  const bytes = await synthesizeSpeech(
+  const audio = await synthesizeSpeech(
     "Проверка озвучки.",
     fetcher,
     settings,
     AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
   );
-  await mp3Duration(bytes);
+  const audioMime: "audio/wav" | "audio/mpeg" =
+    audio.extension === "wav" ? "audio/wav" : "audio/mpeg";
   return {
     model: settings.model,
     voice: settings.voice,
-    ...(includeAudio && { audioBase64: Buffer.from(bytes).toString("base64") }),
+    ...(includeAudio && {
+      audioBase64: Buffer.from(audio.bytes).toString("base64"),
+      audioMime,
+    }),
   };
 }
 
@@ -162,10 +177,14 @@ export async function createVoiceClips(
       line.voice ?? (model === settings.model ? settings.voice : defaultSpeechVoice(model));
     signal.throwIfAborted();
     try {
-      const bytes = await synthesizeSpeech(text, fetcher, { ...settings, model, voice }, signal);
-      const duration = await mp3Duration(bytes);
+      const { bytes, duration, extension } = await synthesizeSpeech(
+        text,
+        fetcher,
+        { ...settings, model, voice },
+        signal,
+      );
       signal.throwIfAborted();
-      const file = await writeAudio(folder, bytes, "mp3");
+      const file = await writeAudio(folder, bytes, extension);
       results.push({ id, file, duration, model, voice });
     } catch (error) {
       signal.throwIfAborted();
@@ -214,8 +233,8 @@ async function synthesizeNarration(folder: string, requestedDuration?: number) {
   const source = await readFile(join(folder, "index.html"), "utf8");
   const cues = narrationCues(source);
   const settings = speechProvider();
-  const mp3 = await synthesizeSpeech(initial.text, fetch, settings);
-  const { bytes, duration } = await prepareNarrationWave(mp3, requestedDuration);
+  const audio = await synthesizeSpeech(initial.text, fetch, settings);
+  const { bytes, duration } = await prepareNarrationWave(audio.bytes, requestedDuration);
   const cueStarts = cues.length
     ? resolveSpeechCues(cues, await speechWords(bytes, fetch, settings), duration)
     : new Map<string, number>();

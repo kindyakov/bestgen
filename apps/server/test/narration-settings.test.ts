@@ -7,7 +7,9 @@ import {
   checkNarrationSettings,
   synthesizeSpeech,
 } from "../src/features/narration/narration.service";
+import { wrapNarrationPcm } from "../src/features/narration/narration-wave";
 import { speechWords } from "../src/features/narration/speech-timing";
+import { fixtureMp3 } from "./speech-fixture";
 
 test("saved narration settings apply to speech and timing without returning provider keys", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bestgen-narration-"));
@@ -49,7 +51,7 @@ test("saved narration settings apply to speech and timing without returning prov
       providers: { polza: { hasKey: true, model: polza.model, voice: polza.voice } },
     });
 
-    const audio = new Uint8Array([1, 2, 3]);
+    const audio = fixtureMp3();
     const words = [{ word: "Фигура", start: 0, end: 0.3 }];
     const transport = Object.assign(
       async (input: Parameters<typeof fetch>[0]) => {
@@ -65,12 +67,15 @@ test("saved narration settings apply to speech and timing without returning prov
       },
       { preconnect: fetch.preconnect },
     );
-    expect(await synthesizeSpeech("Фигура", transport)).toEqual(audio);
+    expect(await synthesizeSpeech("Фигура", transport)).toEqual({
+      bytes: audio,
+      extension: "mp3",
+      duration: expect.any(Number),
+    });
     expect(await speechWords(audio, transport)).toEqual(words);
 
     const draft = { provider: "routerai", model: "test/qwen", voice: "test-qwen-voice" } as const;
-    const sample = new Uint8Array(417 * 8);
-    for (let frame = 0; frame < 8; frame++) sample.set([0xff, 0xfb, 0x90, 0x00], frame * 417);
+    const sample = fixtureMp3();
     const check = (apiKey?: string, status = 200, includeAudio?: boolean) => {
       const fetcher = Object.assign(
         async (input: Parameters<typeof fetch>[0]) => {
@@ -97,6 +102,7 @@ test("saved narration settings apply to speech and timing without returning prov
       model: draft.model,
       voice: draft.voice,
       audioBase64: Buffer.from(sample).toString("base64"),
+      audioMime: "audio/mpeg",
     });
     await expect(check("bad-key", 401)).rejects.toThrow("HTTP 401");
     await expect(
@@ -117,4 +123,70 @@ test("saved narration settings apply to speech and timing without returning prov
     else process.env.BESTGEN_STATE_DIR = previous;
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test.each(["google/gemini-3.8-flash-lite-tts", "fixture/other-model"])(
+  "RouterAI voice samples wrap raw PCM as playable WAV for %s",
+  async (model) => {
+    const draft = {
+      provider: "routerai",
+      model,
+      voice: "Orus",
+      apiKey: "fixture-key",
+      includeAudio: true,
+    } as const;
+    const pcm = new Uint8Array((24_000 * 2) / 4);
+    pcm.set([0, 0, 128, 1, 0, 255]);
+    let requestBody: unknown;
+    const fetcher = Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        const request = input as Request;
+        expect(request.url).toBe("https://routerai.ru/api/v1/audio/speech");
+        requestBody = await request.json();
+        return new Response(pcm, { headers: { "Content-Type": "audio/pcm" } });
+      },
+      { preconnect: fetch.preconnect },
+    );
+
+    const sample = await checkNarrationSettings(draft, new AbortController().signal, fetcher);
+    expect(requestBody).toMatchObject({ model: draft.model, voice: draft.voice });
+    expect(requestBody).not.toHaveProperty("response_format");
+    expect(sample).toMatchObject({
+      model: draft.model,
+      voice: draft.voice,
+      audioMime: "audio/wav",
+    });
+    const wav = Buffer.from(sample.audioBase64 ?? "", "base64");
+    expect(wav.toString("ascii", 0, 4)).toBe("RIFF");
+    expect(wav.toString("ascii", 8, 12)).toBe("WAVE");
+    expect(wav.readUInt16LE(22)).toBe(1);
+    expect(wav.readUInt32LE(24)).toBe(24_000);
+    expect(wav.readUInt16LE(34)).toBe(16);
+    expect(wav.readUInt32LE(40)).toBe(pcm.length);
+    expect(wav.subarray(44)).toEqual(Buffer.from(pcm));
+  },
+);
+
+test("voice samples identify WAV bytes and reject successful responses without audio", async () => {
+  const draft = {
+    provider: "routerai",
+    model: "fixture/tts",
+    voice: "fixture-voice",
+    apiKey: "fixture-key",
+    includeAudio: true,
+  } as const;
+  const { bytes } = wrapNarrationPcm(new Uint8Array(24_000));
+  const check = (response: Response) =>
+    checkNarrationSettings(
+      draft,
+      new AbortController().signal,
+      Object.assign(async () => response, { preconnect: fetch.preconnect }),
+    );
+
+  expect(
+    await check(new Response(bytes, { headers: { "Content-Type": "application/octet-stream" } })),
+  ).toMatchObject({ audioMime: "audio/wav", audioBase64: Buffer.from(bytes).toString("base64") });
+  await expect(check(Response.json({ error: "fixture" }))).rejects.toThrow(
+    "нераспознанную аудиозапись",
+  );
 });

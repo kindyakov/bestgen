@@ -6,14 +6,7 @@ import { join } from "node:path";
 import { startAgentVoice } from "../src/features/agent-turns/agent-voice";
 import { createVoiceClips } from "../src/features/narration/narration.service";
 import { saveNarrationSettings } from "../src/features/narration/speech-provider";
-
-function mp3(frames: number) {
-  const bytes = new Uint8Array(417 * frames);
-  for (let frame = 0; frame < frames; frame++) {
-    bytes.set([0xff, 0xfb, 0x90, 0x00], frame * 417);
-  }
-  return bytes;
-}
+import { fixtureMp3 } from "./speech-fixture";
 
 test("the agent generates independent voice clips, with a different model and voice for each", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bestgen-agent-voice-"));
@@ -21,6 +14,7 @@ test("the agent generates independent voice clips, with a different model and vo
   process.env.BESTGEN_STATE_DIR = join(directory, "state");
   const workspace = join(directory, "workspace");
   const composition = '<main data-composition-id="main"></main>';
+  const gemini = "google/gemini-3.8-flash-lite-tts";
   let bridge: Awaited<ReturnType<typeof startAgentVoice>> | undefined;
   try {
     await Bun.write(join(workspace, "index.html"), composition, { createPath: true });
@@ -39,7 +33,11 @@ test("the agent generates independent voice clips, with a different model and vo
         calls.push(body);
         expect(request.headers.get("authorization")).toBe("Bearer test-voice-key");
         if (body.voice === "invalid") return new Response(null, { status: 422 });
-        return new Response(mp3(calls.length + 4), { headers: { "content-type": "audio/mpeg" } });
+        if (body.model === gemini)
+          return new Response(new Uint8Array(24_000), { headers: { "content-type": "audio/pcm" } });
+        return new Response(fixtureMp3(calls.length + 4), {
+          headers: { "content-type": "audio/mpeg" },
+        });
       },
       { preconnect: fetch.preconnect },
     );
@@ -52,7 +50,7 @@ test("the agent generates independent voice clips, with a different model and vo
         lines: [
           { id: "intro", text: "Начало" },
           { id: "unsupported", text: "Ошибка", model: "test/other-model", voice: "invalid" },
-          { id: "reply", text: "Ответ", model: "test/other-model", voice: "other-voice" },
+          { id: "reply", text: "Ответ", model: gemini, voice: "Orus" },
         ],
       }),
     );
@@ -70,10 +68,14 @@ test("the agent generates independent voice clips, with a different model and vo
     expect(error).toBe("");
     expect(exit).toBe(0);
     const result = JSON.parse(output).lines;
-    expect(calls.map(({ input, model, voice }) => ({ input, model, voice }))).toEqual([
-      { input: "Начало", model: "test/default-model", voice: "default-voice" },
+    expect(calls).toEqual([
+      {
+        input: "Начало",
+        model: "test/default-model",
+        voice: "default-voice",
+      },
       { input: "Ошибка", model: "test/other-model", voice: "invalid" },
-      { input: "Ответ", model: "test/other-model", voice: "other-voice" },
+      { input: "Ответ", model: gemini, voice: "Orus" },
     ]);
     expect(result[0]).toMatchObject({
       id: "intro",
@@ -83,12 +85,14 @@ test("the agent generates independent voice clips, with a different model and vo
     expect(result[1]).toMatchObject({ id: "unsupported", error: expect.stringContaining("422") });
     expect(result[2]).toMatchObject({
       id: "reply",
-      model: "test/other-model",
-      voice: "other-voice",
+      model: gemini,
+      voice: "Orus",
+      duration: 0.5,
     });
     expect(result[0].file).not.toBe(result[2].file);
+    expect(result[0].file).toMatch(/^assets\/narration\/.+\.mp3$/);
+    expect(result[2].file).toMatch(/^assets\/narration\/.+\.wav$/);
     for (const clip of [result[0], result[2]]) {
-      expect(clip.file).toMatch(/^assets\/narration\/.+\.mp3$/);
       expect(clip.duration).toBeGreaterThan(0);
       expect(await Bun.file(join(workspace, clip.file)).exists()).toBe(true);
     }

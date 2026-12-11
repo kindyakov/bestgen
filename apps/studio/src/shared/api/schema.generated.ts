@@ -2050,7 +2050,7 @@ export interface paths {
         };
       };
       responses: {
-        /** @description Результат проверки с MP3 при запросе предпрослушивания */
+        /** @description Результат проверки с аудио при запросе предпрослушивания */
         200: {
           headers: {
             [name: string]: unknown;
@@ -2060,6 +2060,8 @@ export interface paths {
               model: string;
               voice: string;
               audioBase64?: string;
+              /** @enum {string} */
+              audioMime?: "audio/mpeg" | "audio/wav";
             };
           };
         };

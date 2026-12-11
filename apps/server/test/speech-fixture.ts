@@ -6,6 +6,14 @@ import {
   saveNarrationSettings,
 } from "../src/features/narration/speech-provider";
 
+export function fixtureMp3(frames = 8) {
+  const bytes = new Uint8Array(417 * frames);
+  for (let frame = 0; frame < frames; frame++) {
+    bytes.set([0xff, 0xfb, 0x90, 0x00], frame * 417);
+  }
+  return bytes;
+}
+
 export async function withSpeechSettings(
   settings: NarrationSettingsInput,
   run: () => Promise<void>,

@@ -299,7 +299,7 @@ export function NarrationSettings() {
               ref={samplePlayer}
               aria-label="Пример выбранного голоса"
               className="mt-1 w-full"
-              src={`data:audio/mpeg;base64,${sample}`}
+              src={`data:${checked?.audioMime ?? "audio/mpeg"};base64,${sample}`}
               controls
               autoPlay
             />

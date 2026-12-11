@@ -58,11 +58,18 @@ function wave(pcm: Uint8Array, samples: number) {
   return output;
 }
 
+export function wrapNarrationPcm(pcm: Uint8Array) {
+  if (!pcm.length || pcm.length % bytesPerSample !== 0)
+    throw new Error("Провайдер вернул неполную запись PCM.");
+  const samples = pcm.length / bytesPerSample;
+  return { bytes: wave(pcm, samples), duration: samples / sampleRate };
+}
+
 export async function prepareNarrationWave(
-  mp3: Uint8Array<ArrayBuffer>,
+  audio: Uint8Array<ArrayBuffer>,
   requestedDuration?: number,
 ) {
-  let pcm = await decodePcm(mp3, ["-i", "pipe:0"]);
+  let pcm = await decodePcm(audio, ["-i", "pipe:0"]);
   const sourceSamples = pcm.byteLength / bytesPerSample;
   const samples =
     requestedDuration === undefined

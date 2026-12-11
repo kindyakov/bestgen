@@ -60,8 +60,13 @@ export function registerNarrationRoutes(api: OpenAPIHono) {
       },
       responses: {
         200: jsonResponse(
-          z.object({ model: z.string(), voice: z.string(), audioBase64: z.string().optional() }),
-          "Результат проверки с MP3 при запросе предпрослушивания",
+          z.object({
+            model: z.string(),
+            voice: z.string(),
+            audioBase64: z.string().optional(),
+            audioMime: z.enum(["audio/mpeg", "audio/wav"]).optional(),
+          }),
+          "Результат проверки с аудио при запросе предпрослушивания",
         ),
         400: problem("Недопустимые настройки озвучки"),
         403: problem("Запрос не из локальной студии"),

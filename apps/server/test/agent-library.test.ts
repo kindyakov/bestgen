@@ -10,7 +10,7 @@ import {
   putMaterial,
 } from "../src/features/library/library.service";
 import { createNarration, synthesizeSpeech } from "../src/features/narration/narration.service";
-import { withSpeechSettings } from "./speech-fixture";
+import { fixtureMp3, withSpeechSettings } from "./speech-fixture";
 
 test("assistant streaming retains text only and drops replayed deltas", () => {
   const stream = assistantStream();
@@ -90,13 +90,14 @@ test.each([
 );
 
 test("speech uses the saved text, reports a rejected call and accepts a retry", async () => {
+  const audio = fixtureMp3();
   let requests = 0;
   const response = (async (input) => {
     const request = input as Request;
     expect(request.url).toBe("https://routerai.ru/api/v1/audio/speech");
     expect((await request.json()).input).toBe("Проверка");
     if (++requests === 1) return Response.json({ error: "temporary" }, { status: 503 });
-    return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "audio/mpeg" } });
+    return new Response(audio, { headers: { "content-type": "audio/mpeg" } });
   }) as typeof fetch;
   await withSpeechSettings(
     {
@@ -107,7 +108,11 @@ test("speech uses the saved text, reports a rejected call and accepts a retry", 
     },
     async () => {
       await expect(synthesizeSpeech("Проверка", response)).rejects.toThrow("503");
-      expect(await synthesizeSpeech("Проверка", response)).toEqual(new Uint8Array([1, 2, 3]));
+      expect(await synthesizeSpeech("Проверка", response)).toEqual({
+        bytes: audio,
+        extension: "mp3",
+        duration: expect.any(Number),
+      });
     },
   );
 });
