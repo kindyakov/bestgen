@@ -2,6 +2,7 @@ import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { useEffect, useState } from "react";
+import { readMotionCatalog, type MotionEffect, type PresetId } from "@/shared/api/motion";
 import type { ProjectTemplate, ProjectTemplateConfig } from "@/shared/api/projects";
 import { apiRequest } from "@/shared/api/request";
 import type { paths } from "@/shared/api/schema.generated";
@@ -28,6 +29,22 @@ export function ProjectTemplateFields({
   const scenes = [
     ...new Set(template.fields.flatMap((field) => (field.scene ? [field.scene] : []))),
   ];
+  const [presets, setPresets] = useState<MotionEffect[]>();
+  const [motionError, setMotionError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void readMotionCatalog().then(
+      (effects) => {
+        if (active) setPresets(effects.filter(({ kind }) => kind === "preset"));
+      },
+      () => {
+        if (active) setMotionError(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
   return (
     <div className="grid gap-3">
       {scenes.length > 1 && (
@@ -77,6 +94,24 @@ export function ProjectTemplateFields({
             </Field>
           );
         })}
+      {presets && (
+        <div className="grid gap-1">
+          <span className="text-xs font-medium text-ink">Анимация шаблона</span>
+          <StudioSelect
+            label="Анимация шаблона"
+            value={config.motion ?? "none"}
+            options={[
+              { value: "none", label: "Исходная анимация" },
+              ...presets.map(({ id, name }) => ({ value: id as PresetId, label: name })),
+            ]}
+            onChange={(value) =>
+              onChange({ ...config, motion: value === "none" ? undefined : value })
+            }
+            className="w-full"
+          />
+        </div>
+      )}
+      {motionError && <p className="text-xs text-subtle">Каталог анимации недоступен.</p>}
       {template.supportsLogo && (
         <TemplateLogo logo={config.logo} onChange={(logo) => onChange({ ...config, logo })} />
       )}

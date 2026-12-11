@@ -14,6 +14,8 @@ import { openProjectSchema } from "../projects/project.contract";
 import { writeProjectFile } from "../projects/project-files";
 import { findProject, openProject, openSavedProject } from "../projects/project.service";
 import { compositionSnapshot } from "./composition-revisions";
+import { readCompositionMotion } from "./motion/source";
+import { motionChange } from "./motion/types";
 
 const timingEdit = z.object({
   id: z.string().min(1),
@@ -56,7 +58,11 @@ export function registerTimelineRoutes(api: OpenAPIHono) {
     request: { params: revision.extend({ id: z.string() }) },
     responses: {
       200: jsonResponse(
-        z.object({ elements: z.array(element), duration: z.number() }),
+        z.object({
+          elements: z.array(element),
+          duration: z.number(),
+          motion: z.array(motionChange).optional(),
+        }),
         "Таймлайн ревизии",
       ),
       404: problem("Ревизия не найдена"),
@@ -84,6 +90,7 @@ export function registerTimelineRoutes(api: OpenAPIHono) {
       return c.json({
         elements: parseEditableTimeline(source).elements,
         duration: extractCompositionMetadata(source).compositionDuration ?? 0,
+        motion: readCompositionMotion(source),
       });
     } catch {
       return c.json({ message: "Не удалось прочитать таймлайн композиции." }, 422);

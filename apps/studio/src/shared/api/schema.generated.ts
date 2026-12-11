@@ -946,6 +946,8 @@ export interface paths {
               | "explainer"
               | "figures";
             templateConfig?: {
+              /** @enum {string} */
+              motion?: "stagger" | "mask-reveal" | "draw-line" | "push-in" | "rise";
               values?: {
                 [key: string]: string;
               };
@@ -1569,6 +1571,30 @@ export interface paths {
                 [key: string]: unknown;
               })[];
               duration: number;
+              motion?: (
+                | {
+                    /** @enum {string} */
+                    kind: "preset";
+                    scene: string;
+                    /** @enum {string|null} */
+                    effect: "stagger" | "mask-reveal" | "draw-line" | "push-in" | "rise" | null;
+                    duration?: number;
+                    /** @enum {string} */
+                    easing?: "linear" | "smooth" | "ease-out";
+                  }
+                | {
+                    /** @enum {string} */
+                    kind: "transition";
+                    scene: string;
+                    from: string;
+                    /** @enum {string|null} */
+                    effect:
+                      "crossfade" | "push" | "diagonal-wipe" | "zoom-blur" | "light-leak" | null;
+                    duration?: number;
+                    /** @enum {string} */
+                    easing?: "linear" | "smooth" | "ease-out";
+                  }
+              )[];
             };
           };
         };
@@ -1738,6 +1764,185 @@ export interface paths {
       };
     };
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/motion": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Каталог анимации */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              effects: {
+                id: string;
+                /** @enum {string} */
+                kind: "preset" | "transition";
+                name: string;
+                description: string;
+                duration: number;
+              }[];
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/motion": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            revision: string;
+            preview?: boolean;
+            change:
+              | {
+                  /** @enum {string} */
+                  kind: "preset";
+                  scene: string;
+                  /** @enum {string|null} */
+                  effect: "stagger" | "mask-reveal" | "draw-line" | "push-in" | "rise" | null;
+                  duration?: number;
+                  /** @enum {string} */
+                  easing?: "linear" | "smooth" | "ease-out";
+                }
+              | {
+                  /** @enum {string} */
+                  kind: "transition";
+                  scene: string;
+                  from: string;
+                  /** @enum {string|null} */
+                  effect:
+                    "crossfade" | "push" | "diagonal-wipe" | "zoom-blur" | "light-leak" | null;
+                  duration?: number;
+                  /** @enum {string} */
+                  easing?: "linear" | "smooth" | "ease-out";
+                };
+          };
+        };
+      };
+      responses: {
+        /** @description Превью или сохранённая композиция */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              projectId: string;
+              name: string;
+              folder: string;
+              files: string[];
+              revision: string;
+              previewUrl: string;
+              videoPreviewUrl?: string;
+              variant?: {
+                name: string;
+                projectFolder: string;
+                projectName: string;
+              };
+            };
+          };
+        };
+        /** @description Недопустимые параметры анимации */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Конфликт редакций */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Анимация недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;

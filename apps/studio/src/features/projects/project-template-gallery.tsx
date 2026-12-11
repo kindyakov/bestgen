@@ -1,4 +1,3 @@
-import type { HyperframesPlayer } from "@bestgen/hyperframes/player";
 import { Button } from "@ui-sdk/react/button";
 import {
   Dialog,
@@ -17,6 +16,7 @@ import {
   requestProjectTemplates,
 } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
+import { useCompositionPlayer } from "@/shared/ui/use-composition-player";
 import { ProjectTemplateFields } from "./project-template-fields";
 
 const defaultConfig: ProjectTemplateConfig = {};
@@ -229,7 +229,7 @@ function TemplateDetails({
   onSelect: (selection: ProjectTemplateSelection) => void;
 }) {
   const base = template.previewUrls[format];
-  const customized = Boolean(config.values || config.logo);
+  const customized = Boolean(config.values || config.logo || config.motion);
   const requested = customized
     ? `${base}&${new URLSearchParams({ config: JSON.stringify(config) })}`
     : base;
@@ -272,7 +272,12 @@ function TemplateDetails({
   const source = customized ? preview.source : base;
   return (
     <div className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)] md:gap-6">
-      <TemplatePreview key={source} template={template} source={source} seekAt={seekAt} />
+      <TemplatePreview
+        key={source}
+        template={template}
+        source={source}
+        seekAt={config.motion ? undefined : seekAt}
+      />
       <div className="grid min-w-0 gap-4 rounded-xl border border-edge bg-raised p-4 sm:p-5">
         <div className="grid gap-1">
           <h3 className="text-xl font-semibold tracking-tight">{template.name}</h3>
@@ -321,77 +326,8 @@ function TemplateDetails({
   );
 }
 
-function useTemplatePlayer(source: string, hover = false) {
-  const host = useRef<HTMLSpanElement>(null);
-  const player = useRef<HyperframesPlayer | null>(null);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [playing, setPlaying] = useState(false);
-
-  useEffect(() => {
-    const container = host.current;
-    if (!container) return;
-    const request = new AbortController();
-    const { signal } = request;
-    const timer = window.setTimeout(() => setStatus("error"), 15_000);
-    async function prepare() {
-      const { HyperframesPlayer } = await import("@bestgen/hyperframes/player");
-      if (signal.aborted) return;
-      const element = new HyperframesPlayer();
-      player.current = element;
-      element.className = "absolute inset-0 block size-full";
-      element.setAttribute("sandbox-origin", "opaque");
-      element.setAttribute("src-carries-runtime", "");
-      element.setAttribute("disable-click-to-play", "");
-      element.setAttribute("loop", "");
-      element.inert = true;
-      if (hover) element.setAttribute("muted", "");
-      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        element.setAttribute("autoplay", "");
-      }
-      element.addEventListener(
-        "ready",
-        () => {
-          window.clearTimeout(timer);
-          setStatus("ready");
-        },
-        { signal, once: true },
-      );
-      element.addEventListener(
-        "error",
-        () => {
-          window.clearTimeout(timer);
-          setStatus("error");
-        },
-        { signal },
-      );
-      element.addEventListener("play", () => setPlaying(true), { signal });
-      element.addEventListener("pause", () => setPlaying(false), { signal });
-      container?.append(element);
-      element.setAttribute("src", source);
-    }
-    const loadTimer = window.setTimeout(
-      () => {
-        void prepare().catch(() => {
-          window.clearTimeout(timer);
-          if (!signal.aborted) setStatus("error");
-        });
-      },
-      hover ? 140 : 0,
-    );
-    return () => {
-      window.clearTimeout(loadTimer);
-      window.clearTimeout(timer);
-      request.abort();
-      player.current?.remove();
-      player.current = null;
-    };
-  }, [source, hover]);
-
-  return { host, player, status, playing };
-}
-
 function TemplateHoverPreview({ source }: { source: string }) {
-  const { host, playing } = useTemplatePlayer(source, true);
+  const { host, playing } = useCompositionPlayer(source, { hover: true });
   return (
     <span
       ref={host}
@@ -410,7 +346,7 @@ function TemplatePreview({
   source: string;
   seekAt?: number;
 }) {
-  const { host, player, status, playing } = useTemplatePlayer(source);
+  const { host, player, status, playing } = useCompositionPlayer(source);
   useEffect(() => {
     if (status === "ready" && seekAt !== undefined) {
       player.current?.pause();

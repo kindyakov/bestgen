@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { libraryFolder, readMaterial } from "../../library/library.service";
+import { presetId } from "../../compositions/motion/types";
 import type { ProjectTemplateId } from "../project-templates";
 import { chartExample, chartMarkup, escapeTemplateText } from "./chart";
 
@@ -13,6 +14,7 @@ export const templateLogoTypes = {
 
 const fieldId = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
 export const projectTemplateConfigSchema = z.object({
+  motion: presetId.optional(),
   values: z
     .record(fieldId, z.string().max(512))
     .refine((values) => Object.keys(values).length <= 9)

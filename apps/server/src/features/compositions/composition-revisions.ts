@@ -22,6 +22,7 @@ export type CompositionSave = {
 
 const log = logger("composition");
 const revisions = new Map<string, CompositionRevision>();
+const drafts = new Map<string, CompositionRevision>();
 export const videoPreviewFile = ".bestgen-preview.webm";
 let cacheRoot: string | undefined;
 
@@ -34,7 +35,7 @@ function snapshotRoot() {
   return cacheRoot;
 }
 
-async function copyInputs(root: string, snapshot: string) {
+async function copyInputs(root: string, snapshot: string, draftHtml?: string) {
   const hash = createHash("sha256");
   const files = new Set<string>();
 
@@ -49,7 +50,10 @@ async function copyInputs(root: string, snapshot: string) {
         await visit(source);
       } else if (info.isFile()) {
         const path = relative(root, source).split(sep).join("/");
-        const bytes = await readFile(source);
+        const bytes =
+          path === "index.html" && draftHtml !== undefined
+            ? Buffer.from(draftHtml)
+            : await readFile(source);
         hash.update(JSON.stringify([path, createHash("sha256").update(bytes).digest("hex")]));
         const expected = join(snapshot, path);
         await mkdir(dirname(expected), { recursive: true });
@@ -66,7 +70,15 @@ async function copyInputs(root: string, snapshot: string) {
 export async function publishComposition(
   projectId: string,
   root: string,
-  { validation = false, save }: { validation?: boolean; save?: CompositionSave } = {},
+  {
+    validation = false,
+    save,
+    draftHtml,
+  }: {
+    validation?: boolean;
+    save?: CompositionSave;
+    draftHtml?: string;
+  } = {},
 ) {
   const startedAt = performance.now();
   const folder = await mkdtemp(join(snapshotRoot(), "revision-"));
@@ -75,11 +87,15 @@ export async function publishComposition(
     | { revision: string; snapshotMs: number; bundleMs: number; entry: CompositionRevision }
     | undefined;
   try {
-    const { files, revision } = await copyInputs(root, folder);
+    const snapshot = await copyInputs(root, folder, draftHtml);
+    const { files } = snapshot;
+    const draft = draftHtml !== undefined;
+    const revision = draft ? `draft-${snapshot.revision}` : snapshot.revision;
+    const cache = draft ? drafts : revisions;
     const snapshotMs = Math.round(performance.now() - startedAt);
     let bundleMs = 0;
     const identity = `${projectId}/${revision}`;
-    let entry = revisions.get(identity);
+    let entry = cache.get(identity);
     if (!entry) {
       const bundlingAt = performance.now();
       const source = await readFile(join(folder, "index.html"), "utf8");
@@ -92,22 +108,36 @@ export async function publishComposition(
         stampHfIds: true,
       });
       bundleMs = Math.round(performance.now() - bundlingAt);
-      entry = revisions.get(identity);
+      entry = cache.get(identity);
       if (!entry) {
         const videoPreview = /<canvas\b[^>]*\sdata-bestgen-video-preview(?=[\s=>])/i.test(source);
         entry = { folder, files, html, videoPreview };
-        revisions.set(identity, entry);
+        cache.set(identity, entry);
         retained = true;
       }
     }
-    completed = { revision, snapshotMs, bundleMs, entry };
+    if (draft) {
+      drafts.delete(identity);
+      drafts.set(identity, entry);
+      if (drafts.size > 12) {
+        const oldest = drafts.keys().next().value!;
+        const expired = drafts.get(oldest)!;
+        drafts.delete(oldest);
+        void rm(expired.folder, { recursive: true, force: true, maxRetries: 2 }).catch(
+          () => undefined,
+        );
+      }
+    } else {
+      completed = { revision, snapshotMs, bundleMs, entry };
+    }
     return {
       files: [...files],
       revision,
       previewUrl: `/api/bestgen/preview/${identity}/index.html`,
-      ...(entry.videoPreview && {
-        videoPreviewUrl: `/api/bestgen/preview/${identity}/${videoPreviewFile}`,
-      }),
+      ...(entry.videoPreview &&
+        !draft && {
+          videoPreviewUrl: `/api/bestgen/preview/${identity}/${videoPreviewFile}`,
+        }),
     };
   } finally {
     if (!retained) await rm(folder, { force: true, recursive: true, maxRetries: 2 });
@@ -208,7 +238,8 @@ addEventListener("message", (event) => {
 </script>`;
 
 export function readPreview(projectId: string, revision: string, file: string, source = false) {
-  const published = revisions.get(`${projectId}/${revision}`);
+  const identity = `${projectId}/${revision}`;
+  const published = revisions.get(identity) ?? drafts.get(identity);
   if (!published) return undefined;
   if (file === "index.html" && !source)
     return (

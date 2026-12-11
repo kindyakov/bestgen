@@ -1,5 +1,6 @@
 import { getHyperframeRuntimeScript } from "@bestgen/hyperframes/compiler";
 import { extractCompositionMetadata, insertHtmlBeforeClosing } from "@bestgen/hyperframes/editing";
+import { applyTemplatePreset } from "../compositions/motion/source";
 import { adaptedProjectComposition, adaptedProjectTemplates } from "./project-templates/adapted";
 import {
   fillTemplate,
@@ -171,7 +172,13 @@ export async function renderProjectTemplate(
   format: ProjectFormat,
   config: ProjectTemplateConfig | undefined,
 ) {
-  return fillTemplate(id, projectTemplateComposition(id, format), fieldsFor(id), config);
+  const html = await fillTemplate(
+    id,
+    projectTemplateComposition(id, format),
+    fieldsFor(id),
+    config,
+  );
+  return applyTemplatePreset(html, config?.motion ?? null);
 }
 
 export async function renderTemplatePreview(

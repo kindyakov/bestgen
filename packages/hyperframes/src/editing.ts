@@ -401,10 +401,22 @@ export function locateEditableScene(html: string, id: string) {
     line: location.startLine,
     start: location.startOffset,
     end: location.endOffset,
+    contentStart: location.startTag?.endOffset,
+    contentEnd: location.endTag.startOffset,
     tag: element.tagName,
     id: attribute(element, "id"),
     hfId: attribute(element, "data-hf-id"),
   };
+}
+
+export function locateCompositionContent(html: string) {
+  const root = find(parseDocument(html, { sourceCodeLocationInfo: true }), (element) =>
+    Boolean(attribute(element, "data-composition-id")),
+  );
+  const location = root?.sourceCodeLocation;
+  return location?.startTag && location.endTag
+    ? { contentStart: location.startTag.endOffset, contentEnd: location.endTag.startOffset }
+    : undefined;
 }
 
 export function isSceneOnlyEdit(

@@ -35,8 +35,15 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { OpenProject } from "@/shared/api/projects";
-import { readTimeline, type TimelineChange, updateTimeline } from "@/shared/api/timeline";
+import type { MotionChange } from "@/shared/api/motion";
+import {
+  readTimeline,
+  type AuthoredClip,
+  type TimelineChange,
+  updateTimeline,
+} from "@/shared/api/timeline";
 import { ActionButton } from "@/shared/ui/action-button";
+import { MotionDialog } from "./motion-dialog";
 
 export function TimelinePanel({
   project,
@@ -54,12 +61,16 @@ export function TimelinePanel({
   const [picked, setPicked] = useState<TimelineElement | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [scenes, setScenes] = useState<{ revision: string; ids: Set<string> }>();
+  const [scenes, setScenes] = useState<{
+    revision: string;
+    clips: AuthoredClip[];
+    motion: MotionChange[];
+  }>();
 
   useEffect(() => {
     let active = true;
     readTimeline(project)
-      .then(({ elements, duration }) => {
+      .then(({ elements, duration, motion }) => {
         if (!active) return;
         const store = usePlayerStore.getState();
         const tracks = [...new Set(elements.map((clip) => clip.zIndex))].sort(
@@ -91,7 +102,8 @@ export function TimelinePanel({
         store.setTimelineReady(true);
         setScenes({
           revision: project.revision,
-          ids: new Set(elements.filter((clip) => clip.type === "scene").map((clip) => clip.id)),
+          clips: elements.filter((clip) => clip.type === "scene"),
+          motion: motion ?? [],
         });
         setPicked((previous) => clips.find((element) => element.id === previous?.id) ?? null);
       })
@@ -136,6 +148,25 @@ export function TimelinePanel({
     if (changes.length) await save(changes).catch(() => undefined);
   }
 
+  const scene =
+    scenes?.revision === project.revision
+      ? scenes.clips.find((clip) => clip.id === picked?.id)
+      : undefined;
+  const preset = scenes?.motion.find((item) => item.kind === "preset" && item.scene === scene?.id);
+  const transition = scenes?.motion.find(
+    (item) => item.kind === "transition" && item.scene === scene?.id,
+  );
+  const from =
+    scene && !scene.hidden
+      ? scenes?.clips.find(
+          (clip) =>
+            clip.id !== scene.id &&
+            !clip.hidden &&
+            clip.zIndex === scene.zIndex &&
+            Math.abs(clip.startTime + clip.duration - scene.startTime) <= 0.001,
+        )
+      : undefined;
+
   return (
     <section
       className="bestgen-timeline flex min-w-0 flex-col overflow-hidden rounded-xl border border-edge bg-panel lg:h-full"
@@ -146,14 +177,14 @@ export function TimelinePanel({
           <Rows3 aria-hidden="true" className="size-4 text-subtle" /> Таймлайн
         </h3>
         <TimelineTools selected={picked}>
-          {picked && scenes?.revision === project.revision && scenes.ids.has(picked.id) && (
+          {scene && (
             <ToolbarButton
               aria-label="Править эту сцену"
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-edge bg-raised/60 px-2 text-xs font-medium text-ink hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-focus"
               onClick={() =>
                 onEditScene({
-                  id: picked.id,
-                  label: picked.label ?? "Сцена",
+                  id: scene.id,
+                  label: scene.name,
                   revision: project.revision,
                 })
               }
@@ -161,6 +192,27 @@ export function TimelinePanel({
               <MessageSquareText aria-hidden className="size-4 shrink-0" />
               <span className="whitespace-nowrap">Править эту сцену</span>
             </ToolbarButton>
+          )}
+          {scene && (
+            <MotionDialog
+              key={`${project.revision}/${scene.id}/preset`}
+              project={project}
+              scene={scene}
+              current={preset}
+              kind="preset"
+              onUpdated={onUpdated}
+            />
+          )}
+          {scene && (from || transition) && (
+            <MotionDialog
+              key={`${project.revision}/${scene.id}/transition`}
+              project={project}
+              scene={scene}
+              from={from}
+              current={transition}
+              kind="transition"
+              onUpdated={onUpdated}
+            />
           )}
           <Popover>
             <PopoverTrigger

@@ -32,6 +32,7 @@ import { assistantStream } from "./assistant-stream";
 import { trackAppendedMessages, trackChangedMessages } from "./chat-history";
 import { readChatImage, saveChatAttachments } from "./chat-images";
 import { startAgentVoice } from "./agent-voice";
+import { startAgentMotion } from "./agent-motion";
 import { chatSkills } from "./chat-skills";
 import {
   applyFiles,
@@ -257,6 +258,13 @@ async function runAgent(
   }
   const turn = randomUUID();
   const voice = operation === "edit" && !scene ? await startAgentVoice(workspace, turn) : undefined;
+  const motion =
+    operation === "edit" || narrate
+      ? await startAgentMotion(workspace, turn, options.scene?.id).catch(async (error: unknown) => {
+          await voice?.close();
+          throw error;
+        })
+      : undefined;
   log.info({ projectId: id, engine, turnId: turn, resumed: Boolean(previous) }, "turn.attached");
   const identity = key(id, engine);
 
@@ -307,6 +315,9 @@ async function runAgent(
         : null,
       voice
         ? `Если озвучка нужна по просьбе автора или для результата ролика, сам запусти генерацию реплик через Bestgen. Создай в рабочей папке .bestgen-lines.json с объектом {"lines":[{"id":"intro","text":"Текст реплики"}]}. Каждая реплика получает отдельный файл. При необходимости укажи для неё model и voice, доступные у настроенного провайдера. Выполни bun "${voice.helper}" ".bestgen-lines.json". Команда вернёт по id путь file, длительность duration в секундах, выбранные model и voice или ошибку. Используй успешные файлы в index.html как отдельные элементы audio с уникальными id, относительным src, нужным data-start, фактическим data-duration и подходящим data-track-index. Размещай реплики по сценам. В ответе дай каждой созданной записи отдельную Markdown-ссылку на фактический путь из file с префиксом ./, например [Вступление](./assets/narration/имя.mp3). При ошибке сообщи её или исправь параметры вызова.`
+        : null,
+      motion
+        ? `Для готовых эффектов Bestgen сначала выполни bun "${motion.helper}" list. Команда показывает ID эффектов и ID сцен. Для применения используй bun "${motion.helper}" apply preset <scene> <effect> [duration] [easing]. ${scene ? "" : `Для перехода: bun "${motion.helper}" apply transition <incomingScene> <outgoingScene> <effect> [duration] [easing]. `}Передавай фактические ID из списка, без угловых скобок. Допустимые кривые linear, smooth, ease-out. Длительность в секундах. Для удаления передай none вместо ID эффекта. Команда меняет index.html рабочей копии. Используй её для встроенных эффектов по просьбе автора.`
         : null,
       narrate
         ? `Подготовь композицию по просьбе автора. В narration.md должен быть только текст диктора. На ключевых клипах в index.html задай числовой data-start и data-bestgen-cue с уникальной фразой целиком из текста диктора в том же порядке. Для смены сцен размести соседние клипы вплотную на одной дорожке. Bestgen озвучит итоговый текст и синхронизирует события.${exportVideo ? " Затем Bestgen экспортирует MP4." : ""}${options.duration ? ` Хронометраж ${options.duration} с.` : ""}`
@@ -419,7 +430,7 @@ async function runAgent(
       }
     }
     trackChangedMessages(chat, changed);
-    await voice?.close();
+    await Promise.all([voice?.close(), motion?.close()]);
   });
 
   if (narrate) await createNarration(workspace, options.duration);
