@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, realpath, stat } from "node:fs/promises";
-import { basename, isAbsolute, parse, relative } from "node:path";
+import { basename, isAbsolute, parse } from "node:path";
 import { z } from "@hono/zod-openapi";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField, saveBriefField } from "../video-brief/brief.service";
@@ -123,12 +123,13 @@ export async function readMaterial(
   if (!asset) throw new Error("Материал не найден.");
   if (options && asset.version !== options.version)
     throw new Error("Версия материала изменилась. Выберите его заново.");
-  const source = projectPath(root, storage(collectionId, asset));
+  const canonicalRoot = await realpath(root);
+  const source = projectPath(canonicalRoot, storage(collectionId, asset));
   const file = await lstat(source);
   if (!file.isFile()) throw new Error("Версия материала недоступна.");
   if (options && file.size > options.maxBytes)
     throw new Error("Выберите логотип размером до 2 МБ.");
-  const resolved = projectPath(root, relative(root, await realpath(source)));
+  const resolved = projectPath(canonicalRoot, await realpath(source));
   const bytes = await readFile(resolved);
   if (createHash("sha256").update(bytes).digest("hex") !== asset.version)
     throw new Error("Файл библиотеки не совпадает с опубликованной версией.");

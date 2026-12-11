@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const internalPaths = new Set([".git", ".bestgen", ".bestgen-library", "node_modules"]);
 export function isProjectInput(name: string) {
@@ -20,6 +20,7 @@ export function projectPath(folder: string, file: string) {
     local === ".." ||
     local.startsWith("../") ||
     local.startsWith("..\\") ||
+    isAbsolute(local) ||
     /^[a-z]:/i.test(local)
   )
     throw new Error("Файл находится вне проекта.");

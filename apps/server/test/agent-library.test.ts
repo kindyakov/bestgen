@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assistantStream } from "../src/features/agent-turns/assistant-stream";
@@ -48,30 +48,46 @@ test("undo handles binary files and requires confirmation after a newer manual e
   }
 });
 
-test("a project keeps its own copy until the selected material is explicitly reapplied", async () => {
-  const folder = await mkdtemp(join(tmpdir(), "bestgen-collection-"));
-  try {
-    const library = join(folder, "library");
-    const project = join(folder, "project");
-    await mkdir(project);
-    const collection = await createCollection(library, "Рабочий стиль");
-    const one = await putMaterial(
-      library,
-      collection.id,
-      "style.md",
-      "style",
-      Buffer.from("Синий"),
-    );
-    const copied = await copyMaterial(library, project, collection.id, one.id);
-    await putMaterial(library, collection.id, "style.md", "style", Buffer.from("Зелёный"), one.id);
-    expect(await readFile(join(project, copied.path), "utf8")).toBe("Синий");
-    await copyMaterial(library, project, collection.id, one.id);
-    expect(await readFile(join(project, copied.path), "utf8")).toBe("Зелёный");
-    expect(await readFile(join(project, "design.md"), "utf8")).toBe("Зелёный");
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
-});
+test.each([
+  { path: "direct", alias: false },
+  { path: "directory alias", alias: true },
+])(
+  "a project keeps its own copy until the selected material is explicitly reapplied ($path)",
+  async ({ alias }) => {
+    const folder = await mkdtemp(join(tmpdir(), "bestgen-collection-"));
+    try {
+      const storage = join(folder, "library");
+      await mkdir(storage);
+      const library = alias ? join(folder, "library-alias") : storage;
+      if (alias) await symlink(storage, library, process.platform === "win32" ? "junction" : "dir");
+      const project = join(folder, "project");
+      await mkdir(project);
+      const collection = await createCollection(library, "Рабочий стиль");
+      const one = await putMaterial(
+        library,
+        collection.id,
+        "style.md",
+        "style",
+        Buffer.from("Синий"),
+      );
+      const copied = await copyMaterial(library, project, collection.id, one.id);
+      await putMaterial(
+        library,
+        collection.id,
+        "style.md",
+        "style",
+        Buffer.from("Зелёный"),
+        one.id,
+      );
+      expect(await readFile(join(project, copied.path), "utf8")).toBe("Синий");
+      await copyMaterial(library, project, collection.id, one.id);
+      expect(await readFile(join(project, copied.path), "utf8")).toBe("Зелёный");
+      expect(await readFile(join(project, "design.md"), "utf8")).toBe("Зелёный");
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  },
+);
 
 test("speech uses the saved text, reports a rejected call and accepts a retry", async () => {
   let requests = 0;
