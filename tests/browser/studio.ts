@@ -45,7 +45,9 @@ async function fixtureResponse(
 ): Promise<Response> {
   if (
     request.method() === "GET" &&
-    (path === "/projects/templates" || path.startsWith("/projects/templates/"))
+    (path === "/motion" ||
+      path === "/projects/templates" ||
+      path.startsWith("/projects/templates/"))
   ) {
     return api.request(path + new URL(request.url()).search);
   }
