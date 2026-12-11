@@ -279,8 +279,11 @@ export function registerChatRoutes(api: OpenAPIHono) {
     const id = c.req.param("id");
     const project = findProject(id);
     if (!engine.success || !project) return c.notFound();
-    const issue = await chatAgentIssue(engine.data);
-    if (issue) return c.json({ message: issue }, 409);
+    // Codex can still show the fallback catalog. Sending requires a working login.
+    if (engine.data !== "codex") {
+      const issue = await chatAgentIssue(engine.data);
+      if (issue) return c.json({ message: issue }, 409);
+    }
     try {
       return c.json(await chatAgentOptions(id, engine.data, project.folder));
     } catch {

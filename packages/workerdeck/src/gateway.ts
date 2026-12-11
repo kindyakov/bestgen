@@ -25,9 +25,9 @@ export function agentWorkspace(projectId: string, engine: "codex" | "claude") {
   return join(runspaces, `${projectId}-${engine}`);
 }
 
-function codexBinary() {
-  if (useInstalledAgents) return installedAgent("codex");
-  if (process.env.BESTGEN_CODEX_PATH) return process.env.BESTGEN_CODEX_PATH;
+export function codexBinary() {
+  const installed = installedAgent("codex");
+  if (installed || useInstalledAgents || process.env.BESTGEN_CODEX_PATH) return installed;
   if (process.platform !== "win32" || process.arch !== "x64") return undefined;
   try {
     const require = createRequire(entry);
