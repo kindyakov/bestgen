@@ -16,8 +16,17 @@ try {
     }
 
     $curl = Join-Path $env:SystemRoot 'System32/curl.exe'
-    & $curl --disable --fail --location --silent --show-error --proto '=https,http' --proto-redir '=https' `
-        --connect-timeout 20 --max-time 1200 --retry 2 --retry-max-time 1200 --output $Archive -- $Url
+    $downloadArgs = @(
+        '--disable', '--fail', '--location', '--silent', '--show-error', '--proto', '=https,http',
+        '--proto-redir', '=https', '--connect-timeout', '20', '--max-time', '1200',
+        '--retry', '2', '--retry-max-time', '1200', '--output', $Archive, '--', $Url
+    )
+    & $curl @downloadArgs
+    if ($LASTEXITCODE -in 18, 56) {
+        Write-Output "The download was interrupted (curl exit code $LASTEXITCODE). Retrying from the beginning."
+        Start-Sleep -Seconds 1
+        & $curl @downloadArgs
+    }
     if ($LASTEXITCODE -ne 0) { throw "Download failed (curl exit code $LASTEXITCODE)." }
     $algorithm = [Security.Cryptography.SHA256]::Create()
     try {
