@@ -41,6 +41,63 @@ if (process.platform !== "win32" || process.arch !== "x64") {
   throw new Error("Установщик Bestgen собирается на Windows x64.");
 }
 
+const keepStage = process.argv.includes("--stage-only");
+const signing = keepStage ? undefined : await windowsSigning();
+
+async function windowsSigning() {
+  const tool = env.BESTGEN_WINDOWS_SIGNTOOL;
+  const dlib = env.BESTGEN_WINDOWS_SIGNING_DLIB;
+  const metadata = env.BESTGEN_WINDOWS_SIGNING_METADATA;
+  const thumbprint = env.BESTGEN_WINDOWS_CERTIFICATE_THUMBPRINT?.trim();
+  if (tool || dlib || metadata) {
+    if (!tool || !dlib || !metadata || thumbprint) {
+      throw new Error(
+        "Укажите либо полную конфигурацию Artifact Signing, либо отпечаток сертификата.",
+      );
+    }
+    for (const path of [tool, dlib, metadata]) {
+      if (!(await Bun.file(path).exists())) {
+        throw new Error(`Отсутствует файл конфигурации подписи Windows: ${path}`);
+      }
+    }
+    return {
+      signCommand: {
+        cmd: resolve(tool),
+        args: [
+          "sign",
+          "/fd",
+          "SHA256",
+          "/tr",
+          "http://timestamp.acs.microsoft.com",
+          "/td",
+          "SHA256",
+          "/d",
+          "Bestgen",
+          "/dlib",
+          resolve(dlib),
+          "/dmdf",
+          resolve(metadata),
+          "%1",
+        ],
+      },
+    };
+  }
+  if (thumbprint) {
+    if (!/^[\da-f]{40}$/i.test(thumbprint)) {
+      throw new Error("Ожидался отпечаток сертификата Windows из 40 шестнадцатеричных символов.");
+    }
+    return {
+      certificateThumbprint: thumbprint,
+      digestAlgorithm: "sha256",
+      timestampUrl: "http://timestamp.digicert.com",
+      tsp: true,
+    };
+  }
+  if (env.BESTGEN_REQUIRE_WINDOWS_SIGNATURE === "1") {
+    throw new Error("Для релизной сборки Bestgen требуется настроить подпись Windows.");
+  }
+}
+
 async function run(args: [string, ...string[]], cwd: string, commandEnv = env) {
   const child = Bun.spawn(args, { cwd, env: commandEnv, stdout: "inherit", stderr: "inherit" });
   const code = await child.exited;
@@ -205,7 +262,6 @@ const assets = join(release, "desktop-assets");
 await mkdir(assets, { recursive: true });
 // Isolated Bun dependencies can exceed the Windows path limit under a nested checkout.
 const stage = await mkdtemp(join(tmpdir(), stagePrefix));
-const keepStage = process.argv.includes("--stage-only");
 try {
   const build = join(stage, "build");
   const runtime = join(stage, "runtime");
@@ -284,6 +340,7 @@ try {
         version,
         bundle: {
           windows: {
+            ...signing,
             nsis: { installerHooks: hooks, template: await writeDesktopNsisTemplate(stage) },
           },
         },
@@ -309,10 +366,25 @@ try {
       dirname(tauri),
       { ...env, CARGO_TARGET_DIR: target },
     );
-    const bundles = join(target, "x86_64-pc-windows-msvc/release/bundle/nsis");
+    const binaries = join(target, "x86_64-pc-windows-msvc/release");
+    const bundles = join(binaries, "bundle/nsis");
     const [installer, ...otherInstallers] = new Bun.Glob("*.exe").scanSync(bundles);
     if (!installer || otherInstallers.length)
       throw new Error("Ожидался один NSIS-установщик Bestgen.");
+    if (signing) {
+      for (const file of [join(binaries, "bestgen.exe"), join(bundles, installer)]) {
+        await run(
+          [
+            "pwsh.exe",
+            "-NoProfile",
+            "-File",
+            join(root, "scripts/verify-windows-signature.ps1"),
+            file,
+          ],
+          root,
+        );
+      }
+    }
     const output = join(release, "Bestgen-windows-x64-setup.exe");
     await copyFile(join(bundles, installer), output);
     await Bun.write(`${output}.sha256`, `${await sha256(output)}  ${basename(output)}\n`);

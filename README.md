@@ -10,9 +10,21 @@ Bestgen — локальная видеостудия для Windows. Откро
 
 ## Запуск готовой сборки
 
-В [выпуске v0.1.0-preview.4](https://github.com/kindyakov/bestgen/releases/tag/v0.1.0-preview.4) доступны ZIP для Windows x64 и его контрольная сумма SHA-256. Инструкция для архива приведена ниже.
+Выберите выпуск и скачайте `Bestgen-windows-x64-setup.exe` из раздела **Assets**. [Официальные выпуски Bestgen на GitHub](https://github.com/kindyakov/bestgen/releases)
 
-Если в выбранном выпуске есть `Bestgen-windows-x64-setup.exe`, запустите установщик и откройте Bestgen из меню «Пуск». Во время установки нужен интернет. Установщик сам скачает из выбранного выпуска комплект с Bun, FFmpeg, FFprobe и браузером для рендера. Для обновления запустите установщик новой версии.
+SmartScreen может показывать «Неизвестный издатель» для предварительных выпусков без цифровой подписи. Чтобы проверить скачанный файл, откройте PowerShell в папке с установщиком и выполните команду. Сравните значение `Hash` с первым значением в файле `Bestgen-windows-x64-setup.exe.sha256` из того же выпуска.
+
+```powershell
+Get-FileHash -LiteralPath .\Bestgen-windows-x64-setup.exe -Algorithm SHA256
+```
+
+Если для выпуска есть аттестация GitHub, проверьте через GitHub CLI, что установщик собран workflow Bestgen.
+
+```powershell
+gh attestation verify .\Bestgen-windows-x64-setup.exe --repo kindyakov/bestgen --signer-workflow kindyakov/bestgen/.github/workflows/windows.yml
+```
+
+Запустите проверенный установщик и откройте Bestgen из меню «Пуск». Во время установки нужен интернет. Установщик сам скачает из выбранного выпуска комплект с Bun, FFmpeg, FFprobe и браузером для рендера. Для обновления запустите установщик новой версии.
 
 Для чата установите Codex или Claude Code отдельно и войдите в аккаунт. Установщик Bestgen не включает эти CLI. Ключ облачной озвучки вводится в настройках Bestgen. [Чат и озвучка](apps/studio/README.md#экспорт-и-озвучка)
 

@@ -7,6 +7,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$signatureCheck = Join-Path $PSScriptRoot '../../scripts/verify-windows-signature.ps1'
+if ($env:BESTGEN_REQUIRE_WINDOWS_SIGNATURE -eq '1') {
+    & $signatureCheck $Installer
+}
 $Destination = [IO.Path]::GetFullPath($Destination)
 if (Test-Path -LiteralPath $Destination) { throw 'The smoke test destination already exists.' }
 
@@ -75,6 +79,10 @@ try {
         if (Test-Path -LiteralPath $uninstallKey) { throw 'Failed download registered Bestgen.' }
     }
     Invoke-Setup 'runtime'
+    if ($env:BESTGEN_REQUIRE_WINDOWS_SIGNATURE -eq '1') {
+        & $signatureCheck (Join-Path $Destination 'bestgen.exe')
+        & $signatureCheck (Join-Path $Destination 'uninstall.exe')
+    }
     foreach ($name in 'bun.exe', 'chrome/chrome-headless-shell.exe', 'ffmpeg/bin/ffmpeg.exe', 'ffmpeg/bin/ffprobe.exe') {
         if (-not (Test-Path -LiteralPath (Join-Path $runtime $name) -PathType Leaf)) {
             throw "Downloaded runtime is missing $name."

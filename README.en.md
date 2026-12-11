@@ -10,7 +10,25 @@ Bestgen is a local video studio for Windows. Start with a project folder, descri
 
 ## Run a Windows release
 
-The [v0.1.0-preview.4 release](https://github.com/kindyakov/bestgen/releases/tag/v0.1.0-preview.4) includes a Windows x64 ZIP and its SHA-256 checksum. Download `Bestgen-windows-x64.zip`, extract it and open PowerShell in the extracted folder. Install the Bun version specified in the archive’s `package.json`. The first launch requires access to the npm registry.
+Choose a release and download `Bestgen-windows-x64-setup.exe` from **Assets**. [Official Bestgen releases on GitHub](https://github.com/kindyakov/bestgen/releases)
+
+SmartScreen may display “Unknown publisher” for unsigned preview releases. To verify the download, open PowerShell in the folder containing the installer and run the command below. Compare `Hash` with the first value in `Bestgen-windows-x64-setup.exe.sha256` from the same release.
+
+```powershell
+Get-FileHash -LiteralPath .\Bestgen-windows-x64-setup.exe -Algorithm SHA256
+```
+
+For releases with a GitHub attestation, use the GitHub CLI to verify that the Bestgen workflow built the installer.
+
+```powershell
+gh attestation verify .\Bestgen-windows-x64-setup.exe --repo kindyakov/bestgen --signer-workflow kindyakov/bestgen/.github/workflows/windows.yml
+```
+
+Run the verified installer and open Bestgen from the Start menu. Setup needs an internet connection to download Bun, FFmpeg, FFprobe and the rendering browser from that release. To update, run the newer installer.
+
+### Run from the ZIP
+
+Download `Bestgen-windows-x64.zip` from the release, extract it and open PowerShell in the extracted folder. Install the Bun version specified in the archive’s `package.json`. The first launch requires access to the npm registry.
 
 ```powershell
 bun install --frozen-lockfile
@@ -18,8 +36,6 @@ bun scripts/start.ts
 ```
 
 Open the [local studio](http://127.0.0.1:3030/). The API listens on `127.0.0.1:4310`. For MP4 export, add FFmpeg and FFprobe to `PATH` or set `BESTGEN_FFMPEG_DIR` to their folder.
-
-If your chosen [release](https://github.com/kindyakov/bestgen/releases) includes `Bestgen-windows-x64-setup.exe`, run the installer and open Bestgen from the Start menu. Setup needs an internet connection to download Bun, FFmpeg, FFprobe and the rendering browser from that release. To update, run the newer installer.
 
 ## Make your first video
 

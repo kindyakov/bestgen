@@ -45,6 +45,14 @@ function Save-Assets([string[]] $requested) {
     }
 }
 
+function Test-BuildProvenance([string[]] $requested) {
+    foreach ($name in $requested) {
+        gh attestation verify (Join-Path $download $name) --repo $repo `
+            --signer-workflow "$repo/.github/workflows/windows.yml" `
+            --source-ref "refs/tags/$tag" --source-digest $env:GITHUB_SHA
+    }
+}
+
 function Test-NetworkSetup([switch] $Published) {
     $token = $env:GH_TOKEN
     Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
@@ -71,6 +79,7 @@ if ($release.draft) {
         }
     }
     Save-Assets $names
+    Test-BuildProvenance @($archive, $setup, $runtime)
     foreach ($name in @($archive, $setup)) {
         $expected = ((Get-Content -Raw -LiteralPath (Join-Path $download "$name.sha256")).Trim() -split '\s+')[0]
         if ((Get-FileHash -LiteralPath (Join-Path $download $name) -Algorithm SHA256).Hash -ne $expected) {
@@ -87,6 +96,7 @@ try {
     $version = [Uri]::EscapeDataString($tag)
     curl.exe --fail --silent --show-error --location --retry 3 --connect-timeout 20 --max-time 120 `
         --output (Join-Path $download $setup) "https://github.com/$repo/releases/download/$version/$setup"
+    Test-BuildProvenance $setup
     Test-NetworkSetup -Published
 } catch {
     if ($promoted) {
