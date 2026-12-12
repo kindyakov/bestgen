@@ -20,6 +20,7 @@ import { ProjectPicker } from "@/features/projects/project-picker";
 import type { BriefField } from "@/shared/api/brief";
 import {
   pickProjectFolder,
+  refreshProject,
   requestCreateVariant,
   requestDeleteVariant,
   requestProject,
@@ -32,7 +33,6 @@ import { ActionButton } from "@/shared/ui/action-button";
 import { ProjectDocumentDialogs } from "./project-document-dialogs";
 import { SettingsDrawer } from "./settings-drawer";
 import { StudioLoader } from "./studio-loader";
-import { browserVideoPreview, isYandexBrowser } from "./video-preview";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import { restoreWorkspace, useWorkspaceStore } from "./workspace-store";
 
@@ -63,13 +63,101 @@ export function EditorScreen() {
   const markStartupPart = useCallback((part: StartupPart) => {
     setStartup((current) => (current[part] ? current : { ...current, [part]: true }));
   }, []);
-  const updateCurrentProject = useCallback((updated: OpenProject) => {
-    setProject((current) => (current?.projectId === updated.projectId ? updated : current));
-  }, []);
   const projectId = project?.projectId;
   const folder = project?.folder;
-  const revision = project?.revision;
-  const watchPreview = Boolean(browserVideoPreview(project?.videoPreviewUrl));
+  const [watchError, setWatchError] = useState("");
+  const [reloading, setReloading] = useState(false);
+  const refresh = useRef<(manual: boolean) => void>(null);
+  const updateCurrentProject = useCallback(
+    (updated: OpenProject) => {
+      if (updated.projectId === projectId) refresh.current?.(false);
+    },
+    [projectId],
+  );
+
+  useEffect(() => {
+    if (!projectId || !folder) return;
+    const controller = new AbortController();
+    let changes: EventSource;
+    let reconnect: number | undefined;
+    let inFlight: AbortController | undefined;
+    const scheduleReconnect = () => {
+      window.clearTimeout(reconnect);
+      reconnect = window.setTimeout(() => request(false), 3000);
+    };
+    const subscribe = () => {
+      window.clearTimeout(reconnect);
+      changes = new EventSource(`/api/bestgen/projects/${projectId}/watch`);
+      changes.onmessage = () => request(false);
+      changes.onerror = () => {
+        // A server restart clears the project registry. Reopen before retrying a closed stream.
+        if (changes.readyState === EventSource.CLOSED) scheduleReconnect();
+      };
+    };
+    let retryPlayer = false;
+    let pending = false;
+    let reading = false;
+    // Save responses and file events can arrive out of order. Only publish a
+    // disk snapshot if no other update arrived during the read.
+    const readLatest = async () => {
+      reading = true;
+      while (pending && !controller.signal.aborted) {
+        pending = false;
+        try {
+          inFlight = new AbortController();
+          const signal = AbortSignal.any([
+            controller.signal,
+            inFlight.signal,
+            AbortSignal.timeout(30000),
+          ]);
+          const next = await refreshProject(folder, signal);
+          if (controller.signal.aborted || pending) continue;
+          if (next.projectId !== projectId)
+            throw new Error("Папка проекта изменилась. Откройте её заново.");
+          if (changes.readyState === EventSource.CLOSED) subscribe();
+          setWatchError("");
+          setProject((current) =>
+            current?.projectId === projectId && current.revision !== next.revision ? next : current,
+          );
+          if (retryPlayer) setPreviewAttempt((value) => value + 1);
+        } catch (error) {
+          if (!controller.signal.aborted && !pending) {
+            if (changes.readyState === EventSource.CLOSED) scheduleReconnect();
+            setWatchError(
+              error instanceof Error && error.name !== "TimeoutError"
+                ? error.message
+                : "Не удалось обновить предпросмотр. Попробуйте ещё раз.",
+            );
+          }
+        } finally {
+          inFlight = undefined;
+        }
+      }
+      reading = false;
+      if (retryPlayer && !controller.signal.aborted) setReloading(false);
+      retryPlayer = false;
+    };
+    const request = (manual: boolean) => {
+      if (controller.signal.aborted) return;
+      if (manual) {
+        inFlight?.abort();
+        retryPlayer = true;
+        setProblem("");
+        setReloading(true);
+      }
+      pending = true;
+      if (!reading) void readLatest();
+    };
+    refresh.current = request;
+    subscribe();
+    return () => {
+      window.clearTimeout(reconnect);
+      changes.close();
+      controller.abort();
+      refresh.current = null;
+    };
+  }, [projectId, folder]);
+
   const openingWorkspace =
     Boolean(projectId) && !startupElapsed && !(startup.preview && startup.timeline && startup.chat);
   const showStartup = restoring || openingWorkspace || (!project && pending === "project");
@@ -79,29 +167,6 @@ export function EditorScreen() {
     const timer = window.setTimeout(() => setStartupElapsed(true), workspaceLoadingWindow);
     return () => window.clearTimeout(timer);
   }, [openingWorkspace, restoring]);
-
-  useEffect(() => {
-    if (!watchPreview || !projectId || !folder) return;
-    const changes = new EventSource(`/api/bestgen/projects/${projectId}/watch`);
-    let active = true;
-    let latest = 0;
-    changes.onmessage = () => {
-      const request = ++latest;
-      void requestProject(folder)
-        .then((updated) => {
-          if (active && request === latest && updated.revision !== revision) {
-            setProject((current) =>
-              current?.projectId === projectId && current.revision === revision ? updated : current,
-            );
-          }
-        })
-        .catch(() => undefined);
-    };
-    return () => {
-      active = false;
-      changes.close();
-    };
-  }, [watchPreview, projectId, folder, revision]);
 
   useEffect(() => {
     const restore = new AbortController();
@@ -154,6 +219,8 @@ export function EditorScreen() {
     try {
       const opened = await request();
       setProject(opened);
+      setWatchError("");
+      setReloading(false);
       setPicker(false);
       setPreviewAttempt((attempt) => attempt + 1);
       rememberFolder(opened.folder, opened.variant?.projectFolder);
@@ -315,10 +382,10 @@ export function EditorScreen() {
               previewAttempt={previewAttempt}
               folders={folders}
               openProjectAction={openProjectAction}
-              refreshing={pending === "project" && !picker}
-              reloadError={picker ? "" : problem}
+              refreshing={reloading || (pending === "project" && !picker)}
+              reloadError={picker ? "" : problem || watchError}
               onStartupPart={markStartupPart}
-              onReload={() => loadProject(project.folder)}
+              onReload={() => refresh.current?.(true)}
               onOpen={loadProject}
             />
           )}
@@ -352,9 +419,7 @@ function Workspace({
   onReload: () => void;
   onOpen: (folder: string) => void;
 }) {
-  const resumeAt = useRef(0);
   const previewAudio = useRef({ volume: 100, muted: false });
-  const resumePick = useRef<{ hfId?: string; id: string | null; properties: boolean } | null>(null);
   const [player, setPlayer] = useState<HyperframesPlayer | null>(null);
   const [openedDocument, setOpenedDocument] = useState<BriefField>();
   const [scene, setScene] = useState<SceneFocus>();
@@ -393,14 +458,9 @@ function Workspace({
               className="flex min-w-0 flex-col p-0 max-lg:flex-none! lg:min-h-0"
             >
               <PreviewPane
-                key={
-                  isYandexBrowser() ? project.projectId : `${project.revision}/${previewAttempt}`
-                }
                 project={project}
                 attempt={previewAttempt}
                 onUpdated={onUpdated}
-                resumePick={resumePick}
-                resumeAt={resumeAt}
                 audio={previewAudio}
                 onPlayer={setPlayer}
                 onStartupPart={onStartupPart}

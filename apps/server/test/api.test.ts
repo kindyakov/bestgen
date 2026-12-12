@@ -31,26 +31,18 @@ test("the published API describes the local health endpoint", async () => {
   expect(await response.json()).toEqual({ status: "ok" });
 });
 
-test("the published API describes WebM status and project file events", async () => {
+test("the published API describes HTML preview and project file events", async () => {
   const document = await (await api.request("/openapi.json")).json();
   const preview = document.paths["/preview/{projectId}/{revision}/{file}"].get;
 
-  expect(preview.parameters).toContainEqual(
+  expect(preview.parameters).not.toContainEqual(
     expect.objectContaining({ name: "status", in: "query", required: false }),
   );
   expect(preview.responses["200"].content).toMatchObject({
     "text/html": { schema: { type: "string" } },
-    "video/webm": { schema: { type: "string", format: "binary" } },
-    "application/json": {
-      schema: { required: ["status"], properties: { status: { enum: ["ready"] } } },
-    },
     "*/*": { schema: { type: "string", format: "binary" } },
   });
-  expect(preview.responses["202"].content).toMatchObject({
-    "application/json": {
-      schema: { required: ["status"], properties: { status: { enum: ["preparing"] } } },
-    },
-  });
+  expect(preview.responses["202"]).toBeUndefined();
 
   const watch = document.paths["/projects/{id}/watch"].get;
   expect(watch.responses["200"].content).toMatchObject({

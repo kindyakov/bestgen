@@ -88,11 +88,13 @@ export async function openProject(
     template = "starter",
     templateConfig,
     save,
+    refreshOnly = false,
   }: {
     format?: ProjectFormat;
     template?: ProjectTemplateId;
     templateConfig?: ProjectTemplateConfig;
     save?: CompositionSave;
+    refreshOnly?: boolean;
   } = {},
 ) {
   if (
@@ -113,8 +115,7 @@ export async function openProject(
     throw new ProjectError(400, "Выберите папку проекта внутри диска.");
   }
   const index = join(root, "index.html");
-  const entries = await readdir(root);
-  if (entries.length === 0) {
+  if (!refreshOnly && (await readdir(root)).length === 0) {
     try {
       await writeFile(index, await renderProjectTemplate(template, format, templateConfig), {
         flag: "wx",
@@ -135,15 +136,17 @@ export async function openProject(
   }
   const projectId = createHash("sha256").update(root).digest("hex");
   try {
-    await Promise.all(
-      Object.values(briefFiles).map(async (name) => {
-        try {
-          await writeFile(join(root, name), "", { flag: "wx" });
-        } catch (error) {
-          if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
-        }
-      }),
-    );
+    if (!refreshOnly)
+      await Promise.all(
+        Object.values(briefFiles).map(async (name) => {
+          try {
+            await writeFile(join(root, name), "", { flag: "wx" });
+          } catch (error) {
+            if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
+              throw error;
+          }
+        }),
+      );
     const composition = await publishComposition(projectId, root, { save });
     const child = projectVariant(root);
     const name = await readVariantName(root, child?.name ?? defaultVariantName);

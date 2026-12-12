@@ -71,7 +71,7 @@ export function registerMotionRoutes(api: OpenAPIHono) {
       const updated = applyCompositionMotion(source, change);
       if (preview) {
         const result = await publishComposition(projectId, snapshot, { draftHtml: updated });
-        return c.json({ ...current, ...result, videoPreviewUrl: undefined });
+        return c.json({ ...current, ...result });
       }
       const savingAt = performance.now();
       if (!(await writeProjectFile(project.folder, "index.html", updated, source)))

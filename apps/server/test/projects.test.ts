@@ -591,6 +591,25 @@ test("a new landscape project keeps its authored dimensions when reopened", asyn
   }
 });
 
+test("automatic refresh never creates a starter composition or missing briefs", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-refresh-"));
+  try {
+    const refresh = () =>
+      api.request("/projects/open", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ folder, refreshOnly: true }),
+      });
+    expect((await refresh()).status).toBe(409);
+    expect(await readdir(folder)).toEqual([]);
+    await writeFile(join(folder, "index.html"), projectTemplateComposition("title", "16:9"));
+    expect((await refresh()).status).toBe(200);
+    expect(await readdir(folder)).toEqual(["index.html"]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 test("canvas preview skips static volume scans but keeps scripted audio automation", async () => {
   const folder = await mkdtemp(join(tmpdir(), "bestgen-canvas-audio-"));
   try {
@@ -598,20 +617,29 @@ test("canvas preview skips static volume scans but keeps scripted audio automati
       join(folder, "voice.wav"),
       Buffer.from("UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==", "base64"),
     );
-    const preview = async (script: string) => {
+    const preview = async (script: string, marker: string) => {
       const source = `<!doctype html><html><head></head><body>
         <main data-composition-id="main" data-start="0" data-duration="2" data-width="1280" data-height="720">
-          <canvas data-bestgen-video-preview></canvas>
+          <canvas ${marker}></canvas>
           <audio id="voice" src="./voice.wav" data-volume="1" data-start="0" data-duration="2"></audio>
         </main><script>window.__timelines = { main: { duration: () => 2, seek(t) { ${script} } } };</script></body></html>`;
       await writeFile(join(folder, "index.html"), source);
       const project = await (await open(folder)).json();
       expect(await readFile(join(folder, "index.html"), "utf8")).toBe(source);
-      return (await api.request(project.previewUrl.replace("/api/bestgen", ""))).text();
+      expect(project).not.toHaveProperty("videoPreviewUrl");
+      const path = project.previewUrl.replace("/api/bestgen", "");
+      expect(
+        (await api.request(path.replace("index.html", ".bestgen-preview.webm?status=1"))).status,
+      ).toBe(404);
+      return (await api.request(path)).text();
     };
     const skip = "window.__HF_RENDER_CAPTURE_MODE=true;";
-    expect(await preview("")).toContain(skip);
-    expect(await preview('document.querySelector("audio").volume = 0.5')).not.toContain(skip);
+    for (const marker of ["", "data-bestgen-video-preview"]) {
+      expect(await preview("", marker)).toContain(skip);
+      expect(await preview('document.querySelector("audio").volume = 0.5', marker)).not.toContain(
+        skip,
+      );
+    }
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

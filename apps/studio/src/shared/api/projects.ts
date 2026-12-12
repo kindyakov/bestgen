@@ -55,6 +55,11 @@ export async function requestProject(
   return projectRequest<OpenProject>("open", body, signal);
 }
 
+export function refreshProject(folder: string, signal: AbortSignal) {
+  const body: OpenProjectBody = { folder, refreshOnly: true };
+  return projectRequest<OpenProject>("open", body, signal);
+}
+
 export async function requestProjectTemplates(signal: AbortSignal) {
   return (await projectRequest<ProjectTemplates>("templates", undefined, signal)).templates;
 }
@@ -79,4 +84,13 @@ export function requestRenameVariant(id: string, name: string) {
 
 export function requestDeleteVariant(id: string) {
   return projectRequest<OpenProject>(`${id}/variant`, undefined, undefined, "DELETE");
+}
+
+export function reportPreviewReady(projectId: string, revision: string, loadMs: number) {
+  void fetch(`/api/bestgen/preview/${projectId}/${revision}/player-ready`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode: "html", loadMs }),
+    keepalive: true,
+  }).catch(() => undefined);
 }

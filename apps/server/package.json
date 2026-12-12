@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun --watch src/index.ts",
-    "build": "bun build src/index.ts --target bun --external @bestgen/hyperframes/compiler --external @bestgen/hyperframes/render --external @bestgen/hyperframes/preview-video --external @bestgen/hyperframes/media --external @bestgen/hyperframes/editing --external @bestgen/workerdeck --external @bestgen/logging --outdir dist",
+    "build": "bun build src/index.ts --target bun --external @bestgen/hyperframes/compiler --external @bestgen/hyperframes/render --external @bestgen/hyperframes/media --external @bestgen/hyperframes/editing --external @bestgen/workerdeck --external @bestgen/logging --outdir dist",
     "provider:types": "openapi-typescript"
   },
   "dependencies": {

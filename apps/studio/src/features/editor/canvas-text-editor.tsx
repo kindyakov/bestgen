@@ -7,12 +7,14 @@ import { ActionButton } from "@/shared/ui/action-button";
 export function CanvasTextEditor({
   target,
   text,
+  conflict,
   project,
   onClose,
   onUpdated,
 }: {
   target: CanvasTarget;
   text: string;
+  conflict: boolean;
   project: OpenProject;
   onClose: () => void;
   onUpdated: (project: OpenProject) => void;
@@ -29,7 +31,7 @@ export function CanvasTextEditor({
   }, []);
 
   async function save() {
-    if (inFlight.current || value === text) return;
+    if (inFlight.current || conflict || value === text) return;
     inFlight.current = true;
     setSaving(true);
     setError("");
@@ -73,7 +75,12 @@ export function CanvasTextEditor({
           className="w-full rounded-md border border-edge bg-canvas px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-focus"
         />
       </label>
-      {error && (
+      {conflict && !saving && (
+        <p role="alert" className="text-xs text-danger">
+          Проект изменился. Скопируйте свой текст и нажмите «Отмена», чтобы открыть новую версию.
+        </p>
+      )}
+      {error && !conflict && (
         <p role="alert" className="text-xs text-danger">
           {error}
         </p>
@@ -82,7 +89,11 @@ export function CanvasTextEditor({
         <ActionButton intent="quiet" disabled={saving} onClick={onClose}>
           Отмена
         </ActionButton>
-        <ActionButton type="submit" intent="primary" disabled={saving || value === text}>
+        <ActionButton
+          type="submit"
+          intent="primary"
+          disabled={saving || conflict || value === text}
+        >
           {saving ? "Сохраняем…" : "Сохранить текст"}
         </ActionButton>
       </div>
