@@ -127,6 +127,8 @@ async function fixtureResponse(
       body: form,
     });
   }
+  if (request.method() === "GET" && path.endsWith("/narration/pending"))
+    return Response.json({ pending: null, canTranscribe: false });
   const refreshCatalog = request.method() === "POST" && path === "/narration/settings/catalog";
   if ((request.method() === "GET" && path === "/narration/settings") || refreshCatalog) {
     if (refreshCatalog)
@@ -256,14 +258,15 @@ async function agentScript(entry: string) {
   return script.text();
 }
 
-async function checkNarrationKey(browser: Browser) {
+export async function checkNarrationKey(browser: Browser) {
+  const content = await agentScript("narration-agent.tsx");
   const page = await browser.newPage();
   try {
     await page.setContent('<div id="app"></div>');
-    await page.addScriptTag({ content: await agentScript("narration-agent.tsx"), type: "module" });
+    await page.addScriptTag({ content, type: "module" });
     await page.waitForSelector('input[type="password"]');
     const press = (label: string) =>
-      page.evaluate((name) => Reflect.get(window, "pressNarrationButton")(name), label);
+      page.evaluate((name) => Reflect.get(window, "actOnNarration")(name), label);
     assert.deepEqual(await press("Удалить ключ"), { ok: true, requests: [] });
     assert.deepEqual(await press("Подтвердить удаление"), { ok: false, requests: [] });
     await page.evaluate(() => {
@@ -279,6 +282,77 @@ async function checkNarrationKey(browser: Browser) {
     assert.equal(await page.$("text/Удалить ключ"), null);
     process.stdout.write(
       "PASS Narration key removal needs approval and reveals environment fallback\n",
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+export async function checkGemini(browser: Browser) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(12000);
+  const content = await agentScript("narration-agent.tsx");
+  try {
+    await page.setContent('<body data-provider="gemini"><div id="app"></div></body>');
+    await page.addScriptTag({ content, type: "module" });
+    await page.waitForSelector('input[type="password"]');
+    assert.ok(await page.$('a[href="https://aistudio.google.com/apikey"]'));
+    const model = 'input[placeholder="По умолчанию"]';
+    await page.click('button[aria-label="Показать подсказки моделей"]');
+    await page.waitForSelector("text/Gemini 3.8 Flash-Lite TTS");
+    await page.click("text/Gemini 3.8 Flash-Lite TTS");
+    assert.equal(
+      await page.$eval(model, (input) => (input as HTMLInputElement).value),
+      "gemini-3.8-flash-lite-tts",
+    );
+    await page.click('button[aria-label="Показать подсказки голосов"]');
+    await page.waitForSelector("text/Puck");
+    await page.click("text/Puck");
+    assert.ok(
+      (
+        await page.evaluate(() =>
+          Reflect.get(window, "actOnNarration")("Инструкция диктору", "Читайте спокойно."),
+        )
+      ).ok,
+    );
+    const press = (label: string) =>
+      page.evaluate((name) => Reflect.get(window, "actOnNarration")(name), label);
+    const values = {
+      provider: "gemini",
+      model: "gemini-3.8-flash-lite-tts",
+      voice: "Puck",
+      instructions: "Читайте спокойно.",
+    };
+    assert.deepEqual(await press("Проверить подключение"), { ok: true, requests: [values] });
+    await page.waitForSelector("text/Синтез речи не проверялся");
+    assert.equal(await page.$("audio"), null);
+    assert.deepEqual(await press("Сохранить настройки"), { ok: true, requests: [values, values] });
+    await page.goto("about:blank");
+    await page.setContent('<body data-controls="true"><div id="app"></div></body>');
+    await page.addScriptTag({ content, type: "module" });
+    await page.waitForSelector("text/Озвучить текст");
+    const posted = (operation: string) => ({
+      url: "/api/bestgen/projects/variant/narration/" + operation,
+      method: "POST",
+    });
+    assert.deepEqual(await press("Озвучить текст"), { ok: true, requests: [posted("synthesize")] });
+    await page.waitForSelector("text/Синхронизация не завершена.");
+    await page.waitForSelector("text/Не удалось получить метки.");
+    assert.ok(await page.$('audio[src$="assets/pending.wav"]'));
+    assert.deepEqual(await press("Повторить синхронизацию"), {
+      ok: true,
+      requests: [posted("synthesize"), posted("retry-timing")],
+    });
+    await page.waitForSelector('body[data-updated="variant"]');
+    await page.waitForSelector('audio[src$="assets/pending.wav"]', { hidden: true });
+    assert.ok((await press("Проверить текст")).ok);
+    await page.waitForSelector("text/Привет!");
+    assert.equal(await page.$("text/0.14"), null);
+    const words = await press("Получить границы слов");
+    assert.deepEqual(words.requests.slice(2), [{ mode: "text" }, { mode: "words" }]);
+    await page.waitForSelector("text/0.14 – 1.75 с");
+    process.stdout.write(
+      "PASS Gemini checks API access, recovers saved WAV and transcribes only on request\n",
     );
   } finally {
     await page.close();
@@ -323,6 +397,7 @@ async function confirmTemplate(page: Page) {
 export async function checkStudio(browser: Browser, origin: string, folder: string) {
   await checkUpdateConfirmation(browser);
   await checkNarrationKey(browser);
+  await checkGemini(browser);
   const previewPath = "/api/bestgen/preview/";
   async function check(
     name: string,

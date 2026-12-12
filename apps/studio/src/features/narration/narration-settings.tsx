@@ -11,6 +11,7 @@ import {
   AutocompleteTrigger,
 } from "@ui-sdk/react/autocomplete";
 import { Input } from "@ui-sdk/react/input";
+import { Textarea } from "@ui-sdk/react/textarea";
 import { ChevronDown, Volume2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { apiRequest } from "@/shared/api/request";
@@ -34,6 +35,7 @@ export function NarrationSettings() {
   const [provider, setProvider] = useState<Provider>();
   const [model, setModel] = useState<string>();
   const [voice, setVoice] = useState<string>();
+  const [instructions, setInstructions] = useState<string>();
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -93,6 +95,8 @@ export function NarrationSettings() {
   }));
   const selectedProvider = provider ?? settings.provider;
   const configured = settings.providers[selectedProvider];
+  const gemini = selectedProvider === "gemini";
+  const selectedInstructions = instructions ?? configured.instructions ?? "";
   const selectedModel = model ?? configured.model;
   const selectedVoice = voice ?? configured.voice;
   const modelId = selectedModel.trim();
@@ -139,6 +143,7 @@ export function NarrationSettings() {
     provider: selectedProvider,
     model: selectedModel,
     voice: selectedVoice,
+    instructions: gemini ? selectedInstructions : undefined,
     apiKey: newKey || undefined,
   };
   const keyStatus = newKey
@@ -163,6 +168,7 @@ export function NarrationSettings() {
       setProvider(undefined);
       setModel(undefined);
       setVoice(undefined);
+      setInstructions(undefined);
       setApiKey("");
       setRemoving(false);
       if (removeKey) setChecked(undefined);
@@ -194,6 +200,7 @@ export function NarrationSettings() {
   }
 
   function changeVoice(value: string) {
+    setError("");
     setVoice(value);
     setSaved(undefined);
     setChecked(undefined);
@@ -221,6 +228,7 @@ export function NarrationSettings() {
               setRemoving(false);
               setModel(undefined);
               setVoice(undefined);
+              setInstructions(undefined);
               setApiKey("");
               setSaved(undefined);
               setChecked(undefined);
@@ -243,6 +251,7 @@ export function NarrationSettings() {
                 configured.hasKey ? "Введите новый ключ для замены" : "Введите ключ провайдера"
               }
               onValueChange={(value) => {
+                setError("");
                 setApiKey(value);
                 setRemoving(false);
                 setSaved(undefined);
@@ -258,6 +267,20 @@ export function NarrationSettings() {
             <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
             {keyStatus}
           </p>
+          {gemini && (
+            <p className="text-xs text-subtle">
+              <a
+                className="text-focus underline"
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Получить ключ в Google AI Studio
+              </a>{" "}
+              или задать GEMINI_API_KEY в окружении. Оставьте поле пустым, чтобы сохранить текущий
+              ключ.
+            </p>
+          )}
           {configured.keySource === "local" &&
             !newKey &&
             (removing ? (
@@ -395,12 +418,42 @@ export function NarrationSettings() {
             </a>
           )}
         </div>
+        {gemini && (
+          <div className="grid gap-1.5 text-xs text-subtle">
+            <label className="grid gap-1">
+              Инструкция диктору
+              <Textarea
+                className={fieldClass + " py-2"}
+                rows={2}
+                maxLength={2000}
+                placeholder="Например, читайте спокойно, с короткими паузами."
+                value={selectedInstructions}
+                onValueChange={(value) => {
+                  setError("");
+                  setInstructions(value);
+                  setSaved(undefined);
+                  setChecked(undefined);
+                }}
+              />
+            </label>
+            <p>Инструкция задаёт манеру чтения и не входит в текст диктора.</p>
+            <p>
+              Подключение проверяется без синтеза. Прослушивание образца расходует квоту Gemini.
+            </p>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3 border-t border-edge pt-4">
           <ActionButton intent="primary" type="submit" disabled={busy || removing}>
             {saving ? "Сохраняем…" : "Сохранить настройки"}
           </ActionButton>
           <ActionButton onClick={() => check("check")} disabled={Boolean(checking) || !hasKey}>
-            {checking === "check" ? "Проверяем озвучку…" : "Проверить ключ"}
+            {gemini
+              ? checking === "check"
+                ? "Проверяем подключение…"
+                : "Проверить подключение"
+              : checking === "check"
+                ? "Проверяем озвучку…"
+                : "Проверить ключ"}
           </ActionButton>
           {saved && (
             <p role="status" className="text-sm text-success">
@@ -414,8 +467,14 @@ export function NarrationSettings() {
         </div>
         {checked && !sample && (
           <p role="status" className="wrap-anywhere text-sm text-success">
-            Озвучка работает. Тестовая фраза создана голосом {checked.voice} на модели{" "}
-            {checked.model}.
+            {checked.verification === "connection" ? (
+              "Есть доступ к API Gemini. Синтез речи не проверялся."
+            ) : (
+              <>
+                Озвучка работает. Тестовая фраза создана голосом {checked.voice} на модели{" "}
+                {checked.model}.
+              </>
+            )}
           </p>
         )}
       </fieldset>
@@ -479,6 +538,8 @@ function CatalogField({
             <AutocompleteItem
               key={id}
               value={id}
+              label={id}
+              keywords={[label]}
               className="cursor-pointer rounded-md px-2.5 py-1.5 text-sm wrap-anywhere data-highlighted:bg-control-hover"
             >
               {label !== id && <span className="block font-medium">{label}</span>}
