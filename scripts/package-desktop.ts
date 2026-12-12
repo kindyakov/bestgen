@@ -41,6 +41,7 @@ const env: NodeJS.ProcessEnv = {
 const workspaces = [
   "apps/server",
   "apps/studio",
+  "packages/child-env",
   "packages/hyperframes",
   "packages/logging",
   "packages/workerdeck",
@@ -289,12 +290,7 @@ try {
     recursive: true,
     filter: (path) => path !== join(next, "cache"),
   });
-  for (const file of [
-    "scripts/start.ts",
-    "scripts/desktop-ports.ts",
-    "scripts/child-env.ts",
-    "scripts/narration-env.json",
-  ]) {
+  for (const file of ["scripts/start.ts", "scripts/desktop-ports.ts"]) {
     await copyTo(join(root, file), join(runtime, file));
   }
   await copyFile(process.execPath, join(runtime, "bun.exe"));

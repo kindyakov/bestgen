@@ -9,105 +9,117 @@ import { createVoiceClips } from "../src/features/narration/narration.service";
 import { saveNarrationSettings } from "../src/features/narration/speech-provider";
 import { fixtureMp3 } from "./speech-fixture";
 
-test("the agent generates independent voice clips, with a different model and voice for each", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "bestgen-agent-voice-"));
-  const previous = process.env.BESTGEN_STATE_DIR;
-  const previousKey = process.env.ROUTERAI_API_KEY;
-  process.env.BESTGEN_STATE_DIR = join(directory, "state");
-  process.env.ROUTERAI_API_KEY = "test-voice-key";
-  const workspace = join(directory, "workspace");
-  const composition = '<main data-composition-id="main"></main>';
-  const gemini = "google/gemini-3.8-flash-lite-tts";
-  let bridge: Awaited<ReturnType<typeof startAgentVoice>> | undefined;
-  try {
-    await Bun.write(join(workspace, "index.html"), composition, { createPath: true });
-    await saveNarrationSettings({
-      provider: "routerai",
-      model: "test/default-model",
-      voice: "default-voice",
-    });
-    const calls: { input: string; model: string; voice: string }[] = [];
-    const transport = Object.assign(
-      async (input: Parameters<typeof fetch>[0]) => {
-        expect(input).toBeInstanceOf(Request);
-        const request = input as Request;
-        const body = (await request.json()) as (typeof calls)[number];
-        calls.push(body);
-        expect(request.headers.get("authorization")).toBe("Bearer test-voice-key");
-        if (body.voice === "invalid") return new Response(null, { status: 422 });
-        if (body.model === gemini)
-          return new Response(new Uint8Array(24_000), { headers: { "content-type": "audio/pcm" } });
-        return new Response(fixtureMp3(calls.length + 4), {
-          headers: { "content-type": "audio/mpeg" },
-        });
-      },
-      { preconnect: fetch.preconnect },
-    );
-    bridge = await startAgentVoice(workspace, randomUUID(), (folder, lines, signal) =>
-      createVoiceClips(folder, lines, signal, transport),
-    );
-    await writeFile(
-      join(workspace, ".bestgen-lines.json"),
-      JSON.stringify({
-        lines: [
-          { id: "intro", text: "Начало" },
-          { id: "unsupported", text: "Ошибка", model: "test/other-model", voice: "invalid" },
-          { id: "reply", text: "Ответ", model: gemini, voice: "Orus" },
-        ],
-      }),
-    );
-    const command = Bun.spawn([process.execPath, bridge.helper, ".bestgen-lines.json"], {
-      cwd: workspace,
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: 5000,
-    });
-    const [exit, output, error] = await Promise.all([
-      command.exited,
-      new Response(command.stdout).text(),
-      new Response(command.stderr).text(),
-    ]);
-    expect(error).toBe("");
-    expect(exit).toBe(0);
-    const result = JSON.parse(output).lines;
-    expect(calls).toEqual([
-      {
-        input: "Начало",
+test.each([
+  ["routerai", "ROUTERAI_API_KEY", "https://routerai.ru/api/v1/audio/speech", undefined, "wav"],
+  ["polza", "POLZA_API_KEY", "https://polza.ai/api/v1/audio/speech", "mp3", "mp3"],
+] as const)(
+  "the agent generates independent %s clips with a different model and voice for each",
+  async (provider, envName, endpoint, format, replyExtension) => {
+    const directory = await mkdtemp(join(tmpdir(), "bestgen-agent-voice-"));
+    const previous = process.env.BESTGEN_STATE_DIR;
+    const previousKey = process.env[envName];
+    process.env.BESTGEN_STATE_DIR = join(directory, "state");
+    process.env[envName] = "test-voice-key";
+    const workspace = join(directory, "workspace");
+    const composition = '<main data-composition-id="main"></main>';
+    const gemini = "google/gemini-3.8-flash-lite-tts";
+    let bridge: Awaited<ReturnType<typeof startAgentVoice>> | undefined;
+    try {
+      await Bun.write(join(workspace, "index.html"), composition, { createPath: true });
+      await saveNarrationSettings({
+        provider,
         model: "test/default-model",
         voice: "default-voice",
-      },
-      { input: "Ошибка", model: "test/other-model", voice: "invalid" },
-      { input: "Ответ", model: gemini, voice: "Orus" },
-    ]);
-    expect(result[0]).toMatchObject({
-      id: "intro",
-      model: "test/default-model",
-      voice: "default-voice",
-    });
-    expect(result[1]).toMatchObject({ id: "unsupported", error: expect.stringContaining("422") });
-    expect(result[2]).toMatchObject({
-      id: "reply",
-      model: gemini,
-      voice: "Orus",
-      duration: 0.5,
-    });
-    expect(result[0].file).not.toBe(result[2].file);
-    expect(result[0].file).toMatch(/^assets\/narration\/.+\.mp3$/);
-    expect(result[2].file).toMatch(/^assets\/narration\/.+\.wav$/);
-    for (const clip of [result[0], result[2]]) {
-      expect(clip.duration).toBeGreaterThan(0);
-      expect(await Bun.file(join(workspace, clip.file)).exists()).toBe(true);
+      });
+      const calls: { input: string; model: string; voice: string }[] = [];
+      const transport = Object.assign(
+        async (input: Parameters<typeof fetch>[0]) => {
+          expect(input).toBeInstanceOf(Request);
+          const request = input as Request;
+          const { input: text, model, voice, response_format } = await request.json();
+          const body = { input: text, model, voice };
+          calls.push(body);
+          expect(request.url).toBe(endpoint);
+          expect(response_format).toBe(format);
+          expect(request.headers.get("authorization")).toBe("Bearer test-voice-key");
+          if (body.voice === "invalid") return new Response(null, { status: 422 });
+          if (body.model === gemini && replyExtension === "wav")
+            return new Response(new Uint8Array(24_000), {
+              headers: { "content-type": "audio/pcm" },
+            });
+          return new Response(fixtureMp3(calls.length + 4), {
+            headers: { "content-type": "audio/mpeg" },
+          });
+        },
+        { preconnect: fetch.preconnect },
+      );
+      bridge = await startAgentVoice(workspace, randomUUID(), (folder, lines, signal) =>
+        createVoiceClips(folder, lines, signal, transport),
+      );
+      await writeFile(
+        join(workspace, ".bestgen-lines.json"),
+        JSON.stringify({
+          lines: [
+            { id: "intro", text: "Начало" },
+            { id: "unsupported", text: "Ошибка", model: "test/other-model", voice: "invalid" },
+            { id: "reply", text: "Ответ", model: gemini, voice: "Orus" },
+          ],
+        }),
+      );
+      const command = Bun.spawn([process.execPath, bridge.helper, ".bestgen-lines.json"], {
+        cwd: workspace,
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 5000,
+      });
+      const [exit, output, error] = await Promise.all([
+        command.exited,
+        new Response(command.stdout).text(),
+        new Response(command.stderr).text(),
+      ]);
+      expect(error).toBe("");
+      expect(exit).toBe(0);
+      const result = JSON.parse(output).lines;
+      expect(calls).toEqual([
+        {
+          input: "Начало",
+          model: "test/default-model",
+          voice: "default-voice",
+        },
+        { input: "Ошибка", model: "test/other-model", voice: "invalid" },
+        { input: "Ответ", model: gemini, voice: "Orus" },
+      ]);
+      expect(result[0]).toMatchObject({
+        id: "intro",
+        model: "test/default-model",
+        voice: "default-voice",
+      });
+      expect(result[1]).toMatchObject({ id: "unsupported", error: expect.stringContaining("422") });
+      expect(result[2]).toMatchObject({
+        id: "reply",
+        model: gemini,
+        voice: "Orus",
+        ...(replyExtension === "wav" ? { duration: 0.5 } : {}),
+      });
+      expect(result[0].file).not.toBe(result[2].file);
+      expect(result[0].file).toMatch(/^assets\/narration\/.+\.mp3$/);
+      expect(result[2].file).toMatch(/^assets\/narration\/.+/);
+      expect(result[2].file.endsWith("." + replyExtension)).toBe(true);
+      for (const clip of [result[0], result[2]]) {
+        expect(clip.duration).toBeGreaterThan(0);
+        expect(await Bun.file(join(workspace, clip.file)).exists()).toBe(true);
+      }
+      expect(await readFile(join(workspace, "index.html"), "utf8")).toBe(composition);
+    } finally {
+      await bridge?.close();
+      if (previousKey === undefined) delete process.env[envName];
+      else process.env[envName] = previousKey;
+      if (previous === undefined) delete process.env.BESTGEN_STATE_DIR;
+      else process.env.BESTGEN_STATE_DIR = previous;
+      await rm(directory, { recursive: true, force: true });
     }
-    expect(await readFile(join(workspace, "index.html"), "utf8")).toBe(composition);
-  } finally {
-    await bridge?.close();
-    if (previousKey === undefined) delete process.env.ROUTERAI_API_KEY;
-    else process.env.ROUTERAI_API_KEY = previousKey;
-    if (previous === undefined) delete process.env.BESTGEN_STATE_DIR;
-    else process.env.BESTGEN_STATE_DIR = previous;
-    await rm(directory, { recursive: true, force: true });
-  }
-});
+  },
+);
 
 test("closing the agent turn cancels a voice request in progress", async () => {
   const workspace = await mkdtemp(join(tmpdir(), "bestgen-agent-voice-cancel-"));

@@ -111,6 +111,12 @@ for (const [provider, endpoint] of [
         expect(renewed.revision).not.toBe(first.revision);
         expect(renewed.files).toContain(knownAudio);
         expect(await Bun.file(join(projectFolder, knownAudio)).bytes()).toEqual(oldWave);
+        const activeComposition = await Bun.file(join(projectFolder, "index.html")).text();
+        const activeWav = activeComposition.match(/<audio[^>]+src="([^"]+\.wav)"/)?.[1];
+        expect(activeWav).toBeDefined();
+        expect(activeWav).not.toBe(knownAudio);
+        expect(renewed.files).toContain(activeWav);
+        expect(await Bun.file(join(projectFolder, activeWav!)).bytes()).not.toEqual(oldWave);
         const renewedExport = await downloadExport(renewed.projectId, renewed.revision);
         expect(transport).toHaveBeenCalledTimes(1);
 

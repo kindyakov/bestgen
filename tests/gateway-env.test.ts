@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -7,9 +7,10 @@ import { pathToFileURL } from "node:url";
 test("WorkerDeck gateway does not inherit narration keys", async () => {
   const root = await mkdtemp(join(tmpdir(), "bestgen-gateway-env-"));
   const packageDir = join(root, "packages/workerdeck/src");
-  const scripts = join(root, "scripts");
   const modules = join(root, "node_modules");
   const capture = join(root, "gateway.json");
+  const state = join(root, "state");
+  const gateway = join(state, "workerdeck");
   const keys = [
     "BESTGEN_STATE_DIR",
     "BESTGEN_TEST_CAPTURE",
@@ -22,7 +23,7 @@ test("WorkerDeck gateway does not inherit narration keys", async () => {
     await Promise.all(
       [
         packageDir,
-        scripts,
+        gateway,
         join(modules, "@bestgen/logging"),
         join(modules, "@workerdeck/client"),
         join(modules, "workerdeck"),
@@ -34,9 +35,10 @@ test("WorkerDeck gateway does not inherit narration keys", async () => {
         join(packageDir, file),
       );
     }
-    for (const file of ["child-env.ts", "narration-env.json"]) {
-      await copyFile(join(import.meta.dir, "../scripts", file), join(scripts, file));
-    }
+    await cp(join(import.meta.dir, "../packages/child-env"), join(modules, "@bestgen/child-env"), {
+      recursive: true,
+    });
+    await writeFile(join(gateway, ".env.local"), "POLZA_API_KEY=fixture-gateway-dotenv");
     await writeFile(
       join(modules, "@bestgen/logging/package.json"),
       '{"name":"@bestgen/logging","main":"index.js","type":"module"}',
@@ -76,7 +78,7 @@ test("WorkerDeck gateway does not inherit narration keys", async () => {
       await Bun.sleep(1500);
     `,
     );
-    process.env.BESTGEN_STATE_DIR = join(root, "state");
+    process.env.BESTGEN_STATE_DIR = state;
     process.env.BESTGEN_TEST_CAPTURE = capture;
     process.env.GEMINI_API_KEY = "test-g";
     process.env.ROUTERAI_API_KEY = "test-r";

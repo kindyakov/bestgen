@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { childEnvironment } from "../scripts/child-env";
+import { childEnvironment } from "@bestgen/child-env";
 
 test("child processes keep ordinary settings but never inherit narration keys", () => {
   const source = {

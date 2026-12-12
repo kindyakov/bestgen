@@ -1,4 +1,4 @@
-import { childEnvironment } from "../../../../../scripts/child-env";
+import { childEnvironment } from "@bestgen/child-env";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

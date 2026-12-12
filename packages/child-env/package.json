@@ -1,0 +1,6 @@
+{
+  "name": "@bestgen/child-env",
+  "private": true,
+  "type": "module",
+  "exports": "./src/child-env.ts"
+}

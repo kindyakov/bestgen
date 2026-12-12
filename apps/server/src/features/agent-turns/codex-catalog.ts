@@ -1,4 +1,4 @@
-import { childEnvironment } from "../../../../../scripts/child-env";
+import { childEnvironment } from "@bestgen/child-env";
 import { codexBinary } from "@bestgen/workerdeck";
 import { z } from "zod";
 

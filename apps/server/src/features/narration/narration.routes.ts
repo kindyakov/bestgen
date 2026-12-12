@@ -13,6 +13,7 @@ import {
   refreshNarrationCatalog,
   speechProviderId,
   saveNarrationSettings,
+  SpeechCredentialError,
 } from "./speech-provider";
 
 const duration = z.coerce.number().finite().positive().max(7200).optional();
@@ -47,9 +48,20 @@ export function registerNarrationRoutes(api: OpenAPIHono) {
       method: "put",
       path: settingsPath,
       request: { body: jsonBody(narrationSettingsUpdate) },
-      responses: { ...settingsResponses, 400: problem("Недопустимые настройки озвучки") },
+      responses: {
+        ...settingsResponses,
+        400: problem("Недопустимые настройки озвучки"),
+        422: problem("Не удалось обновить ключ озвучки"),
+      },
     }),
-    async (c) => c.json(await saveNarrationSettings(c.req.valid("json")), 200),
+    async (c) => {
+      try {
+        return c.json(await saveNarrationSettings(c.req.valid("json")), 200);
+      } catch (error) {
+        if (!(error instanceof SpeechCredentialError)) throw error;
+        return c.json({ message: error.message }, 422);
+      }
+    },
     (result, c) => {
       if (!result.success) return c.json({ message: "Проверьте настройки озвучки." }, 400);
     },

@@ -1,4 +1,4 @@
-import { childEnvironment } from "../../../../scripts/child-env";
+import { childEnvironment } from "@bestgen/child-env";
 import { errorKind, logger } from "@bestgen/logging";
 import { join } from "node:path";
 

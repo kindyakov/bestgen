@@ -1,4 +1,4 @@
-import { childEnvironment } from "../../../../../scripts/child-env";
+import { childEnvironment } from "@bestgen/child-env";
 import { type OpenAPIHono, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { lstat, mkdir, writeFile } from "node:fs/promises";

@@ -1,4 +1,4 @@
-import { childEnvironment } from "../../../scripts/child-env";
+import { childEnvironment } from "@bestgen/child-env";
 import { lstat, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errorKind, logger } from "@bestgen/logging";

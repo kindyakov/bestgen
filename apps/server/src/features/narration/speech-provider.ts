@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "@hono/zod-openapi";
@@ -17,6 +17,7 @@ import {
   speechModelSchema,
   type LiveSpeechCatalog,
 } from "./speech-catalog";
+import { withSpeechSettingsLock } from "./speech-settings-lock";
 
 export const speechProviderId = z.enum(["routerai", "polza"]);
 export type SpeechProviderId = z.infer<typeof speechProviderId>;
@@ -37,6 +38,8 @@ export type NarrationSettingsInput = z.infer<typeof narrationSettingsInput>;
 export const narrationSettingsUpdate = narrationSettingsInput
   .extend({ removeKey: z.boolean().optional() })
   .refine(({ apiKey, removeKey }) => !apiKey || !removeKey);
+
+export class SpeechCredentialError extends Error {}
 
 const providerSettings = fields.extend({
   hasKey: z.boolean(),
@@ -89,7 +92,6 @@ function readSettings(directory: string): StoredSettings {
 
 function writeSettings(directory: string, settings: StoredSettings) {
   const temporary = join(directory, `narration-settings-${randomUUID()}.tmp`);
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
   try {
     writeFileSync(temporary, JSON.stringify(settings), { flag: "wx", mode: 0o600 });
     renameSync(temporary, join(directory, userFiles.settings));
@@ -98,30 +100,24 @@ function writeSettings(directory: string, settings: StoredSettings) {
   }
 }
 
-const operations = new Map<string, Promise<unknown>>();
-
 function withSettings<T>(operation: (directory: string) => Promise<T>) {
   const directory = settingsDirectory();
-  const next = (operations.get(directory) ?? Promise.resolve())
-    .catch(() => undefined)
-    .then(() => operation(directory));
-  operations.set(directory, next);
-  return next.finally(() => {
-    if (operations.get(directory) === next) operations.delete(directory);
-  });
+  return withSpeechSettingsLock(directory, () => operation(directory));
 }
 
 async function cleanOldCredentials(directory: string, settings: StoredSettings) {
-  if (!settings.obsoleteKeyRefs?.length) return;
+  if (!settings.obsoleteKeyRefs?.length) return true;
   const results = await Promise.all(settings.obsoleteKeyRefs.map(deleteSpeechCredential));
-  if (results.every((success) => !success)) return;
-  const pending = settings.obsoleteKeyRefs.filter((_, index) => !results[index]);
-  settings.obsoleteKeyRefs = pending.length ? pending : undefined;
-  try {
-    writeSettings(directory, settings);
-  } catch {
-    // The next load can retry clearing any obsolete references that remain on disk.
+  if (results.some(Boolean)) {
+    const pending = settings.obsoleteKeyRefs.filter((_, index) => !results[index]);
+    settings.obsoleteKeyRefs = pending.length ? pending : undefined;
+    try {
+      writeSettings(directory, settings);
+    } catch {
+      // The next load can retry clearing any obsolete references that remain on disk.
+    }
   }
+  return results.every(Boolean);
 }
 
 async function loadSettings(directory: string) {
@@ -250,9 +246,20 @@ export function saveNarrationSettings({
     const settings = readSettings(directory);
     const previous = settings.providers[provider];
     const oldRef = previous?.keyRef;
-    const newRef = replacement ? await storeSpeechCredential(replacement) : undefined;
+    let newRef: string | undefined;
+    if (replacement) {
+      const stagedRef = randomUUID();
+      settings.obsoleteKeyRefs = [...(settings.obsoleteKeyRefs ?? []), stagedRef];
+      // A restart can remove the staged credential unless the next settings
+      // update atomically promotes it to the active reference.
+      writeSettings(directory, settings);
+      newRef = await storeSpeechCredential(replacement, stagedRef);
+      if (newRef) {
+        settings.obsoleteKeyRefs = settings.obsoleteKeyRefs.filter((ref) => ref !== newRef);
+      }
+    }
     if (replacement && oldRef && !newRef)
-      throw new Error("Защищённое хранилище озвучки недоступно.");
+      throw new SpeechCredentialError("Защищённое хранилище озвучки недоступно.");
     const keyRef = replacement || removeKey ? newRef : oldRef;
     const apiKey = removeKey || keyRef ? undefined : (replacement ?? previous?.apiKey);
     settings.provider = provider;
@@ -263,13 +270,15 @@ export function saveNarrationSettings({
     );
     if (obsolete.length)
       settings.obsoleteKeyRefs = [...(settings.obsoleteKeyRefs ?? []), ...obsolete];
-    try {
-      writeSettings(directory, settings);
-    } catch (error) {
-      if (newRef) await deleteSpeechCredential(newRef);
-      throw error;
+    writeSettings(directory, settings);
+    const cleaned = await cleanOldCredentials(directory, settings);
+    if (!cleaned && (removeKey || replacement)) {
+      throw new SpeechCredentialError(
+        removeKey
+          ? "Локальный ключ отключён. Не удалось завершить удаление из защищённого хранилища. Повторите удаление."
+          : "Новый ключ сохранён. Не удалось завершить очистку защищённого хранилища.",
+      );
     }
-    await cleanOldCredentials(directory, settings);
     return publicSettings(directory, settings);
   });
 }

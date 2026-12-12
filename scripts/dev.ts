@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { childEnvironment } from "./child-env";
+import { childEnvironment } from "@bestgen/child-env";
 
 const next = createRequire(join(process.cwd(), "apps/studio/package.json")).resolve(
   "next/dist/bin/next",
@@ -12,7 +12,17 @@ const server = Bun.spawn([process.execPath, "--watch", "src/index.ts"], {
   stderr: "inherit",
 });
 const studio = Bun.spawn(
-  [process.execPath, "--bun", next, "dev", "--hostname", "127.0.0.1", "--port", "3030"],
+  [
+    process.execPath,
+    "--no-env-file",
+    "--bun",
+    next,
+    "dev",
+    "--hostname",
+    "127.0.0.1",
+    "--port",
+    "3030",
+  ],
   {
     cwd: "apps/studio",
     env: childEnvironment(),

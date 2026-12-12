@@ -1,4 +1,4 @@
-import { childEnvironment } from "../../../scripts/child-env";
+import { childEnvironment } from "@bestgen/child-env";
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -100,6 +100,7 @@ async function connect() {
   const gateway = Bun.spawn(
     [
       process.execPath,
+      "--no-env-file",
       join(dirname(entry), "cli.mjs"),
       "--config",
       config,

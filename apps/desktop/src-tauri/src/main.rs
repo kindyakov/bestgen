@@ -65,7 +65,11 @@ fn studio_url(line: &str) -> Option<Url> {
     .then_some(url)
 }
 
-fn start_studio(app: &mut App, smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn start_studio(
+    app: &mut App,
+    smoke: bool,
+    #[cfg(windows)] narration_credentials: Vec<u8>,
+) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
     installer_runtime::recover_if_needed()?;
     let runtime = app.path().resource_dir()?.join("runtime");
@@ -108,7 +112,7 @@ fn start_studio(app: &mut App, smoke: bool) -> Result<(), Box<dyn std::error::Er
     let (job, child) = {
         let mut child = child;
         let job = studio_process::StudioJob::attach(child.pid())?;
-        child.write(&[1])?;
+        child.write(&studio_process::start_frame(narration_credentials)?)?;
         (job, child)
     };
     let stopping = Arc::new(AtomicBool::new(false));
@@ -269,6 +273,8 @@ fn main() {
         installer_runtime::handle_command();
         studio_process::handle_worker();
     }
+    #[cfg(windows)]
+    let narration_credentials = child_env::take_narration_credentials();
 
     let smoke = std::env::args_os().any(|arg| arg == "--smoke");
     let builder = tauri::Builder::default();
@@ -290,7 +296,14 @@ fn main() {
     }));
     let app = builder
         .plugin(tauri_plugin_shell::init())
-        .setup(move |app| start_studio(app, smoke))
+        .setup(move |app| {
+            start_studio(
+                app,
+                smoke,
+                #[cfg(windows)]
+                narration_credentials,
+            )
+        })
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|handle, event| {

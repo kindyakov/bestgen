@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { childEnvironment } from "@bestgen/child-env";
+import { copyFile, cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -24,15 +25,21 @@ for (const mode of ["desktop", "dev"] as const)
           mkdir(path, { recursive: true }),
         ),
       );
-      for (const file of ["start.ts", "dev.ts", "child-env.ts", "narration-env.json"]) {
+      for (const file of ["start.ts", "dev.ts"]) {
         await copyFile(join(import.meta.dir, "../scripts", file), join(scripts, file));
       }
+      await cp(
+        join(import.meta.dir, "../packages/child-env"),
+        join(root, "node_modules/@bestgen/child-env"),
+        { recursive: true },
+      );
       await writeFile(
         join(scripts, "desktop-ports.ts"),
         `export const desktopPorts = { api: "${port()}", studio: "${port()}", workerDeck: "${port()}" };`,
       );
       await writeFile(join(studio, ".next/BUILD_ID"), "fixture");
       await writeFile(join(studio, "package.json"), "{}");
+      await writeFile(join(studio, ".env.local"), "GEMINI_API_KEY=fixture-studio-dotenv");
       await writeFile(join(studio, "node_modules/next/package.json"), '{"name":"next"}');
       const capture = `
       const values = { g: process.env.GEMINI_API_KEY, r: process.env.ROUTERAI_API_KEY, p: process.env.POLZA_API_KEY, sentinel: process.env.BESTGEN_TEST_SENTINEL };
@@ -47,24 +54,29 @@ for (const mode of ["desktop", "dev"] as const)
         join(next, "next"),
         capture.replace("BESTGEN_TEST_FILE", "BESTGEN_TEST_NEXT"),
       );
+      const credentials = {
+        GEMINI_API_KEY: "test-g",
+        ROUTERAI_API_KEY: "test-r",
+        POLZA_API_KEY: "test-p",
+      };
       const child = Bun.spawn(
         [
           process.execPath,
+          "--no-env-file",
           join(scripts, mode === "desktop" ? "start.ts" : "dev.ts"),
-          ...(mode === "desktop" ? ["--desktop"] : []),
+          ...(mode === "desktop" ? ["--desktop", "--narration-env-stdin"] : []),
         ],
         {
           cwd: root,
           env: {
-            ...process.env,
-            GEMINI_API_KEY: "test-g",
-            ROUTERAI_API_KEY: "test-r",
-            POLZA_API_KEY: "test-p",
+            ...childEnvironment(),
+            ...(mode === "dev" ? credentials : {}),
             BESTGEN_TEST_SENTINEL: "ok",
             BESTGEN_TEST_API: apiCapture,
             BESTGEN_TEST_NEXT: nextCapture,
           },
           stdout: "ignore",
+          stdin: mode === "desktop" ? new Blob([JSON.stringify(credentials)]) : "ignore",
           stderr: "pipe",
         },
       );

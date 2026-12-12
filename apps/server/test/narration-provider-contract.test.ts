@@ -1,7 +1,9 @@
+import { childEnvironment } from "@bestgen/child-env";
 import { expect, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { api } from "../src/api";
 import userFiles from "../src/infrastructure/user-files.json";
 import { fixtureMp3 } from "./speech-fixture";
@@ -25,6 +27,7 @@ test("legacy narration settings survive a failed protected migration and permit 
   const newKey = "fixture-replacement-key";
   const draft = { provider: "routerai", model: "fixture/old-model", voice: "old-voice" };
   const secrets = new Map<string, string>();
+  let canDelete = true;
   let readable = false;
   const get = spyOn(Bun.secrets, "get").mockImplementation(async ({ name }) => {
     return readable ? (secrets.get(name) ?? null) : null;
@@ -33,6 +36,7 @@ test("legacy narration settings survive a failed protected migration and permit 
     secrets.set(name, value);
   });
   const remove = spyOn(Bun.secrets, "delete").mockImplementation(async ({ name }) => {
+    if (!canDelete) throw new Error("credential service unavailable");
     return secrets.delete(name);
   });
   process.env.BESTGEN_STATE_DIR = directory;
@@ -64,7 +68,18 @@ test("legacy narration settings survive a failed protected migration and permit 
     expect(await replaced.text()).not.toContain(newKey);
     expect(await file.text()).not.toContain(newKey);
 
+    canDelete = false;
+    const incomplete = await request({ ...draft, removeKey: true });
+    expect(incomplete.status).toBe(422);
+    const failure = await incomplete.text();
+    expect(failure).toContain("Повторите удаление");
+    expect(failure).not.toContain(newKey);
+    expect([...secrets.values()]).toContain(newKey);
+
+    canDelete = true;
     const removed = await request({ ...draft, removeKey: true });
+    expect(removed.status).toBe(200);
+    expect(secrets.size).toBe(0);
     expect(await removed.json()).toMatchObject({
       provider: draft.provider,
       providers: { routerai: { model: draft.model, voice: draft.voice, keySource: "environment" } },
@@ -85,6 +100,141 @@ test("legacy narration settings survive a failed protected migration and permit 
   }
 });
 
+const apiModule = pathToFileURL(join(import.meta.dir, "../src/api.ts")).href;
+
+test("two API processes sharing state serialize migration and removal", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bestgen-settings-concurrent-"));
+  const previous = process.env.BESTGEN_STATE_DIR;
+  const draft = { provider: "routerai", model: "fixture/old-model", voice: "old-voice" };
+  const ready = join(directory, "migrating");
+  const resume = join(directory, "resume");
+  const staleFile = join(directory, "narration-settings-203abc1f-e015-4058-9835-e512ec59d036.tmp");
+  const otherFile = join(directory, "narration-settings-unrelated.tmp");
+  await Bun.write(
+    join(directory, userFiles.settings),
+    JSON.stringify({
+      provider: draft.provider,
+      providers: { routerai: { ...draft, apiKey: "fixture-old-plaintext" } },
+    }),
+  );
+  await Bun.write(staleFile, "fixture-old-plaintext");
+  await Bun.write(otherFile, "keep");
+  const migration = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `
+    import { api } from ${JSON.stringify(apiModule)};
+    const secrets = new Map();
+    Bun.secrets = {
+      ...Bun.secrets,
+      set: async ({ name, value }) => {
+        await Bun.write(process.env.FIXTURE_READY, "");
+        while (!(await Bun.file(process.env.FIXTURE_RESUME).exists())) await Bun.sleep(15);
+        secrets.set(name, value);
+      },
+      get: async ({ name }) => secrets.get(name) ?? null,
+    };
+    const response = await api.request("/narration/settings");
+    process.exitCode = response.ok ? 0 : 1;
+  `,
+    ],
+    {
+      env: {
+        ...childEnvironment(),
+        BESTGEN_STATE_DIR: directory,
+        FIXTURE_READY: ready,
+        FIXTURE_RESUME: resume,
+      },
+      stdout: "ignore",
+      timeout: 5000,
+    },
+  );
+  const deleted = spyOn(Bun.secrets, "delete").mockResolvedValue(false);
+  process.env.BESTGEN_STATE_DIR = directory;
+  try {
+    const deadline = Date.now() + 4000;
+    while (
+      !(await Bun.file(ready).exists()) &&
+      migration.exitCode === null &&
+      Date.now() < deadline
+    )
+      await Bun.sleep(15);
+    expect(await Bun.file(ready).exists()).toBe(true);
+    expect(await Bun.file(staleFile).exists()).toBe(false);
+    expect(await Bun.file(otherFile).text()).toBe("keep");
+    const removal = Promise.resolve(request({ ...draft, removeKey: true }));
+    const completedWhileMigrating = await Promise.race([
+      removal.then(() => true),
+      Bun.sleep(100).then(() => false),
+    ]);
+    await Bun.write(resume, "");
+    expect(await migration.exited).toBe(0);
+    expect((await removal).status).toBe(200);
+    expect(completedWhileMigrating).toBe(false);
+    const response = await (await api.request(path)).json();
+    expect(response.providers.routerai.keySource).not.toBe("local");
+    expect(deleted).toHaveBeenCalledTimes(1);
+  } finally {
+    migration.kill();
+    await migration.exited;
+    deleted.mockRestore();
+    if (previous === undefined) delete process.env.BESTGEN_STATE_DIR;
+    else process.env.BESTGEN_STATE_DIR = previous;
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 10_000);
+
+test("an interrupted key replacement is cleaned up by the next API process", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bestgen-settings-interrupted-"));
+  const previous = process.env.BESTGEN_STATE_DIR;
+  const capture = join(directory, "candidate");
+  process.env.BESTGEN_STATE_DIR = directory;
+  const deleted = spyOn(Bun.secrets, "delete").mockResolvedValue(true);
+  try {
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "--no-env-file",
+        "-e",
+        `
+      import { api } from ${JSON.stringify(apiModule)};
+      Bun.secrets = {
+        ...Bun.secrets,
+        set: async ({ name }) => {
+          await Bun.write(process.env.FIXTURE_CAPTURE, name);
+          process.exit(23);
+        },
+      };
+      await api.request("/narration/settings", {
+        method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ provider: "routerai", model: "fixture/candidate-model", voice: "fixture-voice", apiKey: "fixture-candidate-key" }),
+      });
+    `,
+      ],
+      {
+        env: { ...childEnvironment(), BESTGEN_STATE_DIR: directory, FIXTURE_CAPTURE: capture },
+        stdout: "ignore",
+        timeout: 5000,
+      },
+    );
+    expect(await child.exited).toBe(23);
+    const candidate = await Bun.file(capture).text();
+    const response = await api.request(path);
+    expect(response.status).toBe(200);
+    expect(await response.text()).not.toContain("fixture/candidate-model");
+    expect(deleted).toHaveBeenCalledWith({ service: "Bestgen Narration", name: candidate });
+    expect((await api.request(path)).status).toBe(200);
+    expect(deleted).toHaveBeenCalledTimes(1);
+  } finally {
+    deleted.mockRestore();
+    if (previous === undefined) delete process.env.BESTGEN_STATE_DIR;
+    else process.env.BESTGEN_STATE_DIR = previous;
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 10_000);
+
 test.each([
   ["routerai", "ROUTERAI_API_KEY", "https://routerai.ru/api/v1/models"],
   ["polza", "POLZA_API_KEY", "https://polza.ai/api/v1/models?type=tts"],
@@ -98,7 +248,7 @@ test.each([
     process.env[envName] = "fixture-env-only-key";
     const draft = { provider, model: "fixture/old-model", voice: "previous-voice" };
     let calls = 0;
-    let metadata = true;
+    let catalogResult: "tts" | "stt" | "empty" | "failed" = "tts";
     const transport = spyOn(globalThis, "fetch").mockImplementation(
       Object.assign(
         async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
@@ -106,20 +256,31 @@ test.each([
           expect(req.url).toBe(url);
           expect(req.headers.get("authorization")).toBe("Bearer fixture-env-only-key");
           calls++;
+          if (catalogResult === "failed") return new Response(null, { status: 503 });
+          const nonSpeech = { id: draft.model, name: "Распознавание", type: "stt" };
           return Response.json({
-            data: metadata
-              ? [
-                  {
-                    id: "fixture/new-model",
-                    name: "Новая модель",
-                    type: "tts",
-                    endpoints: ["/api/v1/audio/speech"],
-                    voices: [{ id: "new-voice", name: "Новый голос" }],
-                  },
-                  { id: "fixture/stt", name: "Распознавание", type: "stt" },
-                  { id: "fixture-ignored-key", name: "fixture-env-only-key", type: "tts" },
-                ]
-              : [{ id: "fixture/no-metadata", name: "Без метаданных" }],
+            data:
+              catalogResult === "tts"
+                ? [
+                    {
+                      id: "fixture/new-model",
+                      name: "Новая модель",
+                      type: "tts",
+                      endpoints: ["/api/v1/audio/speech"],
+                      voices: [{ id: "new-voice", name: "Новый голос" }],
+                      supported_parameters: [
+                        "voice",
+                        "speed",
+                        "unsupported",
+                        "fixture-env-only-key",
+                      ],
+                    },
+                    nonSpeech,
+                    { id: "fixture-ignored-key", name: "fixture-env-only-key", type: "tts" },
+                  ]
+                : catalogResult === "stt"
+                  ? [nonSpeech]
+                  : [],
           });
         },
         { preconnect: fetch.preconnect },
@@ -155,6 +316,13 @@ test.each([
           label: "Новая модель",
           source: "api",
           voices: [{ id: "new-voice", label: "Новый голос" }],
+          capabilities: {
+            parameters: ["voice", "speed"],
+            instructions: false,
+            dialogue: false,
+            audioTags: false,
+            transcription: true,
+          },
         }),
       );
       expect(catalog.models.some((model: { id: string }) => model.id === "fixture/stt")).toBe(
@@ -163,7 +331,19 @@ test.each([
       expect((await (await api.request(path)).json()).providers[provider]).toEqual(catalog);
       expect(calls).toBe(1);
 
-      metadata = false;
+      for (const result of ["stt", "empty"] as const) {
+        catalogResult = result;
+        const empty = (await (await refresh()).json()).providers[provider];
+        expect(empty).toMatchObject({
+          model: draft.model,
+          voice: draft.voice,
+          catalogStatus: "available",
+        });
+        expect(empty.replacementModel).toBeUndefined();
+        expect(empty.models).toEqual(initial.providers[provider].models);
+      }
+
+      catalogResult = "failed";
       const fallback = (await (await refresh()).json()).providers[provider];
       expect(fallback).toMatchObject({
         model: draft.model,
@@ -172,7 +352,7 @@ test.each([
       });
       expect(fallback.replacementModel).toBeUndefined();
       expect(fallback.models).toEqual(initial.providers[provider].models);
-      expect(calls).toBe(2);
+      expect(calls).toBe(4);
     } finally {
       transport.mockRestore();
       if (previousDirectory === undefined) delete process.env.BESTGEN_STATE_DIR;

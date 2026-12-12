@@ -1,4 +1,4 @@
-import { childEnvironment } from "../../../scripts/child-env";
+import { childEnvironment } from "@bestgen/child-env";
 import { statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";

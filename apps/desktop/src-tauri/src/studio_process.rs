@@ -1,6 +1,6 @@
 use std::{
     env,
-    io::{self, Read},
+    io::{self, Read, Write},
     mem::size_of,
     os::windows::{
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
@@ -22,6 +22,20 @@ use windows_sys::Win32::System::{
 };
 
 pub struct StudioJob(OwnedHandle);
+const MAX_CREDENTIAL_BYTES: usize = 64 * 1024;
+
+pub fn start_frame(credentials: Vec<u8>) -> io::Result<Vec<u8>> {
+    if credentials.len() > MAX_CREDENTIAL_BYTES {
+        return Err(io::Error::other(
+            "Слишком большой объём параметров подключения озвучки.",
+        ));
+    }
+    let mut frame = Vec::with_capacity(5 + credentials.len());
+    frame.push(1);
+    frame.extend_from_slice(&(credentials.len() as u32).to_le_bytes());
+    frame.extend(credentials);
+    Ok(frame)
+}
 
 impl StudioJob {
     pub fn attach(pid: u32) -> io::Result<Self> {
@@ -93,17 +107,36 @@ pub fn handle_worker() {
         return;
     }
     // The parent attaches this process to its Job before it lets us create any children.
-    let mut start = [0];
-    if io::stdin().read_exact(&mut start).is_err() || start != [1] {
-        process::exit(1);
-    }
-    let result = env::current_dir().and_then(|runtime| {
-        Command::new(runtime.join("bun.exe"))
+    let result = (|| {
+        let mut input = io::stdin().lock();
+        let mut header = [0; 5];
+        input.read_exact(&mut header)?;
+        let length = u32::from_le_bytes(header[1..].try_into().unwrap()) as usize;
+        if header[0] != 1 || length > MAX_CREDENTIAL_BYTES {
+            return Err(io::Error::other(
+                "Не удалось получить параметры подключения озвучки.",
+            ));
+        }
+        let mut credentials = vec![0; length];
+        input.read_exact(&mut credentials)?;
+        drop(input);
+
+        let runtime = env::current_dir()?;
+        let mut command = Command::new(runtime.join("bun.exe"));
+        crate::child_env::without_narration_keys(&mut command);
+        let mut child = command
+            .arg("--no-env-file")
             .args(args)
-            .stdin(Stdio::null())
+            .arg("--narration-env-stdin")
+            .stdin(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW)
-            .status()
-    });
+            .spawn()?;
+        {
+            let mut pipe = child.stdin.take().expect("piped launcher stdin");
+            pipe.write_all(&credentials)?;
+        }
+        child.wait()
+    })();
     match result {
         Ok(status) => process::exit(status.code().unwrap_or(1)),
         Err(error) => {

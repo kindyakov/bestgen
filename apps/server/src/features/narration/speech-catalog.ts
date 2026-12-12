@@ -114,6 +114,7 @@ const providerModel = z.object({
     .optional()
     .catch(undefined),
   voices: z.array(z.unknown()).optional().catch(undefined),
+  supported_parameters: z.array(z.string()).optional().catch(undefined),
   parameters: z
     .object({ max_input_chars: z.number().int().positive().optional() })
     .optional()
@@ -124,16 +125,15 @@ const providerCatalog = z.object({ data: z.array(z.unknown()) });
 function isTtsModel(model: z.infer<typeof providerModel>, builtInModels: Map<string, SpeechModel>) {
   if (model.endpoints?.some((path) => path.endsWith("/audio/speech"))) return true;
   if (model.type === "tts") return true;
+  if (model.endpoints?.length || (model.type && model.type !== "audio")) return false;
   if (builtInModels.has(model.id)) return true;
   // Some RouterAI entries expose output modality but omit their endpoint list.
   const output = model.architecture?.output_modalities;
-  return output?.length === 1 && output[0] === "audio" && !model.endpoints?.length;
+  return output?.length === 1 && output[0] === "audio";
 }
 
-export type LiveSpeechCatalog = {
-  models: Map<string, SpeechModel>;
-  ids: Set<string>;
-};
+const advertisedParameters = ["speed", "response_format"];
+export type LiveSpeechCatalog = Map<string, SpeechModel>;
 
 export function parseSpeechCatalog(
   value: unknown,
@@ -144,16 +144,15 @@ export function parseSpeechCatalog(
   if (!parsed.success) return undefined;
   const builtIns = new Map(builtInModels.map((model) => [model.id, model]));
   const models = new Map<string, SpeechModel>();
-  const ids = new Set<string>();
   for (const entry of parsed.data.data) {
     const result = providerModel.safeParse(entry);
     if (!result.success) continue;
     const model = result.data;
     const label = model.name ?? model.id;
     if (model.id.includes(token) || label.includes(token)) continue;
-    ids.add(model.id);
     if (!isTtsModel(model, builtIns)) continue;
     const builtIn = builtIns.get(model.id);
+    const capabilities = builtIn?.capabilities ?? legacyCapabilities;
     const voices = (model.voices ?? []).flatMap((raw) => {
       const voice = providerVoice.safeParse(raw);
       return voice.success && !voice.data.id.includes(token) && !voice.data.label.includes(token)
@@ -169,12 +168,16 @@ export function parseSpeechCatalog(
         : (builtIn?.voices ?? []),
       defaultVoice: builtIn?.defaultVoice,
       capabilities: {
-        ...(builtIn?.capabilities ?? legacyCapabilities),
+        ...capabilities,
+        parameters: [
+          ...capabilities.parameters,
+          ...advertisedParameters.filter((name) => model.supported_parameters?.includes(name)),
+        ],
         maxTextLength: model.parameters?.max_input_chars ?? builtIn?.capabilities.maxTextLength,
       },
     });
   }
-  return models.size ? { models, ids } : undefined;
+  return models;
 }
 
 export function describeSpeechCatalog(
@@ -186,11 +189,10 @@ export function describeSpeechCatalog(
   const live = refreshed?.live;
   const catalogStatus = live ? "available" : refreshed ? "unavailable" : "built-in";
   const models = new Map(builtIn.map((entry) => [entry.id, entry]));
-  for (const [id, entry] of live?.models ?? []) models.set(id, entry);
+  for (const [id, entry] of live ?? []) models.set(id, entry);
   const modelOptions = [...models.values()];
-  const replacementModel =
-    live && !live.ids.has(model) ? live.models.keys().next().value : undefined;
-  const liveVoices = live?.models.get(model)?.voices;
+  const replacementModel = live && !live.has(model) ? live.keys().next().value : undefined;
+  const liveVoices = live?.get(model)?.voices;
   const builtInVoices = builtIn.find((entry) => entry.id === model)?.voices;
   const replacementVoice =
     voice &&

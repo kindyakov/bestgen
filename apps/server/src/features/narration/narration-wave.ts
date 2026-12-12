@@ -1,4 +1,4 @@
-import { childEnvironment } from "../../../../../scripts/child-env";
+import { childEnvironment } from "@bestgen/child-env";
 import { join } from "node:path";
 
 const sampleRate = 24_000;

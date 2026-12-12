@@ -4,6 +4,9 @@
   "workspaces": {
     "": {
       "name": "bestgen",
+      "dependencies": {
+        "@bestgen/child-env": "workspace:*",
+      },
       "devDependencies": {
         "@types/bun": "1.4.4",
         "puppeteer-core": "25.19.0",
@@ -12,6 +15,7 @@
     "apps/server": {
       "name": "@bestgen/server",
       "dependencies": {
+        "@bestgen/child-env": "workspace:*",
         "@bestgen/hyperframes": "workspace:*",
         "@bestgen/logging": "workspace:*",
         "@bestgen/workerdeck": "workspace:*",
@@ -52,9 +56,13 @@
         "typescript": "^5",
       },
     },
+    "packages/child-env": {
+      "name": "@bestgen/child-env",
+    },
     "packages/hyperframes": {
       "name": "@bestgen/hyperframes",
       "dependencies": {
+        "@bestgen/child-env": "workspace:*",
         "@bestgen/logging": "workspace:*",
         "@hyperframes/core": "0.10.23",
         "@hyperframes/parsers": "0.10.23",
@@ -75,6 +83,7 @@
     "packages/workerdeck": {
       "name": "@bestgen/workerdeck",
       "dependencies": {
+        "@bestgen/child-env": "workspace:*",
         "@bestgen/logging": "workspace:*",
         "@workerdeck/client": "4.8.0",
         "workerdeck": "4.8.0",
@@ -135,6 +144,8 @@
     "@base-ui/react": ["@base-ui/react@1.7.0", "", { "dependencies": { "@babel/runtime": "^7.29.2", "@base-ui/utils": "0.3.2", "@floating-ui/react-dom": "^2.1.9", "@floating-ui/utils": "^0.2.12", "use-sync-external-store": "^1.6.0" }, "peerDependencies": { "@date-fns/tz": "^1.2.0", "@types/react": "^17 || ^18 || ^19", "date-fns": "^4.0.0", "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19" }, "optionalPeers": ["@date-fns/tz", "@types/react", "date-fns"] }, "sha512-j+8QjX44C32jrXD/qyEAGpFr70FRpGL2CY61mQd9nBPWN737CK0xxD1ceJ055rW4RtdvFDT1e7otzdlfxvsYug=="],
 
     "@base-ui/utils": ["@base-ui/utils@0.3.2", "", { "dependencies": { "@babel/runtime": "^7.29.2", "@floating-ui/utils": "^0.2.12", "reselect": "^5.2.0", "use-sync-external-store": "^1.6.0" }, "peerDependencies": { "@types/react": "^17 || ^18 || ^19", "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-oWy1aq/I2GmYjpl4PhEAhzflF8VPGKgZeq0xAWTbfD5KBWyxcN0ZP2+WHSUm/5Z6lVMBDLReLcoXwSYoRc/zNQ=="],
+
+    "@bestgen/child-env": ["@bestgen/child-env@workspace:packages/child-env"],
 
     "@bestgen/hyperframes": ["@bestgen/hyperframes@workspace:packages/hyperframes"],
 

@@ -2173,6 +2173,17 @@ export interface paths {
             };
           };
         };
+        /** @description Не удалось обновить ключ озвучки */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
         /** @description Настройки озвучки недоступны */
         500: {
           headers: {
