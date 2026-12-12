@@ -1,3 +1,4 @@
+import { childEnvironment } from "../../../scripts/child-env";
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -95,9 +96,7 @@ async function connect() {
   }),
   };`,
   );
-  const env: NodeJS.ProcessEnv = { ...process.env, WORKERDECK_AUTH_KEY: key };
-  delete env.ROUTERAI_API_KEY;
-  delete env.POLZA_API_KEY;
+  const env = { ...childEnvironment(), WORKERDECK_AUTH_KEY: key };
   const gateway = Bun.spawn(
     [
       process.execPath,

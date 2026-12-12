@@ -1,3 +1,4 @@
+import { childEnvironment } from "../../../../../scripts/child-env";
 import { join } from "node:path";
 
 const sampleRate = 24_000;
@@ -22,6 +23,7 @@ async function decodePcm(input: Uint8Array<ArrayBuffer>, options: string[]) {
       "pipe:1",
     ],
     {
+      env: childEnvironment(),
       stdin: new Blob([input]),
       stdout: "pipe",
       stderr: "ignore",

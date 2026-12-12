@@ -1,3 +1,4 @@
+import { childEnvironment } from "../../../scripts/child-env";
 import { execFile } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,7 +13,7 @@ const log = logger("hyperframes");
 
 export async function resolveRenderBrowser() {
   const env = {
-    ...process.env,
+    ...childEnvironment(),
     HYPERFRAMES_NO_TELEMETRY: "1",
     DO_NOT_TRACK: "1",
   };
@@ -33,12 +34,10 @@ export async function resolveRenderBrowser() {
 export async function renderEnvironment(base = process.env, cwd = process.cwd()) {
   const ffmpegDir = base.BESTGEN_FFMPEG_DIR;
   const env: NodeJS.ProcessEnv = {
-    ...base,
+    ...childEnvironment(base),
     HYPERFRAMES_NO_TELEMETRY: "1",
     DO_NOT_TRACK: "1",
   };
-  delete env.ROUTERAI_API_KEY;
-  delete env.POLZA_API_KEY;
   const exec = promisify(execFile);
   const names = ["ffprobe", "ffmpeg"] as const;
   for (const name of names) {

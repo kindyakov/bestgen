@@ -80,7 +80,9 @@ fn download(version: &str, state: &PendingUpdate) -> io::Result<ChildStdin> {
     let windows =
         env::var_os("SystemRoot").ok_or_else(|| io::Error::other("Missing SystemRoot"))?;
     let powershell = Path::new(&windows).join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let mut helper = Command::new(powershell)
+    let mut command = Command::new(powershell);
+    crate::child_env::without_narration_keys(&mut command);
+    let mut helper = command
         .args([
             "-NoProfile",
             "-NonInteractive",
