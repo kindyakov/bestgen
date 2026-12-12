@@ -127,12 +127,56 @@ async function fixtureResponse(
       body: form,
     });
   }
-  if (request.method() === "GET" && path === "/narration/settings") {
+  const refreshCatalog = request.method() === "POST" && path === "/narration/settings/catalog";
+  if ((request.method() === "GET" && path === "/narration/settings") || refreshCatalog) {
+    if (refreshCatalog)
+      assert.deepEqual(JSON.parse((await request.fetchPostData()) ?? "{}"), {
+        provider: "routerai",
+      });
+    const model = (id: string, voices: string[]) => ({
+      id,
+      label: id,
+      source: "built-in",
+      voices: voices.map((voice) => ({ id: voice, label: voice })),
+      capabilities: { instructions: false, dialogue: false, transcription: true },
+    });
     return Response.json({
       provider: "routerai",
       providers: {
-        routerai: { model: "x-ai/grok-voice-tts-1.0", voice: "eve", hasKey: true },
-        polza: { model: "openai/gpt-4o-mini-tts", voice: "alloy", hasKey: false },
+        routerai: {
+          label: "RouterAI",
+          keySource: "local",
+          hasKey: true,
+          model: "legacy/model",
+          voice: "old-voice",
+          defaultModel: "x-ai/grok-voice-tts-1.0",
+          replacementModel: "x-ai/grok-voice-tts-1.0",
+          catalogStatus: refreshCatalog ? "available" : "built-in",
+          models: [
+            model("x-ai/grok-voice-tts-1.0", ["eve", "ara", "rex", "sal", "leo"]),
+            ...(refreshCatalog
+              ? [
+                  {
+                    ...model("qwen/qwen-audio-3.1-tts-flash", [
+                      "qwen-audio-3.1-tts-flash-veter_ru",
+                    ]),
+                    source: "api",
+                  },
+                ]
+              : []),
+          ],
+        },
+        polza: {
+          label: "PolzaAI",
+          model: "openai/gpt-4o-mini-tts",
+          voice: "missing",
+          hasKey: false,
+          keySource: "none",
+          defaultModel: "openai/gpt-4o-mini-tts",
+          replacementVoice: "alloy",
+          catalogStatus: "built-in",
+          models: [model("openai/gpt-4o-mini-tts", ["alloy", "ash"])],
+        },
       },
     });
   }
@@ -198,10 +242,10 @@ async function fixtureResponse(
   throw new Error(`Unexpected fixture request: ${request.method()} ${path}`);
 }
 
-async function checkUpdateConfirmation(browser: Browser) {
+async function agentScript(entry: string) {
   const studio = join(import.meta.dir, "../../apps/studio");
   const bundle = await Bun.build({
-    entrypoints: [join(studio, "test/desktop-update-agent.tsx")],
+    entrypoints: [join(studio, "test", entry)],
     tsconfig: join(studio, "tsconfig.json"),
     target: "browser",
     define: { "process.env.NODE_ENV": '"production"' },
@@ -209,11 +253,45 @@ async function checkUpdateConfirmation(browser: Browser) {
   if (!bundle.success) throw new AggregateError(bundle.logs);
   const [script] = bundle.outputs;
   assert.ok(script);
+  return script.text();
+}
+
+async function checkNarrationKey(browser: Browser) {
+  const page = await browser.newPage();
+  try {
+    await page.setContent('<div id="app"></div>');
+    await page.addScriptTag({ content: await agentScript("narration-agent.tsx"), type: "module" });
+    await page.waitForSelector('input[type="password"]');
+    const press = (label: string) =>
+      page.evaluate((name) => Reflect.get(window, "pressNarrationButton")(name), label);
+    assert.deepEqual(await press("Удалить ключ"), { ok: true, requests: [] });
+    assert.deepEqual(await press("Подтвердить удаление"), { ok: false, requests: [] });
+    await page.evaluate(() => {
+      document.body.dataset.approved = "yes";
+    });
+    assert.deepEqual(await press("Подтвердить удаление"), {
+      ok: true,
+      requests: [
+        { provider: "polza", model: "custom/model", voice: "custom-voice", removeKey: true },
+      ],
+    });
+    await page.waitForSelector("text/Ключ из окружения");
+    assert.equal(await page.$("text/Удалить ключ"), null);
+    process.stdout.write(
+      "PASS Narration key removal needs approval and reveals environment fallback\n",
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+async function checkUpdateConfirmation(browser: Browser) {
+  const content = await agentScript("desktop-update-agent.tsx");
   for (const component of ["button", "toast"]) {
     const page = await browser.newPage();
     try {
       await page.setContent('<div id="app"></div>');
-      await page.addScriptTag({ content: await script.text(), type: "module" });
+      await page.addScriptTag({ content, type: "module" });
       await page.waitForSelector('[data-slot="toast-action"]');
       await page.click('[data-slot="toast-action"]');
       await page.waitForSelector('[data-slot="toast"][data-agent-confirm]');
@@ -244,6 +322,7 @@ async function confirmTemplate(page: Page) {
 
 export async function checkStudio(browser: Browser, origin: string, folder: string) {
   await checkUpdateConfirmation(browser);
+  await checkNarrationKey(browser);
   const previewPath = "/api/bestgen/preview/";
   async function check(
     name: string,
@@ -1414,13 +1493,32 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       await page.goto(origin, { waitUntil: "domcontentloaded" });
       await page.waitForSelector(loader, { hidden: true });
       await page.locator('button[aria-label="Настройки"]').click();
-      const voice = 'input[role="combobox"]';
+      const voice = 'input[placeholder="Выберите или введите голос"]';
       const option = '[role="option"]';
       const model = 'input[placeholder="По умолчанию"]';
       const trigger = 'button[aria-label="Показать подсказки голосов"]';
       const valueOf = (selector: string) =>
         page.$eval(selector, (element) => (element as HTMLInputElement).value);
 
+      await page.waitForSelector(model);
+      assert.equal(await valueOf(model), "legacy/model");
+      const manualVoice = 'input[placeholder="Идентификатор голоса"]';
+      assert.equal(await valueOf(manualVoice), "old-voice");
+      await page.waitForSelector("text/Встроенный каталог");
+      await page.locator('button[aria-label="Показать подсказки моделей"]').click();
+      await page.waitForSelector(option, { visible: true });
+      assert.deepEqual(
+        await page.$$eval(option, (items) => items.map((item) => item.textContent)),
+        ["x-ai/grok-voice-tts-1.0"],
+      );
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(option, { hidden: true });
+      await page.locator("text/Обновить каталог").click();
+      await page.waitForSelector("::-p-text(Каталог обновлён)");
+      assert.equal(await valueOf(model), "legacy/model");
+      assert.equal(await valueOf(manualVoice), "old-voice");
+      await page.locator("text/Выбрать x-ai/grok-voice-tts-1.0").click();
+      assert.equal(await valueOf(model), "x-ai/grok-voice-tts-1.0");
       await page.locator(trigger).click();
       await page.waitForSelector(option, { visible: true });
       assert.deepEqual(
@@ -1470,11 +1568,16 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       await page.waitForSelector(sample, { hidden: true });
       assert.equal(await samplePlayer.evaluate((player) => player.paused), true);
       await page.waitForSelector(trigger, { hidden: true });
-      const manualVoice = 'input[placeholder="Идентификатор голоса"]';
       await page.locator(manualVoice).fill("custom-voice");
       assert.equal(await valueOf(manualVoice), "custom-voice");
       await page.setViewport({ width: 445, height: 630 });
       assert.equal(await listenLabelFits(), true, "Listen label overflows in the narrow drawer");
+      await page.locator('[aria-label="Провайдер озвучки"]').click();
+      await page.locator("text/PolzaAI").click();
+      await page.waitForSelector(voice);
+      assert.equal(await valueOf(voice), "missing");
+      await page.locator("text/Выбрать alloy").click();
+      assert.equal(await valueOf(voice), "alloy");
     },
   );
 
