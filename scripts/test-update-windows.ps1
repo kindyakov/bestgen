@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/stop-test-studio.ps1"
 if ([bool]$RuntimeArchive -ne [bool]$RuntimeSha256) { throw 'Pass both -RuntimeArchive and -RuntimeSha256.' }
 if (-not $IsWindows -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'Windows x64 required.' }
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -89,10 +90,7 @@ try {
         [IO.File]::ReadAllText($settings) -ne $content) { throw 'User data changed.' }
 } finally {
     foreach ($process in @(Get-Process bestgen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) {
-        if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(15000)) {
-            $process.Kill()
-            $process.WaitForExit()
-        }
+        Stop-TestStudio -Process $process
     }
     if ((Resolve-Path -LiteralPath $parent).Path -ne $parent -or
         [IO.Path]::GetDirectoryName($parent) -ne [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -or
