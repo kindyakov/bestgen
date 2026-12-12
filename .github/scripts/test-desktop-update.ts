@@ -4,7 +4,7 @@ import { copyFile, cp, mkdir, readFile, readdir, realpath, writeFile } from "nod
 import { basename, dirname, join, resolve } from "node:path";
 import { updateDiagnostics } from "./update-diagnostics";
 import { snapshot } from "./update-snapshot";
-import puppeteer, { type Browser, type ElementHandle, type Page } from "puppeteer-core";
+import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { desktopPorts } from "../../scripts/desktop-ports";
 
 // Called only inside the clean-profile installer smoke test. Never add a
@@ -187,7 +187,7 @@ async function studio(expected: string) {
 
 const project = join(workspace, "Video project");
 const variant = "Версия для монтажа";
-const selected = `button[aria-label="Выбрать вариант, текущий ${variant}"]`;
+const selected = `header button[aria-pressed="true"][title="${variant}"]`;
 
 async function activeProject(page: Page) {
   await page.waitForSelector(selected, { visible: true });
@@ -210,15 +210,10 @@ async function openProjectVariant(page: Page) {
     { visible: true },
   );
   await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
-  await page.locator('button[aria-label="Выбрать вариант, текущий Основной"]').click();
-  const create = await page.waitForFunction(() =>
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (item) => (item.getAttribute("aria-label") ?? item.textContent?.trim()) === "Новый ролик",
-    ),
-  );
-  const item = create.asElement() as ElementHandle<HTMLElement> | null;
-  assert.ok(item);
-  await item.click();
+  await page.waitForSelector('header button[aria-pressed="true"][title="Основной"]', {
+    visible: true,
+  });
+  await page.locator('button[aria-label="Создать вариант"]').click();
   log("Opened the new variant dialog");
   await page.locator('[role="dialog"] input').fill(variant);
   await page.locator('[role="dialog"] button[type="submit"]').click();

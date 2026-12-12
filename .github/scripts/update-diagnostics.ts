@@ -98,7 +98,7 @@ export function updateDiagnostics(workspace: string) {
       const visible = await page.evaluate(() => {
         const labels = [
           "Настройки",
-          "Новый ролик",
+          "Создать вариант",
           "Воспроизвести",
           "Обновить",
           "Установить и перезапустить",
