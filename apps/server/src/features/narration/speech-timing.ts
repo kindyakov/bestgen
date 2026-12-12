@@ -5,10 +5,11 @@ export async function speechWords(
   audio: Uint8Array<ArrayBuffer>,
   fetcher: typeof fetch = fetch,
   settings?: Awaited<ReturnType<typeof speechProvider>>,
+  signal?: AbortSignal,
 ) {
   const { adapter, token } = settings ?? (await speechProvider());
   if (!token) throw new Error(`Укажите API-ключ ${adapter.name} в настройках озвучки.`);
-  return adapter.transcribe({ token, audio, fetcher });
+  return adapter.transcribe({ token, audio, fetcher, signal });
 }
 
 function tokens(text: string) {

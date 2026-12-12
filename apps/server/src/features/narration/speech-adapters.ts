@@ -1,9 +1,17 @@
 import { speechAudioInfo } from "@bestgen/hyperframes/media";
 import { logger } from "@bestgen/logging";
 import { z } from "zod";
+import {
+  checkGeminiConnection,
+  geminiSpeech,
+  geminiTranscribe,
+  listGeminiSpeechModels,
+} from "./gemini-speech";
 import { wrapNarrationPcm } from "./narration-wave";
 import {
   builtInSpeechModels,
+  defaultGeminiSpeechModel,
+  geminiSpeechModels,
   parseSpeechCatalog,
   type LiveSpeechCatalog,
   type SpeechModel,
@@ -14,8 +22,13 @@ const word = z.object({ word: z.string(), start: z.number().min(0), end: z.numbe
 const timestamped = z.object({ words: z.array(word).min(1) });
 export type TimedWord = z.infer<typeof word>;
 
-type SpeechTransport = { token: string; fetcher: typeof fetch; signal?: AbortSignal };
-type SpeechInput = SpeechTransport & { model: string; voice: string; text: string };
+export type SpeechTransport = { token: string; fetcher: typeof fetch; signal?: AbortSignal };
+export type SpeechInput = SpeechTransport & {
+  model: string;
+  voice: string;
+  text: string;
+  instructions?: string;
+};
 type TranscriptionInput = SpeechTransport & { audio: Uint8Array<ArrayBuffer> };
 
 export type SpeechAudio = {
@@ -32,6 +45,7 @@ export type SpeechAdapter = {
   synthesize: (input: SpeechInput) => Promise<SpeechAudio>;
   transcribe: (input: TranscriptionInput) => Promise<TimedWord[]>;
   catalog: (transport: SpeechTransport) => Promise<LiveSpeechCatalog | undefined>;
+  checkConnection?: (model: string, transport: SpeechTransport) => Promise<void>;
 };
 
 function jsonBody(value: object) {
@@ -184,7 +198,7 @@ function aggregator({
   };
 }
 
-export const speechAdapters = {
+export const speechAdapters: Record<"routerai" | "polza" | "gemini", SpeechAdapter> = {
   routerai: aggregator({
     id: "routerai",
     name: "RouterAI",
@@ -206,4 +220,17 @@ export const speechAdapters = {
     wrapPcm: false,
     transcriptionBody: polzaTranscription,
   }),
+  gemini: {
+    name: "Google Gemini",
+    tokenName: "GEMINI_API_KEY",
+    defaultModel: defaultGeminiSpeechModel,
+    models: geminiSpeechModels,
+    checkConnection: checkGeminiConnection,
+    synthesize: geminiSpeech,
+    async transcribe(input) {
+      const { words } = await geminiTranscribe({ ...input, timestamps: true });
+      return words!;
+    },
+    catalog: listGeminiSpeechModels,
+  },
 };

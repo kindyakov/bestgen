@@ -1,11 +1,21 @@
 import { childEnvironment } from "@bestgen/child-env";
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { narrationCues, withNarration } from "@bestgen/hyperframes/editing";
+import { narrationCues, narrationMedia, withNarration } from "@bestgen/hyperframes/editing";
 import { logger } from "@bestgen/logging";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField } from "../video-brief/brief.service";
+import { geminiTranscribe } from "./gemini-speech";
+import {
+  clearPendingNarration,
+  digest,
+  loadPendingNarration,
+  narrationRecordingLimit,
+  pendingMessage,
+  savedNarration,
+  savePendingNarration,
+  type PendingNarration,
+} from "./narration-pending";
 import { prepareNarrationWave } from "./narration-wave";
 import {
   defaultSpeechVoice,
@@ -22,29 +32,38 @@ export async function synthesizeSpeech(
   settings?: Awaited<ReturnType<typeof speechProvider>>,
   signal?: AbortSignal,
 ) {
-  const { adapter, token, model, voice } = settings ?? (await speechProvider());
+  const { adapter, token, model, voice, instructions } = settings ?? (await speechProvider());
   if (!token) throw new Error(`Укажите API-ключ ${adapter.name} в настройках озвучки.`);
   if (!voice) throw new Error("Укажите голос, который поддерживает выбранная модель.");
-  return adapter.synthesize({ token, text, model, voice, signal, fetcher });
+  return adapter.synthesize({ token, text, model, voice, instructions, signal, fetcher });
 }
 
 export async function checkNarrationSettings(
   { includeAudio, ...input }: NarrationSettingsInput & { includeAudio?: boolean },
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
-) {
+): Promise<{
+  model: string;
+  voice: string;
+  verification?: "connection" | "synthesis";
+  audioBase64?: string;
+  audioMime?: "audio/wav" | "audio/mpeg";
+}> {
   const settings = await speechProviderForSettings(input);
-  const audio = await synthesizeSpeech(
-    "Проверка озвучки.",
-    fetcher,
-    settings,
-    AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-  );
+  const { adapter, token, model, voice } = settings;
+  const timeout = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+  if (!includeAudio && adapter.checkConnection) {
+    if (!token) throw new Error(`Укажите API-ключ ${adapter.name} в настройках озвучки.`);
+    await adapter.checkConnection(model, { token, fetcher, signal: timeout });
+    return { model, voice, verification: "connection" as const };
+  }
+  const audio = await synthesizeSpeech("Проверка озвучки.", fetcher, settings, timeout);
   const audioMime: "audio/wav" | "audio/mpeg" =
     audio.extension === "wav" ? "audio/wav" : "audio/mpeg";
   return {
     model: settings.model,
     voice: settings.voice,
+    ...(adapter.checkConnection && { verification: "synthesis" as const }),
     ...(includeAudio && {
       audioBase64: Buffer.from(audio.bytes).toString("base64"),
       audioMime,
@@ -81,9 +100,9 @@ export async function audioDuration(path: string) {
 }
 
 async function writeAudio(folder: string, bytes: Uint8Array, extension: "wav" | "mp3") {
-  if (!bytes.length || bytes.length > 50 * 1024 * 1024)
+  if (!bytes.length || bytes.length > narrationRecordingLimit)
     throw new Error("Выберите непустой WAV или MP3 размером до 50 МБ.");
-  const filename = `assets/narration/${createHash("sha256").update(bytes).digest("hex")}.${extension}`;
+  const filename = `assets/narration/${digest(bytes)}.${extension}`;
   if (
     !(await Bun.file(projectPath(folder, filename)).exists()) &&
     !(await writeProjectFile(folder, filename, bytes))
@@ -151,41 +170,179 @@ export async function attachNarration(
 
 const synthesizing = new Set<string>();
 
-export async function createNarration(folder: string, requestedDuration?: number) {
+async function withNarrationOperation(folder: string, operation: () => Promise<void>) {
   if (synthesizing.has(folder)) throw new Error("Озвучка проекта уже создаётся.");
   synthesizing.add(folder);
   try {
-    await synthesizeNarration(folder, requestedDuration);
+    await operation();
   } finally {
     synthesizing.delete(folder);
   }
 }
 
-async function synthesizeNarration(folder: string, requestedDuration?: number) {
+export function createNarration(folder: string, requestedDuration?: number, signal?: AbortSignal) {
+  return withNarrationOperation(folder, () =>
+    synthesizeNarration(folder, requestedDuration, signal),
+  );
+}
+
+async function readComposition(folder: string) {
+  return readFile(join(folder, "index.html"), "utf8");
+}
+
+async function synthesizeNarration(
+  folder: string,
+  requestedDuration?: number,
+  signal?: AbortSignal,
+) {
   const initial = await readBriefField(folder, "narration");
   if (!initial.text.trim()) throw new Error("Сначала сохраните текст диктора.");
-  const source = await readFile(join(folder, "index.html"), "utf8");
+  const source = await readComposition(folder);
   const cues = narrationCues(source);
   const settings = await speechProvider();
-  const audio = await synthesizeSpeech(initial.text, fetch, settings);
-  const { bytes, duration } = await prepareNarrationWave(audio.bytes, requestedDuration);
-  const cueStarts = cues.length
-    ? resolveSpeechCues(cues, await speechWords(bytes, fetch, settings), duration)
-    : new Map<string, number>();
-  if ((await readBriefField(folder, "narration")).version !== initial.version)
-    throw new Error("Текст диктора изменился во время синтеза. Повторите операцию.");
-  if ((await readFile(join(folder, "index.html"), "utf8")) !== source)
-    throw new Error("Композиция изменилась во время синтеза. Повторите операцию.");
-
+  const audio = await synthesizeSpeech(initial.text, fetch, settings, signal);
+  const { bytes, duration } =
+    settings.id === "gemini" && requestedDuration === undefined
+      ? audio
+      : await prepareNarrationWave(audio.bytes, requestedDuration);
   const filename = await writeAudio(folder, bytes, "wav");
-  const updated = withNarration(source, filename, duration, { cueStarts });
-  if (cues.length) {
-    const timing = { duration, cues: [...cueStarts].map(([phrase, start]) => ({ phrase, start })) };
-    if (
-      !(await writeProjectFile(folder, `${filename}.timing.json`, JSON.stringify(timing, null, 2)))
-    )
-      throw new Error("Не удалось сохранить временные метки озвучки.");
+  if (cues.length && settings.id === "gemini") {
+    const pending = {
+      file: filename,
+      duration,
+      textVersion: initial.version,
+      sourceDigest: digest(source),
+      message: pendingMessage,
+    };
+    await savePendingNarration(folder, pending);
+    await syncPendingNarration(folder, source, pending, bytes, settings, signal);
+    return;
   }
-  await saveComposition(folder, source, updated);
+  const cueStarts = cues.length
+    ? resolveSpeechCues(cues, await speechWords(bytes, fetch, settings, signal), duration)
+    : new Map<string, number>();
+  const timing = cues.length && (await writeTiming(folder, filename, duration, cueStarts, false));
+  await ensureNarrationInputs(folder, source, initial.version);
+  await saveComposition(
+    folder,
+    source,
+    withNarration(source, filename, duration, {
+      cueStarts,
+      file: timing || undefined,
+    }),
+  );
+  await clearPendingNarration(folder);
   log.info({ duration, cues: cueStarts.size }, "speech.composition_ready");
+}
+
+async function ensureNarrationInputs(folder: string, source: string, version: string) {
+  if ((await readBriefField(folder, "narration")).version !== version)
+    throw new Error("Текст диктора изменился во время озвучки.");
+  if ((await readComposition(folder)) !== source)
+    throw new Error("Композиция изменилась во время озвучки.");
+}
+
+async function writeTiming(
+  folder: string,
+  audio: string,
+  duration: number,
+  starts: ReadonlyMap<string, number>,
+  versioned: boolean,
+) {
+  const timing = JSON.stringify(
+    { duration, cues: [...starts].map(([phrase, start]) => ({ phrase, start })) },
+    null,
+    2,
+  );
+  const name = versioned ? `${audio}.${digest(timing)}.timing.json` : `${audio}.timing.json`;
+  if (!(await writeProjectFile(folder, name, timing)))
+    throw new Error("Не удалось сохранить временные метки озвучки.");
+  return name;
+}
+
+async function syncPendingNarration(
+  folder: string,
+  source: string,
+  pending: PendingNarration,
+  bytes: Uint8Array<ArrayBuffer>,
+  settings: Awaited<ReturnType<typeof speechProvider>>,
+  signal?: AbortSignal,
+) {
+  try {
+    await ensureNarrationInputs(folder, source, pending.textVersion);
+    const cues = narrationCues(source);
+    const words = await speechWords(bytes, fetch, settings, signal);
+    const cueStarts = resolveSpeechCues(cues, words, pending.duration);
+    const file = await writeTiming(folder, pending.file, pending.duration, cueStarts, true);
+    const updated = withNarration(source, pending.file, pending.duration, { cueStarts, file });
+    await savePendingNarration(folder, { ...pending, publishedDigest: digest(updated) });
+    await ensureNarrationInputs(folder, source, pending.textVersion);
+    await saveComposition(folder, source, updated);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "Не удалось получить временные метки.";
+    const message = `${pendingMessage} ${reason}`;
+    await savePendingNarration(folder, { ...pending, message }).catch(() => undefined);
+    throw new Error(message);
+  }
+  await clearPendingNarration(folder).catch(() => undefined);
+}
+
+export function retryNarrationTiming(folder: string, signal?: AbortSignal) {
+  return withNarrationOperation(folder, async () => {
+    const source = await readComposition(folder);
+    const pending = await loadPendingNarration(folder, source);
+    if (!pending) throw new Error("Нет записи, ожидающей синхронизации.");
+    if (pending.sourceDigest !== digest(source))
+      throw new Error(
+        "Композиция изменилась после синтеза. Сохранённая запись доступна для прослушивания.",
+      );
+    const bytes = await savedNarration(folder, pending.file);
+    if (`assets/narration/${digest(bytes)}.wav` !== pending.file)
+      throw new Error("Сохранённый WAV изменился после синтеза.");
+    const settings = await speechProvider("gemini");
+    await syncPendingNarration(folder, source, pending, bytes, settings, signal);
+  });
+}
+
+async function narrationForTranscription(folder: string) {
+  const composition = await readComposition(folder);
+  const pending = await loadPendingNarration(folder, composition);
+  const active = narrationMedia(composition);
+  const source =
+    active && /^assets\/narration\/[\w.-]+\.(wav|mp3)$/i.test(active) ? active : pending?.file;
+  const settings = await speechProvider();
+  return { pending, source, settings };
+}
+
+export async function pendingNarration(folder: string) {
+  const { pending, source, settings } = await narrationForTranscription(folder);
+  const canTranscribe = Boolean(settings.id === "gemini" && settings.token && source);
+  return {
+    pending: pending && {
+      file: pending.file,
+      duration: pending.duration,
+      message: pending.message,
+    },
+    canTranscribe,
+    source,
+  };
+}
+
+export async function transcribeNarration(
+  folder: string,
+  mode: "text" | "words",
+  signal: AbortSignal,
+) {
+  const { source, settings } = await narrationForTranscription(folder);
+  if (settings.id !== "gemini" || !settings.token)
+    throw new Error("Подключите Google Gemini в настройках озвучки.");
+  if (!source) throw new Error("Сначала создайте или импортируйте озвучку.");
+  return geminiTranscribe({
+    audio: await savedNarration(folder, source),
+    mimeType: /\.mp3$/i.test(source) ? "audio/mp3" : "audio/wav",
+    timestamps: mode === "words",
+    token: settings.token,
+    fetcher: fetch,
+    signal,
+  });
 }

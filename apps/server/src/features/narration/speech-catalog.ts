@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { qwenFlash } from "./qwen-flash-voices";
 
-type LegacyProvider = "routerai" | "polza";
+export type LegacyProvider = "routerai" | "polza";
 
 const voiceOption = z.object({ id: z.string(), label: z.string() });
 export const speechModelSchema = z.object({
@@ -90,6 +90,56 @@ export const builtInSpeechModels: Record<LegacyProvider, SpeechModel[]> = {
     ),
   ],
 };
+
+const geminiVoices = [
+  "Zephyr",
+  "Puck",
+  "Charon",
+  "Kore",
+  "Fenrir",
+  "Leda",
+  "Orus",
+  "Aoede",
+  "Callirrhoe",
+  "Autonoe",
+  "Enceladus",
+  "Iapetus",
+  "Umbriel",
+  "Algieba",
+  "Despina",
+  "Erinome",
+  "Algenib",
+  "Rasalgethi",
+  "Laomedeia",
+  "Achernar",
+  "Alnilam",
+  "Schedar",
+  "Gacrux",
+  "Pulcherrima",
+  "Achird",
+  "Zubenelgenubi",
+  "Vindemiatrix",
+  "Sadachbia",
+  "Sadaltager",
+  "Sulafat",
+];
+export const defaultGeminiSpeechModel = "gemini-3.8-flash-tts";
+export const geminiSpeechModels = (
+  [
+    [defaultGeminiSpeechModel, "Gemini 3.8 Flash TTS"],
+    ["gemini-3.8-flash-lite-tts", "Gemini 3.8 Flash-Lite TTS"],
+    ["gemini-3.1-flash-tts-preview", "Gemini 3.1 Flash TTS Preview"],
+    ["gemini-2.5-pro-preview-tts", "Gemini 2.5 Pro Preview TTS"],
+  ] as const
+).map(([id, label]) => {
+  const structured = id.startsWith("gemini-3.8-");
+  return builtIn(id, label, geminiVoices, "Kore", {
+    parameters: ["voice", structured ? "speech_metadata.style" : "instructions"],
+    instructions: true,
+    dialogue: true,
+    audioTags: structured || id.startsWith("gemini-3.1-"),
+  });
+});
 
 const providerVoice = z.union([
   z
