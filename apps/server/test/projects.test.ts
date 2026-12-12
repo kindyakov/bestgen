@@ -383,6 +383,40 @@ test("configured preview and new project use the same HTML, with data and versio
   }
 });
 
+test("new variants use the configured template and clean up invalid attempts", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-variant-template-"));
+  try {
+    const root = await (await open(folder)).json();
+    const path = `/projects/${root.projectId}/variants`;
+    const create = (series: string) =>
+      api.request(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Отчёт",
+          mode: "new",
+          format: "16:9",
+          template: "editorial-chart",
+          templateConfig: { values: { series, source: "Данные варианта" } },
+        }),
+      });
+    expect((await create("2025; не число")).status).toBe(422);
+    expect((await (await api.request(path)).json()).variants).toHaveLength(1);
+    const response = await create("Период;Значение\n2025;8,5\n2026;19");
+    expect(response.status).toBe(200);
+    const variant = await response.json();
+    const html = await readFile(join(variant.folder, "index.html"), "utf8");
+    expect(html).toContain("Данные варианта");
+    expect(html).toContain(">2026</text>");
+    expect((await (await api.request(path)).json()).variants[1].format).toBe("16:9");
+    expect(await readFile(join(root.folder, "index.html"), "utf8")).not.toContain(
+      "Данные варианта",
+    );
+  } finally {
+    await rm(folder, { force: true, recursive: true });
+  }
+});
+
 test("projects can create, duplicate, and reopen independent video variants", async () => {
   const folder = await mkdtemp(join(tmpdir(), "bestgen-variants-"));
   try {

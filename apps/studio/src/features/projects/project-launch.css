@@ -422,31 +422,34 @@
 
 [data-theme="light"] .launch-scene {
   background:
-    radial-gradient(ellipse at 18% 20%, #c6cab2 0%, transparent 49%),
-    radial-gradient(ellipse at 91% 87%, #bfc4b6 0%, transparent 50%), #dbdacf;
+    radial-gradient(ellipse at 18% 20%, var(--bestgen-panel), transparent 49%),
+    radial-gradient(ellipse at 91% 87%, var(--bestgen-monitor), transparent 50%),
+    var(--bestgen-canvas);
 }
 [data-theme="light"] .launch-beam-grid {
-  --beam-a: #b3ed23;
-  --beam-b: #79df97;
-  background-image: radial-gradient(circle at 2px 2px, #555b4d70 1.15px, transparent 1.6px);
+  --beam-a: var(--bestgen-action);
+  --beam-b: #daa95a;
+  background-image: radial-gradient(circle at 2px 2px, #68625740 1.15px, transparent 1.6px);
 }
 [data-theme="light"] .launch-engraving {
+  filter: grayscale(1) sepia(0.25);
+  opacity: 0.6;
   mask-image: radial-gradient(ellipse at center, #000a, black 64%);
 }
 [data-theme="light"] .launch-object {
   --halo-small: 3cqw;
   --halo-large: 7cqw;
-  --halo-low: 52%;
-  --halo-high: 88%;
+  --halo-low: 16%;
+  --halo-high: 32%;
 }
 [data-theme="light"] .project-launch-controls {
-  background: linear-gradient(130deg, #e9e8dfe3, #e1e2d6d1);
-  border-color: #adb3a0;
+  background: var(--bestgen-panel);
+  border-color: var(--bestgen-edge);
   box-shadow:
     inset 0 1px #fff,
-    0 16px 48px -16px #373d292b;
+    0 16px 48px -16px #27241f2b;
 }
 [data-theme="light"] .launch-folder-mark {
-  color: #263019;
-  background: #d2e7a5;
+  color: var(--bestgen-focus);
+  background: #eef4cd;
 }

@@ -15,7 +15,7 @@ const sidePanel = '[data-studio-overlay="sidebar"][data-open]';
 const backdrop = ".studio-overlay-backdrop";
 const transcript = '[data-slot="conversation-content"]';
 const fullscreenTable = '[data-streamdown="table-fullscreen"]';
-const variantTrigger = 'button[aria-label^="Выбрать вариант, текущий "]';
+const variantTrigger = 'button[aria-pressed="true"] + button[aria-label^="Действия с вариантом "]';
 const sampleVariant = "Короткая версия";
 const sampleCopy = "Короткая версия — копия";
 const renamedCopy = "Версия для публикации";
@@ -218,6 +218,17 @@ async function checkUpdateConfirmation(browser: Browser) {
       await page.close();
     }
   }
+}
+
+async function confirmTemplate(page: Page) {
+  const useTemplate = await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Использовать шаблон" && !button.disabled,
+    ),
+  );
+  const confirm = useTemplate.asElement();
+  assert.ok(confirm);
+  await (await confirm.toElement("button")).click();
 }
 
 export async function checkStudio(browser: Browser, origin: string, folder: string) {
@@ -689,14 +700,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
             getComputedStyle(scene).display !== "none"
           );
         });
-        const useTemplate = await page.waitForFunction(() =>
-          Array.from(document.querySelectorAll("button")).find(
-            (button) => button.textContent?.trim() === "Использовать шаблон" && !button.disabled,
-          ),
-        );
-        const confirm = useTemplate.asElement();
-        assert.ok(confirm);
-        await (await confirm.toElement("button")).click();
+        await confirmTemplate(page);
         await page.locator('button[aria-label="Выбрать шаблон, текущий Цифры"]').wait();
         await page.locator(manualProjectFolder).click();
         await page.locator("#manual-project-path input").fill(galleryFolder);
@@ -1070,6 +1074,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
     await page.waitForSelector(projectDialog, { hidden: true });
   });
 
+  const variantGates = { open: Promise.resolve(), preview: Promise.resolve() };
   await check(
     "Project header creates, duplicates, renames, restores, and deletes video variants",
     async (page) => {
@@ -1081,7 +1086,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       assert.match(header, /Расположение/);
 
       const active = (name: string) =>
-        page.waitForSelector(`button[aria-label="Выбрать вариант, текущий ${name}"]`, {
+        page.waitForSelector(`header button[aria-pressed="true"][title="${name}"]`, {
           visible: true,
         });
       async function clickMenuItem(name: string) {
@@ -1103,29 +1108,45 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       }
       const variantName = '[role="dialog"] input';
       const submit = '[role="dialog"] button[type="submit"]';
-      await page.locator(variantTrigger).click();
-      await clickMenuItem("Новый ролик");
+      await page.locator('button[aria-label="Создать вариант"]').click();
       await page.locator(variantName).fill(sampleVariant);
+      await page.locator('[role="dialog"] button[aria-label="Выбрать шаблон"]').click();
+      await page.locator('button[aria-label="Цифры"]').click();
+      await confirmTemplate(page);
+      await page.locator('button[aria-label="Выбрать шаблон, текущий Цифры"]').wait();
+      assert.equal(
+        await page.$eval(variantName, (input) => (input as HTMLInputElement).value),
+        sampleVariant,
+      );
       await page.locator(submit).click();
       await active(sampleVariant);
       await page.waitForSelector('[role="dialog"]', { hidden: true });
       await page.locator(variantTrigger).click();
-      await clickMenuItem("Дублировать текущий");
+      await clickMenuItem("Дублировать");
       const name = await page.locator(variantName).waitHandle();
       assert.equal(await name.evaluate((input) => (input as HTMLInputElement).value), sampleCopy);
       await page.locator(submit).click();
       await active(sampleCopy);
       await page.waitForSelector('[role="dialog"]', { hidden: true });
 
-      await page.locator(variantTrigger).click();
-      await clickMenuItem("Основной");
+      const switching = holdRequest();
+      variantGates.open = switching.wait;
+      try {
+        await page.locator('header button[title="Основной"]').click();
+        await page.waitForSelector('header button[title="Основной"][aria-busy="true"]:disabled');
+        await active(sampleCopy);
+        assert.match(await page.$eval("header", (element) => element.innerText), /Открываем…/);
+      } finally {
+        switching.release();
+      }
       await active("Основной");
-      await page.locator(variantTrigger).click();
-      const copyOption = await page.waitForSelector(
-        `[role="menuitemradio"][aria-label="${sampleCopy}"]`,
-      );
+      assert.equal(await page.$('header button[aria-busy="true"]'), null);
+      await page.locator(`button[aria-label="Действия с вариантом ${sampleCopy}"]`).click();
+      const copyOption = await page.waitForSelector('[role="menu"]');
       assert.match((await copyOption?.evaluate((item) => item.textContent ?? "")) ?? "", /9:16/);
-      await clickMenuItem(sampleCopy);
+      await active("Основной");
+      await page.keyboard.press("Escape");
+      await page.locator(`header button[title="${sampleCopy}"]`).click();
       await active(sampleCopy);
       await page.reload({ waitUntil: "domcontentloaded" });
       await active(sampleCopy);
@@ -1136,7 +1157,7 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       });
       assert.ok(displayed);
       await page.locator(variantTrigger).click();
-      await clickMenuItem("Переименовать текущий");
+      await clickMenuItem("Переименовать");
       await page.locator(variantName).fill(renamedCopy);
       await page.locator(submit).click();
       await active(renamedCopy);
@@ -1145,12 +1166,12 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
 
       const confirmation = '[role="alertdialog"]';
       await page.locator(variantTrigger).click();
-      await clickMenuItem("Удалить текущий");
+      await clickMenuItem("Удалить");
       await page.locator(`${confirmation} button:first-of-type`).click();
       await page.waitForSelector(confirmation, { hidden: true });
       await active(renamedCopy);
       await page.locator(variantTrigger).click();
-      await clickMenuItem("Удалить текущий");
+      await clickMenuItem("Удалить");
       const confirm = page.locator(`${confirmation} button:last-of-type`);
       assert.match(
         await (await confirm.waitHandle()).evaluate((button) => button.textContent ?? ""),
@@ -1159,18 +1180,14 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       await confirm.click();
       await page.waitForSelector(confirmation, { hidden: true });
       await active("Основной");
+      await page.waitForSelector(`header button[title="${sampleVariant}"]`);
+      assert.equal(await page.$(`header button[title="${renamedCopy}"]`), null);
       await page.locator(variantTrigger).click();
-      await page.waitForFunction(
-        (initial) =>
-          [...document.querySelectorAll('[role="menuitemradio"]')].some(
-            (item) => item.getAttribute("aria-label") === initial,
-          ),
-        {},
-        sampleVariant,
-      );
       const menu = await page.$eval('[role="menu"]', (element) => element.textContent ?? "");
-      assert.ok(!menu.includes(renamedCopy) && !menu.includes("Удалить текущий"));
+      assert.ok(!menu.includes("Удалить"));
     },
+    idleChat,
+    variantGates,
   );
 
   await check(

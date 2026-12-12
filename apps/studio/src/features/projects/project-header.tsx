@@ -1,23 +1,23 @@
+import {
+  Carousel,
+  CarouselContent,
+  CarouselItem,
+  CarouselNext,
+  CarouselPrevious,
+  CarouselViewport,
+} from "@ui-sdk/react/carousel";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuItemIndicator,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuTrigger,
-} from "@ui-sdk/react/menu";
-import {
+  ChevronLeft,
+  ChevronRight,
   Check,
-  ChevronDown,
   Clapperboard,
   Copy,
   Folder,
-  Layers,
+  Ellipsis,
   LoaderCircle,
   Pencil,
   Plus,
@@ -30,10 +30,13 @@ import {
   type OpenProject,
   type ProjectFormat,
   type ProjectVariant,
+  type ProjectTemplateSelection,
+  requestProject,
   requestProjectVariants,
 } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { StudioSelect } from "@/shared/ui/studio-select";
+import { ProjectTemplateGallery } from "./project-template-gallery";
 import { projectFormats } from "./project-picker";
 
 const menuItem =
@@ -50,27 +53,31 @@ export function ProjectHeader({
 }: {
   project: OpenProject;
   busy: boolean;
-  onOpen: (folder: string) => void;
-  onCreate: (input: CreateVariant) => Promise<void>;
-  onRename: (name: string) => Promise<void>;
-  onDelete: () => Promise<void>;
+  onOpen: (folder: string) => Promise<void>;
+  onCreate: (id: string, input: CreateVariant) => Promise<void>;
+  onRename: (id: string, name: string) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
 }) {
   const projectName = project.variant?.projectName ?? project.name;
   const projectFolder = project.variant?.projectFolder ?? project.folder;
   const variantName = project.variant?.name ?? "Основной";
   const isMain = project.folder === projectFolder;
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [opening, setOpening] = useState<string>();
+  const [refresh, setRefresh] = useState(0);
   const [list, setList] = useState<{ id: string; variants?: ProjectVariant[]; problem?: string }>();
   const [draft, setDraft] = useState<VariantAction>();
   const [name, setName] = useState("");
+  const [template, setTemplate] = useState<ProjectTemplateSelection>();
   const [format, setFormat] = useState<ProjectFormat>("9:16");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
-  const trigger = useRef<HTMLButtonElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  const [target, setTarget] = useState<Pick<ProjectVariant, "name" | "folder">>();
+  const selected = useRef<HTMLButtonElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!menuOpen) return;
     const request = new AbortController();
     const id = project.projectId;
     void requestProjectVariants(id, request.signal).then(
@@ -86,23 +93,47 @@ export function ProjectHeader({
       },
     );
     return () => request.abort();
-  }, [menuOpen, project.projectId]);
+  }, [refresh, project.projectId, variantName]);
 
   const currentList = list?.id === project.projectId ? list : undefined;
+  useEffect(() => {
+    if (!viewport.current) return;
+    let frame: number;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() =>
+        selected.current?.scrollIntoView({ block: "nearest", inline: "nearest" }),
+      );
+    });
+    observer.observe(viewport.current);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [project.folder, currentList?.variants]);
   const variants = currentList?.variants ?? [
     { folder: projectFolder, name: isMain ? variantName : "Основной" },
     ...(!isMain ? [{ folder: project.folder, name: variantName }] : []),
   ];
 
-  function start(mode: VariantAction) {
+  async function switchVariant(folder: string) {
+    if (busy || opening || folder === project.folder) return;
+    setOpening(folder);
+    try {
+      await onOpen(folder);
+    } finally {
+      setOpening(undefined);
+    }
+  }
+
+  function start(mode: VariantAction, variant?: Pick<ProjectVariant, "name" | "folder">) {
+    setTarget(variant);
+    const source = variant?.name ?? variantName;
     setName(
-      mode === "rename"
-        ? variantName
-        : mode === "duplicate"
-          ? `${variantName.slice(0, 62)} — копия`
-          : "",
+      mode === "rename" ? source : mode === "duplicate" ? `${source.slice(0, 62)} — копия` : "",
     );
     setFormat("9:16");
+    setTemplate(undefined);
     setProblem("");
     setDraft(mode);
   }
@@ -112,10 +143,23 @@ export function ProjectHeader({
     setSaving(true);
     setProblem("");
     try {
-      if (draft === "delete") await onDelete();
-      else if (draft === "rename") await onRename(name.trim());
-      else await onCreate({ name: name.trim(), mode: draft, ...(draft === "new" && { format }) });
-      setList(undefined);
+      const id =
+        target && target.folder !== project.folder
+          ? (await requestProject(target.folder)).projectId
+          : project.projectId;
+      if (draft === "delete") await onDelete(id);
+      else if (draft === "rename") await onRename(id, name.trim());
+      else
+        await onCreate(id, {
+          name: name.trim(),
+          mode: draft,
+          ...(draft === "new" && {
+            format,
+            template: template?.template.id,
+            templateConfig: template?.config,
+          }),
+        });
+      setRefresh((value) => value + 1);
       setDraft(undefined);
     } catch (error) {
       setProblem(
@@ -127,128 +171,170 @@ export function ProjectHeader({
   }
 
   return (
-    <div className="order-last flex min-w-0 flex-[1_1_100%] items-center gap-3 sm:order-none sm:flex-[1_1_15rem] sm:border-l sm:border-edge sm:ps-3 lg:gap-4">
-      <div className="grid min-w-0 content-center gap-0.5">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <span className="shrink-0 text-[0.6875rem] font-medium text-subtle">Проект</span>
-          <h1 className="truncate text-sm font-semibold" title={projectName}>
-            {projectName}
-          </h1>
-        </div>
-        <div className="flex min-w-0 items-center gap-1.5 text-[0.6875rem] text-subtle">
-          <Folder aria-hidden="true" className="hidden size-3 shrink-0 lg:block" />
-          <span className="shrink-0 font-medium">Расположение</span>
-          <span className="truncate font-mono" title={projectFolder}>
-            {projectFolder}
-          </span>
-        </div>
+    <div className="order-last flex min-w-0 flex-[1_1_100%] flex-col gap-3 md:flex-row md:items-center lg:order-none lg:flex-[1_1_15rem] lg:gap-5 lg:border-l lg:border-edge lg:ps-5">
+      <div className="grid min-w-0 content-center md:w-[clamp(10rem,16vw,17rem)] md:shrink-0">
+        <span className="flex items-center gap-1.5 text-[0.6875rem] font-medium leading-3 text-subtle">
+          <Folder aria-hidden="true" className="size-3" />
+          Проект
+        </span>
+        <h1 className="mt-0.5 truncate text-sm font-semibold leading-5" title={projectName}>
+          {projectName}
+        </h1>
+        <span
+          className="truncate text-left text-[0.6875rem] leading-[0.875rem] text-subtle [direction:rtl]"
+          title={projectFolder}
+        >
+          <span className="sr-only">Расположение: </span>
+          <bdi dir="ltr">{projectFolder}</bdi>
+        </span>
       </div>
 
-      <Menu
-        open={menuOpen}
-        onOpenChange={setMenuOpen}
-        onAction={(action) => {
-          if (
-            action === "new" ||
-            action === "duplicate" ||
-            action === "rename" ||
-            action === "delete"
-          )
-            start(action);
-        }}
-      >
-        <MenuTrigger
-          render={
-            <ActionButton
-              ref={trigger}
-              disabled={busy}
-              aria-label={`Выбрать вариант, текущий ${variantName}`}
-              title={variantName}
-              className="group ms-auto flex h-auto min-h-10 max-w-48 shrink-0 gap-2 rounded-xl px-1.5 py-1 pe-2 text-start aria-expanded:border-focus/45 aria-expanded:bg-control-hover sm:ms-0"
-            />
-          }
-        >
-          <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-action/15 text-focus">
-            <Layers aria-hidden="true" className="size-4" />
+      <div className="min-w-0 max-w-[58rem] flex-1 md:border-l md:border-edge md:ps-4 lg:ps-5">
+        <div className="mb-1 flex items-center gap-1.5 text-[0.6875rem] font-medium leading-3 text-subtle">
+          <Clapperboard aria-hidden="true" className="size-3" />
+          Варианты ролика
+          <span role="status" className="text-focus">
+            {opening && "Открываем…"}
           </span>
-          <span className="grid min-w-0 leading-tight">
-            <span className="text-[0.6875rem] font-medium text-subtle">Вариант</span>
-            <span className="max-w-[25vw] truncate text-xs font-semibold sm:max-w-28">
-              {variantName}
-            </span>
-          </span>
-          <ChevronDown
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-subtle transition-transform group-aria-expanded:rotate-180"
-          />
-        </MenuTrigger>
-        <MenuContent
-          align="start"
-          sideOffset={8}
-          className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-edge bg-panel p-2 text-ink shadow-xl"
-        >
-          <div className="px-2.5 pt-1 pb-2 text-xs font-semibold text-subtle">Варианты проекта</div>
-          <MenuRadioGroup
-            value={project.folder}
-            onValueChange={(folder) => {
-              if (typeof folder === "string" && folder !== project.folder) onOpen(folder);
-            }}
+        </div>
+        <div className="flex min-w-0 items-center gap-2">
+          <Carousel
             aria-label="Варианты проекта"
-            className="grid max-h-[min(13rem,30dvh)] grid-cols-1 gap-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+            dragFree
+            slidesPerPage="auto"
+            className="flex w-auto min-w-0 max-w-full items-center gap-1 [&:has(>button:first-child[data-disabled]):has(>button:last-child[data-disabled])>button]:hidden"
           >
-            {variants.map((variant) => (
-              <MenuRadioItem
-                key={variant.folder}
-                value={variant.folder}
-                label={variant.name}
-                aria-label={variant.name}
-                closeOnSelect
-                className={`${menuItem} group min-h-10 min-w-0 border border-transparent data-checked:border-focus/25 data-checked:bg-action/12 data-checked:font-semibold data-checked:data-highlighted:border-focus/55 data-checked:data-highlighted:bg-action/20`}
-              >
-                <Clapperboard
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-subtle group-data-checked:text-focus"
-                />
-                <span className="min-w-0 flex-1 truncate" title={variant.name}>
-                  {variant.name}
-                </span>
-                {"format" in variant && variant.format && (
-                  <span className="shrink-0 rounded-md bg-raised px-1.5 py-0.5 font-mono text-[0.6875rem] tabular-nums text-subtle">
-                    {variant.format}
-                  </span>
-                )}
-                <MenuItemIndicator keepMounted className="static size-4 shrink-0 text-focus">
-                  <Check aria-hidden="true" className="size-4" />
-                </MenuItemIndicator>
-              </MenuRadioItem>
-            ))}
-          </MenuRadioGroup>
-          {(!currentList || currentList.problem) && (
-            <p role="status" className="px-2.5 py-1 text-xs text-subtle">
-              {currentList?.problem ?? "Загружаем варианты…"}
-            </p>
-          )}
-          <MenuSeparator className="mx-1 my-1.5 bg-edge" />
-          <MenuItem value="new" className={`${menuItem} font-semibold`}>
-            <Plus aria-hidden="true" className="size-4 shrink-0 text-focus" /> Новый ролик
-          </MenuItem>
-          <MenuItem value="duplicate" className={menuItem}>
-            <Copy aria-hidden="true" className="size-4 shrink-0 text-subtle" /> Дублировать текущий
-          </MenuItem>
-          <MenuItem value="rename" className={menuItem}>
-            <Pencil aria-hidden="true" className="size-4 shrink-0 text-subtle" /> Переименовать
-            текущий
-          </MenuItem>
-          {!isMain && (
-            <MenuItem
-              value="delete"
-              className={`${menuItem} text-danger data-highlighted:bg-danger/10`}
+            <CarouselPrevious
+              aria-label="Прокрутить варианты влево"
+              className="grid size-7 shrink-0 place-items-center rounded-lg hover:bg-control-hover data-disabled:opacity-30"
             >
-              <Trash2 aria-hidden="true" className="size-4 shrink-0" /> Удалить текущий
-            </MenuItem>
+              <ChevronLeft className="size-4" />
+            </CarouselPrevious>
+            <CarouselViewport
+              ref={viewport}
+              className="min-w-0 cursor-grab select-none [scrollbar-width:none] data-dragging:cursor-grabbing"
+            >
+              <CarouselContent className="gap-1.5">
+                {variants.map((variant) => {
+                  const active = variant.folder === project.folder;
+                  const loading = opening === variant.folder;
+                  return (
+                    <CarouselItem
+                      key={variant.folder}
+                      className="max-w-full basis-full sm:basis-auto"
+                    >
+                      <div
+                        className={`group/variant flex h-8 items-center rounded-md border pe-1 text-xs font-medium sm:max-w-56 ${active ? "border-focus/45 bg-action/15 font-semibold text-ink" : "border-edge bg-raised text-ink hover:border-subtle/60 hover:bg-control-hover"}`}
+                      >
+                        <button
+                          type="button"
+                          ref={active ? selected : undefined}
+                          disabled={busy}
+                          aria-pressed={active}
+                          aria-busy={loading}
+                          title={variant.name}
+                          onClick={() => void switchVariant(variant.folder)}
+                          className="flex h-full min-w-0 grow cursor-pointer items-center gap-1.5 rounded-md ps-3 pe-1 focus-visible:outline-focus"
+                        >
+                          {active && (
+                            <Check
+                              aria-hidden="true"
+                              className="size-3.5 shrink-0 text-focus"
+                              strokeWidth={2.5}
+                            />
+                          )}
+                          <span className="truncate">{variant.name}</span>
+                        </button>
+                        {loading ? (
+                          <span className="grid size-6 shrink-0 place-items-center text-focus">
+                            <LoaderCircle
+                              aria-hidden="true"
+                              className="size-4 motion-safe:animate-spin"
+                            />
+                          </span>
+                        ) : (
+                          <Menu
+                            onAction={(action) => {
+                              if (
+                                action === "duplicate" ||
+                                action === "rename" ||
+                                action === "delete"
+                              )
+                                start(action, variant);
+                            }}
+                          >
+                            <MenuTrigger
+                              disabled={busy}
+                              aria-label={`Действия с вариантом ${variant.name}`}
+                              title="Действия с вариантом"
+                              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md border-0 bg-transparent p-0 text-subtle transition-none hover:bg-transparent hover:text-ink focus-visible:opacity-100 focus-visible:outline-focus aria-expanded:text-ink aria-expanded:opacity-100 group-hover/variant:opacity-100 [@media(hover:hover)]:opacity-0"
+                            >
+                              <Ellipsis aria-hidden="true" className="size-4" />
+                            </MenuTrigger>
+                            <MenuContent
+                              align="end"
+                              sideOffset={8}
+                              className="z-50 w-56 rounded-xl border border-edge bg-panel p-1.5 text-ink shadow-xl"
+                            >
+                              <div className="flex items-center gap-2 px-2.5 py-2 text-xs text-subtle">
+                                <span className="truncate">{variant.name}</span>
+                                {"format" in variant && variant.format && (
+                                  <span className="ms-auto font-mono">{variant.format}</span>
+                                )}
+                              </div>
+                              <MenuItem value="duplicate" className={menuItem}>
+                                <Copy aria-hidden="true" className="size-4" />
+                                Дублировать
+                              </MenuItem>
+                              <MenuItem value="rename" className={menuItem}>
+                                <Pencil aria-hidden="true" className="size-4" />
+                                Переименовать
+                              </MenuItem>
+                              {variant.folder !== projectFolder && (
+                                <MenuItem value="delete" className={`${menuItem} text-danger`}>
+                                  <Trash2 aria-hidden="true" className="size-4" />
+                                  Удалить
+                                </MenuItem>
+                              )}
+                            </MenuContent>
+                          </Menu>
+                        )}
+                      </div>
+                    </CarouselItem>
+                  );
+                })}
+              </CarouselContent>
+            </CarouselViewport>
+            <CarouselNext
+              aria-label="Прокрутить варианты вправо"
+              className="grid size-7 shrink-0 place-items-center rounded-lg hover:bg-control-hover data-disabled:opacity-30"
+            >
+              <ChevronRight className="size-4" />
+            </CarouselNext>
+          </Carousel>
+          <ActionButton
+            ref={add}
+            disabled={busy}
+            aria-label="Создать вариант"
+            title="Создать вариант"
+            className="h-8 min-h-8! shrink-0 gap-1.5 border-dashed border-subtle/60 bg-transparent px-2.5 text-xs font-medium"
+            onClick={() => start("new")}
+          >
+            <Plus aria-hidden="true" className="size-4" />
+            <span className="hidden sm:inline">Новый вариант</span>
+          </ActionButton>
+          {currentList?.problem && (
+            <button
+              type="button"
+              className="text-xs text-danger"
+              title={currentList.problem}
+              onClick={() => setRefresh((value) => value + 1)}
+            >
+              Повторить
+            </button>
           )}
-        </MenuContent>
-      </Menu>
+        </div>
+      </div>
 
       <Dialog
         open={draft !== undefined && draft !== "delete"}
@@ -259,7 +345,7 @@ export function ProjectHeader({
         <DialogContent
           data-studio-overlay
           initialFocus={() => nameInput.current}
-          finalFocus={() => trigger.current}
+          finalFocus={() => (target ? selected.current : add.current)}
           className="fixed inset-0 z-40 m-auto h-fit max-h-[85svh] w-[min(26rem,calc(100vw-2rem))] overflow-auto rounded-2xl border border-edge bg-panel p-5 text-ink shadow-2xl"
         >
           <div className="mb-4 flex items-center justify-between gap-3">
@@ -267,8 +353,8 @@ export function ProjectHeader({
               {draft === "rename"
                 ? "Переименовать вариант"
                 : draft === "duplicate"
-                  ? "Дублировать текущий ролик"
-                  : "Новый ролик"}
+                  ? "Дублировать вариант"
+                  : "Новый вариант"}
             </DialogTitle>
             <DialogClose
               aria-label="Закрыть окно варианта"
@@ -301,15 +387,26 @@ export function ProjectHeader({
               />
             </Field>
             {draft === "new" && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-medium">Формат кадра</span>
-                <StudioSelect
-                  label="Формат кадра нового ролика"
-                  value={format}
-                  onChange={setFormat}
-                  options={projectFormats}
-                />
-              </div>
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-medium">Формат кадра</span>
+                  <StudioSelect
+                    label="Формат кадра нового ролика"
+                    value={format}
+                    onChange={setFormat}
+                    options={projectFormats}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-medium">Шаблон</span>
+                  <ProjectTemplateGallery
+                    disabled={saving}
+                    format={format}
+                    selected={template}
+                    onSelect={setTemplate}
+                  />
+                </div>
+              </>
             )}
             {problem && (
               <p role="alert" className="text-sm text-danger">
@@ -343,14 +440,15 @@ export function ProjectHeader({
       >
         <AlertDialogContent
           data-studio-overlay
-          finalFocus={() => trigger.current}
+          finalFocus={() => (target ? selected.current : add.current)}
           className="fixed inset-0 z-40 m-auto h-fit max-h-[85svh] w-[min(26rem,calc(100vw-2rem))] overflow-auto rounded-2xl border border-edge bg-panel p-5 text-ink shadow-2xl"
         >
           <AlertDialogTitle className="mb-2 text-lg font-semibold">
-            Удалить вариант «{variantName}»?
+            Удалить вариант «{target?.name}»?
           </AlertDialogTitle>
           <AlertDialogDescription className="text-sm text-subtle">
-            Файлы варианта будут перемещены в архив проекта. Затем откроется основной ролик.
+            Файлы варианта будут перемещены в архив проекта.
+            {target?.folder === project.folder && " Затем откроется основной ролик."}
           </AlertDialogDescription>
           {problem && (
             <p role="alert" className="mt-3 text-sm text-danger">
