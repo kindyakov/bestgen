@@ -146,8 +146,14 @@ async function preparePreviousVersion() {
 }
 
 let browser: Browser | undefined;
-const profile = join(workspace, "webview");
-const activePort = join(profile, "EBWebView", "DevToolsActivePort");
+const port = Bun.listen({
+  hostname: "127.0.0.1",
+  port: Number(process.env.BESTGEN_TEST_CDP_PORT ?? 0),
+  socket: { data() {} },
+});
+const browserURL = `http://127.0.0.1:${port.port}`;
+const args = `--remote-debugging-port=${port.port}`;
+port.stop(true);
 
 async function studio(expected: string) {
   const deadline = Date.now() + 240_000;
@@ -155,13 +161,7 @@ async function studio(expected: string) {
   while (Date.now() < deadline) {
     try {
       if (!browser?.connected) {
-        // Each WebView2 process owns its port, including the one started by the updater.
-        const [port, path] = (await readFile(activePort, "utf8")).split(/\r?\n/);
-        assert.ok(port && /^\d+$/.test(port) && path?.startsWith("/devtools/browser/"));
-        browser = await puppeteer.connect({
-          browserWSEndpoint: `ws://127.0.0.1:${port}${path}`,
-          defaultViewport: null,
-        });
+        browser = await puppeteer.connect({ browserURL, defaultViewport: null });
         log("Connected to WebView2", expected);
       }
       const page = (await browser.pages()).find((page) =>
@@ -296,8 +296,8 @@ try {
       ...process.env,
       TMP: scratch,
       TEMP: scratch,
-      WEBVIEW2_USER_DATA_FOLDER: profile,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=0",
+      WEBVIEW2_USER_DATA_FOLDER: join(workspace, "webview"),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: args,
     },
     stdout: "inherit",
     stderr: "inherit",

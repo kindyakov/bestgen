@@ -135,6 +135,8 @@ jobs:
           bun scripts/package-desktop.ts
       - name: Verify network installation, in-app update and WebView2 restart
         id: update
+        env:
+          BESTGEN_TEST_RUNNER: ${{ runner.environment }}
         run: |
           bun install --frozen-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -142,15 +144,7 @@ jobs:
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             $env:BESTGEN_DESKTOP_VERSION = $env:GITHUB_REF_NAME.Substring(1)
           }
-          bun .github/scripts/test-desktop-installer.ts --update
-      - name: Diagnose WebView2 startup
-        if: failure() && steps.update.outcome == 'failure'
-        run: |
-          Get-CimInstance Win32_Process -Filter "Name='bestgen.exe' OR Name='msedgewebview2.exe'" |
-            Select-Object Name, ProcessId, ParentProcessId, SessionId,
-              @{Name='DebugPort'; Expression={ [regex]::Match($_.CommandLine, '--remote-debugging-port=\d+').Value }},
-              @{Name='ProcessType'; Expression={ [regex]::Match($_.CommandLine, '--type=[\w-]+').Value }} |
-            Format-Table -AutoSize
+          ./.github/scripts/test-webview-runner.ps1 -UpdateTest
       - name: Upload WebView2 failure diagnostics
         if: failure() && steps.update.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -163,12 +157,13 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           BESTGEN_CLAY_VARIANT: ${{ vars.BESTGEN_CLAY_VARIANT }}
+          BESTGEN_TEST_RUNNER: ${{ runner.environment }}
         run: |
           if (!$env:BESTGEN_CLAY_VARIANT) {
             Write-Output '::warning::Clay export skipped. Set BESTGEN_CLAY_VARIANT to the fixture directory.'
             return
           }
-          bun .github/scripts/test-desktop-installer.ts
+          ./.github/scripts/test-webview-runner.ps1
       - name: Attest the installer and runtime
         if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
