@@ -1,10 +1,30 @@
 import { createHash } from "node:crypto";
 import { readFile, lstat, realpath, rm } from "node:fs/promises";
 import { z } from "zod";
-import { projectPath, writeProjectFile } from "../projects/project-files";
+import { isProjectInput, projectPath, writeProjectFile } from "../projects/project-files";
 
 const pendingPath = ".bestgen-narration-pending.json";
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const projectFileName = z
+  .string()
+  .refine((path) =>
+    path
+      .split("/")
+      .every(
+        (part) =>
+          part !== "" &&
+          part !== "." &&
+          part !== ".." &&
+          !/[\\:]/.test(part) &&
+          isProjectInput(part) &&
+          part.toLowerCase() !== ".codex",
+      ),
+  );
+const fileChange = z.object({
+  path: projectFileName,
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+});
 const recording = z.object({
   file: z.string().regex(/^assets\/narration\/[a-f0-9]{64}\.wav$/),
   duration: z.number().positive(),
@@ -12,6 +32,8 @@ const recording = z.object({
   textVersion: z.string(),
   sourceDigest: sha256,
   publishedDigest: sha256.optional(),
+  cueStarts: z.array(z.tuple([z.string(), z.number().nonnegative()])).optional(),
+  draft: z.object({ source: z.string(), changes: z.array(fileChange) }).optional(),
 });
 export type PendingNarration = z.infer<typeof recording>;
 export const narrationRecordingLimit = 50 * 1024 * 1024;

@@ -20,6 +20,7 @@ import { errorKind, logger } from "@bestgen/logging";
 import { describeExport, findExport, startExport } from "../exports/export.service";
 import { compositionSnapshot, publishComposition } from "../compositions/composition-revisions";
 import { kind, libraryFolder, putMaterial } from "../library/library.service";
+import { clearPendingNarration, digest } from "../narration/narration-pending";
 import { createNarration } from "../narration/narration.service";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import {
@@ -28,6 +29,7 @@ import {
   openSavedProject,
   tryLockProject,
 } from "../projects/project.service";
+import { briefFiles } from "../video-brief/brief.service";
 import { assistantStream } from "./assistant-stream";
 import { trackAppendedMessages, trackChangedMessages } from "./chat-history";
 import { readChatImage, saveChatAttachments } from "./chat-images";
@@ -331,7 +333,7 @@ async function runAgent(
         ? 'Когда создаёшь сцены или субтитры, делай их отдельными редактируемыми клипами внутри корневой композиции. Для каждой сцены используй <div class="clip" id="scene-01" data-bestgen-scene="Название сцены" data-start="0" data-duration="4" data-track-index="0">…</div>. Каждый субтитр размести отдельным <p class="clip" id="caption-01" data-start="0.5" data-duration="2" data-track-index="1">Текст субтитра</p> с обычным редактируемым текстом. Используй уникальные id и числовые тайминги в секундах. Сцены, субтитры и звук держи на разных дорожках, сохраняя дорожки существующих клипов. Если анимируешь Canvas или используешь JavaScript, помещай визуал внутрь клипа сцены, а время анимации вычисляй относительно её data-start. Видимость и длительность клипов должны определяться их HTML-таймингами, чтобы правки в таймлайне меняли результат. Сохраняй структуру существующих сцен при правках, которые их не затрагивают.'
         : null,
       voice
-        ? `Если озвучка нужна по просьбе автора или для результата ролика, сам запусти генерацию реплик через Bestgen. Создай в рабочей папке .bestgen-lines.json с объектом {"lines":[{"id":"intro","text":"Текст реплики"}]}. Каждая реплика получает отдельный файл. При необходимости укажи для неё model и voice, доступные у настроенного провайдера. Команда bun "${voice.helper}" --settings вернёт подключение и каталог моделей и голосов с их возможностями. Выполни bun "${voice.helper}" ".bestgen-lines.json". Команда вернёт по id путь file, длительность duration в секундах, выбранные model и voice или ошибку. Используй успешные файлы в index.html как отдельные элементы audio с уникальными id, относительным src, нужным data-start, фактическим data-duration и подходящим data-track-index. Размещай реплики по сценам. В ответе дай каждой созданной записи отдельную Markdown-ссылку на фактический путь из file с префиксом ./, например [Вступление](./assets/narration/имя.mp3). При ошибке сообщи её или исправь параметры вызова.`
+        ? `Если озвучка нужна по просьбе автора или для результата ролика, сам запусти генерацию реплик через Bestgen. Создай в рабочей папке .bestgen-lines.json с объектом {"lines":[{"id":"intro","text":"Текст реплики"}]}. Каждая реплика получает отдельный файл. При необходимости укажи для неё model и voice, доступные у настроенного провайдера. Для Google Gemini можно отдельно указать instructions с пожеланиями к манере чтения. Команда bun "${voice.helper}" --settings вернёт подключение и каталог моделей и голосов с их возможностями. Выполни bun "${voice.helper}" ".bestgen-lines.json". Команда вернёт по id путь file, длительность duration в секундах, выбранные model и voice или ошибку. Используй успешные файлы в index.html как отдельные элементы audio с уникальными id, относительным src, нужным data-start, фактическим data-duration и подходящим data-track-index. Размещай реплики по сценам. В ответе дай каждой созданной записи отдельную Markdown-ссылку на фактический путь из file с префиксом ./, например [Вступление](./assets/narration/имя.mp3). При ошибке сообщи её или исправь параметры вызова.`
         : null,
       motion
         ? `Для готовых эффектов Bestgen сначала выполни bun "${motion.helper}" list. Команда показывает ID эффектов и ID сцен. Для применения используй bun "${motion.helper}" apply preset <scene> <effect> [duration] [easing]. ${scene ? "" : `Для перехода: bun "${motion.helper}" apply transition <incomingScene> <outgoingScene> <effect> [duration] [easing]. `}Передавай фактические ID из списка, без угловых скобок. Допустимые кривые linear, smooth, ease-out. Длительность в секундах. Для удаления передай none вместо ID эффекта. Команда меняет index.html рабочей копии. Используй её для встроенных эффектов по просьбе автора.`
@@ -453,8 +455,22 @@ async function runAgent(
     await Promise.all([voice?.close(), motion?.close()]);
   });
 
-  if (narrate) await createNarration(workspace, options.duration);
-  const changes = changedFiles(before, await collectFiles(workspace));
+  const stagedAudio = narrate
+    ? await createNarration(workspace, options.duration, undefined, {
+        variantFolder: folder,
+        originalSource: originalHtml ?? "",
+        originalTextVersion: digest(before.get(briefFiles.narration)?.bytes.toString("utf8") ?? ""),
+        changes: changedFiles(before, await collectFiles(workspace)),
+      })
+    : undefined;
+  const changes = changedFiles(before, await collectFiles(workspace)).filter(
+    ({ path }) => path !== stagedAudio,
+  );
+  if (stagedAudio) {
+    // The audio already lives in the variant. Commit the timing sidecar before index.html links it.
+    const index = changes.findIndex(({ path }) => path === "index.html");
+    if (index >= 0) changes.push(changes.splice(index, 1)[0]!);
+  }
   if (
     scene &&
     originalHtml !== undefined &&
@@ -483,6 +499,7 @@ async function runAgent(
     throw new Error(
       `Проект менялся во время запроса: ${conflicts.join(", ")}. Повторите команду, чтобы агент увидел актуальные файлы.`,
     );
+  if (stagedAudio) await clearPendingNarration(folder).catch(() => undefined);
   if (changes.length) {
     chat.undo = turn;
     chat.reload = turn;

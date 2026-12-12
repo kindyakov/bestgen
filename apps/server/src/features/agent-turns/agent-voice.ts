@@ -17,6 +17,7 @@ const lineRequest = z.object({
         text: z.string().trim().min(1),
         model: z.string().trim().min(1).max(200).optional(),
         voice: z.string().trim().min(1).max(200).optional(),
+        instructions: z.string().trim().max(2000).optional(),
       }),
     )
     .min(1),

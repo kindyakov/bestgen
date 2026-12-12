@@ -1,9 +1,15 @@
 import { expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { childEnvironment } from "@bestgen/child-env";
 import { api as studio } from "../src/api";
-import { checkNarrationSettings } from "../src/features/narration/narration.service";
+import { startAgentVoice } from "../src/features/agent-turns/agent-voice";
+import {
+  checkNarrationSettings,
+  createVoiceClips,
+} from "../src/features/narration/narration.service";
 import { wrapNarrationPcm } from "../src/features/narration/narration-wave";
 
 const api = "https://generativelanguage.googleapis.com/v1beta";
@@ -86,6 +92,116 @@ test("Google Gemini speaks Cyrillic with separate style and returns a playable W
   expect(bytes.toString("ascii", 8, 12)).toBe("WAVE");
   expect(bytes.readUInt32LE(24)).toBe(24_000);
   expect(bytes.subarray(44)).toEqual(pcm);
+});
+
+test.each([
+  [401, "отклонил API-ключ"],
+  [404, "модель Google Gemini недоступна"],
+] as const)(
+  "Google Gemini explains HTTP %d without exposing Google error details",
+  async (status, message) => {
+    const task = checkNarrationSettings(
+      draft,
+      signal,
+      transport(() => Response.json({ error: { message: draft.apiKey } }, { status })),
+    );
+    await expect(task).rejects.toThrow(message);
+    await expect(task).rejects.not.toThrow(draft.apiKey);
+  },
+);
+
+test("Google Gemini rejects a completed synthesis with no audio", async () => {
+  await expect(
+    checkNarrationSettings(
+      { ...draft, includeAudio: true },
+      signal,
+      transport(() => Response.json({ status: "completed", steps: [] })),
+    ),
+  ).rejects.toThrow("пустую запись");
+});
+
+test("the agent synthesizes a Gemini clip with its own instruction using the existing voice operation", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-gemini-agent-"));
+  const previous = process.env.BESTGEN_STATE_DIR;
+  const previousKey = process.env.GEMINI_API_KEY;
+  const previousProvider = process.env.BESTGEN_TTS_PROVIDER;
+  process.env.BESTGEN_STATE_DIR = join(folder, "state");
+  process.env.GEMINI_API_KEY = draft.apiKey;
+  process.env.BESTGEN_TTS_PROVIDER = "gemini";
+  const text = "Знакомство с проектом.";
+  const instructions = "Радостно";
+  const bridge = await startAgentVoice(folder, randomUUID(), (workspace, lines, signal) =>
+    createVoiceClips(
+      workspace,
+      lines,
+      signal,
+      transport(async (request) => {
+        expect(request.url).toBe(`${api}/interactions`);
+        expect(await request.json()).toMatchObject({
+          model: "gemini-3.8-flash-lite-tts",
+          input: [
+            {
+              content: [{ text, annotations: [{ type: "speech_metadata", style: instructions }] }],
+            },
+          ],
+          generation_config: { speech_config: [{ voice: "Puck" }] },
+        });
+        return Response.json({
+          status: "completed",
+          steps: [
+            {
+              type: "model_output",
+              content: [
+                {
+                  type: "audio",
+                  mime_type: "audio/l16",
+                  data: Buffer.alloc(24_000, 1).toString("base64"),
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    ),
+  );
+  try {
+    await Bun.write(
+      join(folder, ".bestgen-lines.json"),
+      JSON.stringify({
+        lines: [
+          { id: "intro", text, instructions, voice: "Puck", model: "gemini-3.8-flash-lite-tts" },
+        ],
+      }),
+    );
+    const child = Bun.spawn([process.execPath, bridge.helper, ".bestgen-lines.json"], {
+      cwd: folder,
+      stdout: "pipe",
+      env: childEnvironment(),
+      timeout: 5000,
+    });
+    const [exit, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
+    expect(exit).toBe(0);
+    expect(output).not.toContain(draft.apiKey);
+    expect(JSON.parse(output)).toMatchObject({
+      lines: [
+        {
+          id: "intro",
+          model: "gemini-3.8-flash-lite-tts",
+          voice: "Puck",
+          duration: 0.5,
+        },
+      ],
+    });
+  } finally {
+    await bridge.close();
+    if (previous === undefined) delete process.env.BESTGEN_STATE_DIR;
+    else process.env.BESTGEN_STATE_DIR = previous;
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+    if (previousProvider === undefined) delete process.env.BESTGEN_TTS_PROVIDER;
+    else process.env.BESTGEN_TTS_PROVIDER = previousProvider;
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test("Google Gemini preserves the active narration and retries only timing from the saved WAV", async () => {
