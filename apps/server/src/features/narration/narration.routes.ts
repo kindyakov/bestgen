@@ -9,6 +9,9 @@ import {
   narrationSettings,
   narrationSettingsInput,
   narrationSettingsOutput,
+  narrationSettingsUpdate,
+  refreshNarrationCatalog,
+  speechProviderId,
   saveNarrationSettings,
 } from "./speech-provider";
 
@@ -37,16 +40,16 @@ export function registerNarrationRoutes(api: OpenAPIHono) {
   });
   api.openapi(
     createRoute({ method: "get", path: settingsPath, responses: settingsResponses }),
-    (c) => c.json(narrationSettings(), 200),
+    async (c) => c.json(await narrationSettings(), 200),
   );
   api.openapi(
     createRoute({
       method: "put",
       path: settingsPath,
-      request: { body: jsonBody(narrationSettingsInput) },
+      request: { body: jsonBody(narrationSettingsUpdate) },
       responses: { ...settingsResponses, 400: problem("Недопустимые настройки озвучки") },
     }),
-    (c) => c.json(saveNarrationSettings(c.req.valid("json")), 200),
+    async (c) => c.json(await saveNarrationSettings(c.req.valid("json")), 200),
     (result, c) => {
       if (!result.success) return c.json({ message: "Проверьте настройки озвучки." }, 400);
     },
@@ -85,6 +88,23 @@ export function registerNarrationRoutes(api: OpenAPIHono) {
     },
     (result, c) => {
       if (!result.success) return c.json({ message: "Проверьте настройки озвучки." }, 400);
+    },
+  );
+  api.openapi(
+    createRoute({
+      method: "post",
+      path: `${settingsPath}/catalog`,
+      request: { body: jsonBody(z.object({ provider: speechProviderId })) },
+      responses: { ...settingsResponses, 400: problem("Недопустимый провайдер озвучки") },
+    }),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      if (!allowsLocalRequest(c.req.header("Origin")))
+        return c.json({ message: "Откройте настройки озвучки в Bestgen." }, 403);
+      return c.json(
+        await refreshNarrationCatalog(c.req.valid("json").provider, c.req.raw.signal),
+        200,
+      );
     },
   );
   api.openAPIRegistry.registerPath({

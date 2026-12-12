@@ -2095,22 +2095,7 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            "application/json": {
-              /** @enum {string} */
-              provider: "routerai" | "polza";
-              providers: {
-                routerai: {
-                  model: string;
-                  voice: string;
-                  hasKey: boolean;
-                };
-                polza: {
-                  model: string;
-                  voice: string;
-                  hasKey: boolean;
-                };
-              };
-            };
+            "application/json": components["schemas"]["NarrationSettings"];
           };
         };
         /** @description Запрос не из локальной студии */
@@ -2149,9 +2134,10 @@ export interface paths {
           "application/json": {
             model: string;
             voice: string;
-            apiKey?: string;
             /** @enum {string} */
             provider: "routerai" | "polza";
+            apiKey?: string;
+            removeKey?: boolean;
           };
         };
       };
@@ -2162,22 +2148,7 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            "application/json": {
-              /** @enum {string} */
-              provider: "routerai" | "polza";
-              providers: {
-                routerai: {
-                  model: string;
-                  voice: string;
-                  hasKey: boolean;
-                };
-                polza: {
-                  model: string;
-                  voice: string;
-                  hasKey: boolean;
-                };
-              };
-            };
+            "application/json": components["schemas"]["NarrationSettings"];
           };
         };
         /** @description Недопустимые настройки озвучки */
@@ -2243,9 +2214,9 @@ export interface paths {
           "application/json": {
             model: string;
             voice: string;
-            apiKey?: string;
             /** @enum {string} */
             provider: "routerai" | "polza";
+            apiKey?: string;
             includeAudio?: boolean;
           };
         };
@@ -2290,6 +2261,81 @@ export interface paths {
         };
         /** @description Проверка озвучки не прошла */
         422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/narration/settings/catalog": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** @enum {string} */
+            provider: "routerai" | "polza";
+          };
+        };
+      };
+      responses: {
+        /** @description Настройки озвучки */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationSettings"];
+          };
+        };
+        /** @description Недопустимый провайдер озвучки */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Настройки озвучки недоступны */
+        500: {
           headers: {
             [name: string]: unknown;
           };
@@ -3840,7 +3886,78 @@ export interface paths {
 }
 export type webhooks = Record<string, never>;
 export interface components {
-  schemas: never;
+  schemas: {
+    NarrationSettings: {
+      /** @enum {string} */
+      provider: "routerai" | "polza";
+      providers: {
+        routerai: {
+          model: string;
+          voice: string;
+          hasKey: boolean;
+          label: string;
+          defaultModel: string;
+          /** @enum {string} */
+          catalogStatus: "built-in" | "available" | "unavailable";
+          models: {
+            id: string;
+            label: string;
+            /** @enum {string} */
+            source: "built-in" | "api";
+            voices: {
+              id: string;
+              label: string;
+            }[];
+            defaultVoice?: string;
+            capabilities: {
+              parameters: string[];
+              maxTextLength?: number;
+              instructions: boolean;
+              dialogue: boolean;
+              audioTags: boolean;
+              transcription: boolean;
+            };
+          }[];
+          replacementModel?: string;
+          replacementVoice?: string;
+          /** @enum {string} */
+          keySource: "local" | "environment" | "none";
+        };
+        polza: {
+          model: string;
+          voice: string;
+          hasKey: boolean;
+          label: string;
+          defaultModel: string;
+          /** @enum {string} */
+          catalogStatus: "built-in" | "available" | "unavailable";
+          models: {
+            id: string;
+            label: string;
+            /** @enum {string} */
+            source: "built-in" | "api";
+            voices: {
+              id: string;
+              label: string;
+            }[];
+            defaultVoice?: string;
+            capabilities: {
+              parameters: string[];
+              maxTextLength?: number;
+              instructions: boolean;
+              dialogue: boolean;
+              audioTags: boolean;
+              transcription: boolean;
+            };
+          }[];
+          replacementModel?: string;
+          replacementVoice?: string;
+          /** @enum {string} */
+          keySource: "local" | "environment" | "none";
+        };
+      };
+    };
+  };
   responses: never;
   parameters: never;
   requestBodies: never;

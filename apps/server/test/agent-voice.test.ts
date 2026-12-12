@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { api } from "../src/api";
 import { startAgentVoice } from "../src/features/agent-turns/agent-voice";
 import { createVoiceClips } from "../src/features/narration/narration.service";
 import { saveNarrationSettings } from "../src/features/narration/speech-provider";
@@ -11,16 +12,17 @@ import { fixtureMp3 } from "./speech-fixture";
 test("the agent generates independent voice clips, with a different model and voice for each", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bestgen-agent-voice-"));
   const previous = process.env.BESTGEN_STATE_DIR;
+  const previousKey = process.env.ROUTERAI_API_KEY;
   process.env.BESTGEN_STATE_DIR = join(directory, "state");
+  process.env.ROUTERAI_API_KEY = "test-voice-key";
   const workspace = join(directory, "workspace");
   const composition = '<main data-composition-id="main"></main>';
   const gemini = "google/gemini-3.8-flash-lite-tts";
   let bridge: Awaited<ReturnType<typeof startAgentVoice>> | undefined;
   try {
     await Bun.write(join(workspace, "index.html"), composition, { createPath: true });
-    saveNarrationSettings({
+    await saveNarrationSettings({
       provider: "routerai",
-      apiKey: "test-voice-key",
       model: "test/default-model",
       voice: "default-voice",
     });
@@ -99,6 +101,8 @@ test("the agent generates independent voice clips, with a different model and vo
     expect(await readFile(join(workspace, "index.html"), "utf8")).toBe(composition);
   } finally {
     await bridge?.close();
+    if (previousKey === undefined) delete process.env.ROUTERAI_API_KEY;
+    else process.env.ROUTERAI_API_KEY = previousKey;
     if (previous === undefined) delete process.env.BESTGEN_STATE_DIR;
     else process.env.BESTGEN_STATE_DIR = previous;
     await rm(directory, { recursive: true, force: true });
@@ -137,6 +141,40 @@ test("closing the agent turn cancels a voice request in progress", async () => {
     expect(await Bun.file(join(workspace, bridge.helper)).exists()).toBe(false);
   } finally {
     await bridge.close();
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("the agent reads the same narration connection and model catalog as Studio without exposing keys", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "bestgen-agent-catalog-"));
+  const previousDirectory = process.env.BESTGEN_STATE_DIR;
+  const previousEnvironmentKey = process.env.POLZA_API_KEY;
+  process.env.BESTGEN_STATE_DIR = join(workspace, "state");
+  process.env.POLZA_API_KEY = "fixture-agent-environment-key";
+  const bridge = await startAgentVoice(workspace, randomUUID());
+  try {
+    const command = Bun.spawn([process.execPath, bridge.helper, "--settings"], {
+      cwd: workspace,
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 5000,
+    });
+    const [exit, output] = await Promise.all([command.exited, new Response(command.stdout).text()]);
+    expect(exit).toBe(0);
+    expect(output).not.toContain("fixture-agent-environment-key");
+    const settings = await (await api.request("/narration/settings")).json();
+    expect(JSON.parse(output)).toEqual({ settings });
+    expect(settings.providers.polza).toMatchObject({
+      hasKey: true,
+      keySource: "environment",
+      defaultModel: "openai/gpt-4o-mini-tts",
+    });
+  } finally {
+    await bridge.close();
+    if (previousDirectory === undefined) delete process.env.BESTGEN_STATE_DIR;
+    else process.env.BESTGEN_STATE_DIR = previousDirectory;
+    if (previousEnvironmentKey === undefined) delete process.env.POLZA_API_KEY;
+    else process.env.POLZA_API_KEY = previousEnvironmentKey;
     await rm(workspace, { recursive: true, force: true });
   }
 });

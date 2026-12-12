@@ -1,5 +1,5 @@
 // Voice IDs published in the RouterAI model card for Qwen Audio 3.1 TTS Flash.
-const qwenFlash = [
+export const qwenFlash = [
   "longanhuan_v3.1",
   "longanlingxin_v3.1",
   "longanfengyue_v3.1",
@@ -154,32 +154,3 @@ const qwenFlash = [
   "qwen-audio-3.1-tts-flash-sailom_th",
   "qwen-audio-3.1-tts-flash-hiraya_tl",
 ] as const;
-
-const catalog = new Map<string, readonly string[]>([
-  ["routerai/x-ai/grok-voice-tts-1.0", ["eve", "ara", "rex", "sal", "leo"]],
-  ["routerai/qwen/qwen-audio-3.1-tts-flash", qwenFlash],
-  [
-    "polza/openai/gpt-4o-mini-tts",
-    [
-      "alloy",
-      "ash",
-      "ballad",
-      "coral",
-      "echo",
-      "fable",
-      "onyx",
-      "nova",
-      "sage",
-      "shimmer",
-      "verse",
-      "marin",
-      "cedar",
-    ],
-  ],
-]);
-
-export function voiceSuggestions(provider: "routerai" | "polza", model: string) {
-  const defaultModel =
-    provider === "routerai" ? "x-ai/grok-voice-tts-1.0" : "openai/gpt-4o-mini-tts";
-  return catalog.get(`${provider}/${model.trim() || defaultModel}`);
-}

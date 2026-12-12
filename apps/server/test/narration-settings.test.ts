@@ -119,6 +119,8 @@ test("saved narration settings apply to speech and timing without returning prov
       ).status,
     ).toBe(403);
   } finally {
+    for (const provider of ["routerai", "polza"])
+      await save({ provider, model: "", voice: "", removeKey: true });
     if (previous === undefined) delete process.env.BESTGEN_STATE_DIR;
     else process.env.BESTGEN_STATE_DIR = previous;
     await rm(directory, { recursive: true, force: true });

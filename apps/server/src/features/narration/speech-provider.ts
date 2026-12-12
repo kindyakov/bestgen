@@ -1,60 +1,83 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { z } from "zod";
+import { z } from "@hono/zod-openapi";
 import userFiles from "../../infrastructure/user-files.json";
+import { speechAdapters } from "./speech-adapters";
+import {
+  deleteSpeechCredential,
+  readSpeechCredential,
+  storeSpeechCredential,
+} from "./speech-credentials";
 
-const providers = {
-  routerai: {
-    name: "RouterAI",
-    baseUrl: "https://routerai.ru/api/v1",
-    tokenName: "ROUTERAI_API_KEY",
-    defaultModel: "x-ai/grok-voice-tts-1.0",
-  },
-  polza: {
-    name: "PolzaAI",
-    baseUrl: "https://polza.ai/api/v1",
-    tokenName: "POLZA_API_KEY",
-    defaultModel: "openai/gpt-4o-mini-tts",
-  },
-} as const;
-const providerId = z.enum(["routerai", "polza"]);
-type ProviderId = z.infer<typeof providerId>;
+import {
+  catalogStatusSchema,
+  describeSpeechCatalog,
+  speechModelSchema,
+  type LiveSpeechCatalog,
+} from "./speech-catalog";
+
+export const speechProviderId = z.enum(["routerai", "polza"]);
+export type SpeechProviderId = z.infer<typeof speechProviderId>;
+
 const fields = z.object({
   model: z.string().trim().max(200),
   voice: z.string().trim().max(200),
-  apiKey: z
-    .string()
-    .trim()
-    .min(1)
-    .max(2048)
-    .regex(/^[!-~]+$/)
-    .optional(),
 });
-export const narrationSettingsInput = fields.extend({ provider: providerId });
+const apiKey = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2048)
+  .regex(/^[!-~]+$/)
+  .optional();
+export const narrationSettingsInput = fields.extend({ provider: speechProviderId, apiKey });
 export type NarrationSettingsInput = z.infer<typeof narrationSettingsInput>;
-const providerSettings = fields.omit({ apiKey: true }).extend({ hasKey: z.boolean() });
-export const narrationSettingsOutput = z.object({
-  provider: providerId,
-  providers: z.object({ routerai: providerSettings, polza: providerSettings }),
+export const narrationSettingsUpdate = narrationSettingsInput
+  .extend({ removeKey: z.boolean().optional() })
+  .refine(({ apiKey, removeKey }) => !apiKey || !removeKey);
+
+const providerSettings = fields.extend({
+  hasKey: z.boolean(),
+  label: z.string(),
+  defaultModel: z.string(),
+  catalogStatus: catalogStatusSchema,
+  models: z.array(speechModelSchema),
+  replacementModel: z.string().optional(),
+  replacementVoice: z.string().optional(),
+  keySource: z.enum(["local", "environment", "none"]),
+});
+export const narrationSettingsOutput = z
+  .object({
+    provider: speechProviderId,
+    providers: z.object({ routerai: providerSettings, polza: providerSettings }),
+  })
+  .openapi("NarrationSettings");
+const storedProvider = fields.extend({
+  apiKey,
+  keyRef: z.uuid().optional(),
+  migrationRef: z.uuid().optional(),
 });
 const storedSettings = z.object({
-  provider: providerId,
-  providers: z.partialRecord(providerId, fields),
+  provider: speechProviderId,
+  providers: z.partialRecord(speechProviderId, storedProvider),
+  obsoleteKeyRefs: z.array(z.uuid()).optional(),
 });
+type StoredSettings = z.infer<typeof storedSettings>;
+type StoredProvider = z.infer<typeof storedProvider>;
 
 function settingsDirectory() {
   return process.env.BESTGEN_STATE_DIR ?? join(process.env.LOCALAPPDATA ?? homedir(), "Bestgen");
 }
 
-function environmentProvider(): ProviderId {
+function environmentProvider(): SpeechProviderId {
   return process.env.BESTGEN_TTS_PROVIDER === "polza" ? "polza" : "routerai";
 }
 
-function readSettings(): z.infer<typeof storedSettings> {
+function readSettings(directory: string): StoredSettings {
   try {
-    const raw = readFileSync(join(settingsDirectory(), userFiles.settings), "utf8");
+    const raw = readFileSync(join(directory, userFiles.settings), "utf8");
     const parsed = storedSettings.safeParse(JSON.parse(raw));
     if (parsed.success) return parsed.data;
   } catch (error) {
@@ -64,62 +87,8 @@ function readSettings(): z.infer<typeof storedSettings> {
   throw new Error("Не удалось прочитать настройки озвучки.");
 }
 
-export function defaultSpeechVoice(model: string) {
-  if (model === providers.routerai.defaultModel) return "eve";
-  if (model === providers.polza.defaultModel) return "alloy";
-  return "";
-}
-
-function resolveProvider(id: ProviderId, saved?: z.infer<typeof fields>) {
-  const provider = providers[id];
-  const model = saved
-    ? saved.model || provider.defaultModel
-    : ((id === environmentProvider() ? process.env.BESTGEN_TTS_MODEL : undefined) ??
-      provider.defaultModel);
-  const defaultVoice = defaultSpeechVoice(model);
-  const voice = saved
-    ? saved.voice || defaultVoice
-    : ((id === environmentProvider() ? process.env.BESTGEN_TTS_VOICE : undefined) ?? defaultVoice);
-  const token = saved?.apiKey ?? process.env[provider.tokenName];
-  return { ...provider, model, voice, token };
-}
-
-export function speechProvider() {
-  const settings = readSettings();
-  return resolveProvider(settings.provider, settings.providers[settings.provider]);
-}
-
-export function speechProviderForSettings({ provider, ...fields }: NarrationSettingsInput) {
-  return resolveProvider(provider, {
-    ...fields,
-    apiKey: fields.apiKey ?? readSettings().providers[provider]?.apiKey,
-  });
-}
-
-export function narrationSettings(): z.infer<typeof narrationSettingsOutput> {
-  const settings = readSettings();
-  function publicSettings(id: ProviderId) {
-    const { model, voice, token } = resolveProvider(id, settings.providers[id]);
-    return { model, voice, hasKey: Boolean(token) };
-  }
-  return {
-    provider: settings.provider,
-    providers: { routerai: publicSettings("routerai"), polza: publicSettings("polza") },
-  };
-}
-
-export function saveNarrationSettings({
-  provider,
-  ...fields
-}: z.infer<typeof narrationSettingsInput>) {
-  const settings = readSettings();
-  const directory = settingsDirectory();
+function writeSettings(directory: string, settings: StoredSettings) {
   const temporary = join(directory, `narration-settings-${randomUUID()}.tmp`);
-  settings.provider = provider;
-  settings.providers[provider] = {
-    ...fields,
-    apiKey: fields.apiKey ?? settings.providers[provider]?.apiKey,
-  };
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   try {
     writeFileSync(temporary, JSON.stringify(settings), { flag: "wx", mode: 0o600 });
@@ -127,5 +96,209 @@ export function saveNarrationSettings({
   } finally {
     rmSync(temporary, { force: true });
   }
+}
+
+const operations = new Map<string, Promise<unknown>>();
+
+function withSettings<T>(operation: (directory: string) => Promise<T>) {
+  const directory = settingsDirectory();
+  const next = (operations.get(directory) ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(() => operation(directory));
+  operations.set(directory, next);
+  return next.finally(() => {
+    if (operations.get(directory) === next) operations.delete(directory);
+  });
+}
+
+async function cleanOldCredentials(directory: string, settings: StoredSettings) {
+  if (!settings.obsoleteKeyRefs?.length) return;
+  const results = await Promise.all(settings.obsoleteKeyRefs.map(deleteSpeechCredential));
+  if (results.every((success) => !success)) return;
+  const pending = settings.obsoleteKeyRefs.filter((_, index) => !results[index]);
+  settings.obsoleteKeyRefs = pending.length ? pending : undefined;
+  try {
+    writeSettings(directory, settings);
+  } catch {
+    // The next load can retry clearing any obsolete references that remain on disk.
+  }
+}
+
+async function loadSettings(directory: string) {
+  let settings = readSettings(directory);
+  for (const id of speechProviderId.options) {
+    const saved = settings.providers[id];
+    if (!saved?.apiKey || saved.keyRef) continue;
+    const migrationRef = saved.migrationRef ?? randomUUID();
+    try {
+      if (!saved.migrationRef) {
+        const staged = {
+          ...settings,
+          providers: { ...settings.providers, [id]: { ...saved, migrationRef } },
+        };
+        writeSettings(directory, staged);
+        settings = staged;
+      }
+    } catch {
+      continue;
+    }
+    const keyRef = await storeSpeechCredential(saved.apiKey, migrationRef);
+    if (!keyRef) continue;
+    const migrated = {
+      ...settings,
+      providers: {
+        ...settings.providers,
+        [id]: { model: saved.model, voice: saved.voice, keyRef },
+      },
+    };
+    try {
+      writeSettings(directory, migrated);
+      settings = migrated;
+    } catch {
+      // The staged reference lets the next process retry using the same credential.
+    }
+  }
+  await cleanOldCredentials(directory, settings);
+  return settings;
+}
+
+export function defaultSpeechVoice(model: string) {
+  for (const provider of Object.values(speechAdapters)) {
+    const known = provider.models.find((entry) => entry.id === model);
+    if (known?.defaultVoice) return known.defaultVoice;
+  }
+  return "";
+}
+
+async function resolveProvider(id: SpeechProviderId, saved?: StoredProvider, draftKey?: string) {
+  const adapter = speechAdapters[id];
+  const model = saved
+    ? saved.model || adapter.defaultModel
+    : ((id === environmentProvider() ? process.env.BESTGEN_TTS_MODEL : undefined) ??
+      adapter.defaultModel);
+  const defaultVoice = defaultSpeechVoice(model);
+  const voice = saved
+    ? saved.voice || defaultVoice
+    : ((id === environmentProvider() ? process.env.BESTGEN_TTS_VOICE : undefined) ?? defaultVoice);
+  const environmentKey = process.env[adapter.tokenName];
+  const local = Boolean(draftKey || saved?.apiKey || saved?.keyRef);
+  const token =
+    draftKey ??
+    saved?.apiKey ??
+    (saved?.keyRef ? ((await readSpeechCredential(saved.keyRef)) ?? undefined) : environmentKey);
+  const keySource = local ? "local" : environmentKey ? "environment" : "none";
+  return { id, adapter, model, voice, token, keySource } as const;
+}
+
+export function speechProvider() {
+  return withSettings(async (directory) => {
+    const settings = await loadSettings(directory);
+    return resolveProvider(settings.provider, settings.providers[settings.provider]);
+  });
+}
+
+export function speechProviderForSettings({
+  provider,
+  apiKey: draftKey,
+  ...fields
+}: NarrationSettingsInput) {
+  return withSettings(async (directory) => {
+    const settings = await loadSettings(directory);
+    return resolveProvider(provider, { ...settings.providers[provider], ...fields }, draftKey);
+  });
+}
+
+async function publicSettings(
+  directory: string,
+  settings: StoredSettings,
+): Promise<z.infer<typeof narrationSettingsOutput>> {
+  async function forProvider(id: SpeechProviderId) {
+    const { adapter, model, voice, token, keySource } = await resolveProvider(
+      id,
+      settings.providers[id],
+    );
+    const cache = refreshedCatalogs.get(catalogKey(directory, id));
+    const refresh = cache?.tokenHash === tokenHash(token) ? cache : undefined;
+    return {
+      label: adapter.name,
+      defaultModel: adapter.defaultModel,
+      model,
+      voice,
+      hasKey: Boolean(token),
+      keySource,
+      ...describeSpeechCatalog(adapter.models, model, voice, refresh),
+    };
+  }
+  const [routerai, polza] = await Promise.all([forProvider("routerai"), forProvider("polza")]);
+  return { provider: settings.provider, providers: { routerai, polza } };
+}
+
+export function narrationSettings() {
+  return withSettings(async (directory) =>
+    publicSettings(directory, await loadSettings(directory)),
+  );
+}
+
+export function saveNarrationSettings({
+  provider,
+  apiKey: replacement,
+  removeKey,
+  model,
+  voice,
+}: z.infer<typeof narrationSettingsUpdate>) {
+  return withSettings(async (directory) => {
+    const settings = readSettings(directory);
+    const previous = settings.providers[provider];
+    const oldRef = previous?.keyRef;
+    const newRef = replacement ? await storeSpeechCredential(replacement) : undefined;
+    if (replacement && oldRef && !newRef)
+      throw new Error("Защищённое хранилище озвучки недоступно.");
+    const keyRef = replacement || removeKey ? newRef : oldRef;
+    const apiKey = removeKey || keyRef ? undefined : (replacement ?? previous?.apiKey);
+    settings.provider = provider;
+    const migrationRef = replacement || removeKey ? undefined : previous?.migrationRef;
+    settings.providers[provider] = { model, voice, keyRef, apiKey, migrationRef };
+    const obsolete = [oldRef, previous?.migrationRef].filter(
+      (ref): ref is string => !!ref && ref !== keyRef && ref !== migrationRef,
+    );
+    if (obsolete.length)
+      settings.obsoleteKeyRefs = [...(settings.obsoleteKeyRefs ?? []), ...obsolete];
+    try {
+      writeSettings(directory, settings);
+    } catch (error) {
+      if (newRef) await deleteSpeechCredential(newRef);
+      throw error;
+    }
+    await cleanOldCredentials(directory, settings);
+    return publicSettings(directory, settings);
+  });
+}
+
+type RefreshedCatalog = { tokenHash?: string; live?: LiveSpeechCatalog };
+const refreshedCatalogs = new Map<string, RefreshedCatalog>();
+
+function tokenHash(token?: string) {
+  return token ? createHash("sha256").update(token).digest("hex") : undefined;
+}
+
+function catalogKey(directory: string, id: SpeechProviderId) {
+  return join(directory, id);
+}
+
+export async function refreshNarrationCatalog(
+  id: SpeechProviderId,
+  signal: AbortSignal,
+  fetcher: typeof fetch = fetch,
+) {
+  const directory = settingsDirectory();
+  const provider = await withSettings(async (directory) => {
+    const settings = await loadSettings(directory);
+    return resolveProvider(id, settings.providers[id]);
+  });
+  const key = catalogKey(directory, id);
+  const refreshed: RefreshedCatalog = { tokenHash: tokenHash(provider.token) };
+  refreshedCatalogs.set(key, refreshed);
+  if (provider.token)
+    refreshed.live = await provider.adapter.catalog({ token: provider.token, signal, fetcher });
   return narrationSettings();
 }

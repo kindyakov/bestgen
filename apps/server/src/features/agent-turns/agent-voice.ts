@@ -3,12 +3,13 @@ import { join } from "node:path";
 import { errorKind, logger } from "@bestgen/logging";
 import { z } from "zod";
 import { createVoiceClips } from "../narration/narration.service";
+import { narrationSettings } from "../narration/speech-provider";
 import { writeProjectFile } from "../projects/project-files";
 
 const log = logger("agent-voice");
 const requestFile = /^([a-f0-9-]{36})\.request\.json$/;
 const requestLimit = 256 * 1024;
-const requestSchema = z.object({
+const lineRequest = z.object({
   lines: z
     .array(
       z.object({
@@ -21,13 +22,15 @@ const requestSchema = z.object({
     .min(1),
 });
 
+const requestSchema = z.union([z.object({ settings: z.literal(true) }), lineRequest]);
+
 const script = `
 import { randomUUID } from "node:crypto";
 import { rename, rm } from "node:fs/promises";
 
 const input = Bun.argv[2];
 if (!input) {
-  console.error("Укажи путь к JSON-файлу с массивом lines.");
+  console.error("Укажи путь к JSON-файлу с массивом lines или используй --settings.");
   process.exit(1);
 }
 const id = randomUUID();
@@ -35,9 +38,13 @@ const request = new URL(id + ".request.json", import.meta.url);
 const temporary = new URL(id + ".tmp", import.meta.url);
 const response = new URL(id + ".response.json", import.meta.url);
 try {
-  const file = Bun.file(input);
-  if (file.size > ${requestLimit}) throw new Error("Список реплик слишком большой. Раздели его на несколько запросов.");
-  await Bun.write(temporary, await file.text());
+  if (input === "--settings") {
+    await Bun.write(temporary, JSON.stringify({ settings: true }));
+  } else {
+    const file = Bun.file(input);
+    if (file.size > ${requestLimit}) throw new Error("Список реплик слишком большой. Раздели его на несколько запросов.");
+    await Bun.write(temporary, await file.text());
+  }
   await rename(temporary, request);
   const deadline = Date.now() + 12 * 60 * 1000;
   while (!(await Bun.file(response).exists())) {
@@ -47,7 +54,7 @@ try {
   }
   const result = await Bun.file(response).json();
   console.log(JSON.stringify(result, null, 2));
-  if (result.error || result.lines.every(line => line.error)) process.exitCode = 1;
+  if (result.error || result.lines?.every(line => line.error)) process.exitCode = 1;
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
@@ -95,14 +102,15 @@ export async function startAgentVoice(
           if (!info.isFile() || info.size > requestLimit)
             throw new Error("Некорректный файл запроса озвучки.");
           const input = requestSchema.safeParse(JSON.parse(await readFile(path, "utf8")));
-          if (
-            !input.success ||
-            new Set(input.data.lines.map(({ id }) => id)).size !== input.data.lines.length
-          )
-            throw new Error(
-              "Передай непустой массив lines. У каждой реплики должны быть уникальный id и текст text. Поля model и voice необязательны.",
-            );
-          response = { lines: await generate(workspace, input.data.lines, signal) };
+          if (!input.success) throw new Error("Запрос озвучки имеет неверный формат.");
+          if ("settings" in input.data) {
+            response = { settings: await narrationSettings() };
+          } else {
+            const { lines } = input.data;
+            if (new Set(lines.map(({ id }) => id)).size !== lines.length)
+              throw new Error("У каждой реплики должен быть уникальный id.");
+            response = { lines: await generate(workspace, lines, signal) };
+          }
         } catch (error) {
           response = {
             error: error instanceof Error ? error.message : "Не удалось создать озвучку.",
