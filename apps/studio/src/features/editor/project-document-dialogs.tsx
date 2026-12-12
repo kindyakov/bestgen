@@ -52,7 +52,12 @@ export function ProjectDocumentDialogs({
           />
           {field === "narration" && (
             <div className="border-t border-edge p-4">
-              <NarrationControls project={project} onUpdated={onUpdated} />
+              <NarrationControls
+                key={project.projectId}
+                visible={visible}
+                project={project}
+                onUpdated={onUpdated}
+              />
             </div>
           )}
         </DialogContent>

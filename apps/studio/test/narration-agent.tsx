@@ -1,5 +1,6 @@
 import { createAgent } from "@ui-sdk/react/agent";
 import { createRoot } from "react-dom/client";
+import { NarrationControls } from "@/features/narration/narration-controls";
 import { NarrationSettings } from "@/features/narration/narration-settings";
 
 const agent = createAgent({
@@ -7,11 +8,62 @@ const agent = createAgent({
 });
 const requests: object[] = [];
 Object.assign(window, {
-  fetch: async (_url: string, init: RequestInit) => {
+  fetch: async (url: string, init: RequestInit) => {
+    if (url.endsWith("/synthesize")) {
+      requests.push({ url, method: init.method });
+      document.body.dataset.failed = "yes";
+      return Response.json({ message: "Синхронизация не завершена." }, { status: 422 });
+    }
+    if (url.endsWith("/pending"))
+      return Response.json({
+        pending:
+          !document.body.dataset.failed || document.body.dataset.updated
+            ? null
+            : { file: "assets/pending.wav", duration: 1.75, message: "Не удалось получить метки." },
+        canTranscribe: Boolean(document.body.dataset.updated),
+        source: "assets/active.wav",
+      });
+    if (url.endsWith("/retry-timing")) {
+      requests.push({ url, method: init.method });
+      return Response.json({ projectId: "variant" });
+    }
+    if (url.endsWith("/transcribe")) {
+      const body = JSON.parse(String(init.body));
+      requests.push(body);
+      return Response.json({
+        text: "Привет!",
+        words: body.mode === "words" ? [{ word: "Привет", start: 0.14, end: 1.75 }] : undefined,
+      });
+    }
+    if (url.endsWith("/check")) {
+      requests.push(JSON.parse(String(init.body)));
+      return Response.json({ verification: "connection" });
+    }
     if (init.method === "PUT") requests.push(JSON.parse(String(init.body)));
     return Response.json({
-      provider: "polza",
+      provider: document.body.dataset.provider ?? "polza",
       providers: {
+        gemini: {
+          model: "gemini-3.8-flash-tts",
+          voice: "Kore",
+          label: "Google Gemini",
+          hasKey: true,
+          keySource: "environment",
+          defaultModel: "gemini-3.8-flash-tts",
+          models: [
+            {
+              id: "gemini-3.8-flash-tts",
+              label: "Gemini 3.8 Flash TTS",
+              voices: [{ id: "Kore", label: "Kore" }],
+            },
+            {
+              id: "gemini-3.8-flash-lite-tts",
+              label: "Gemini 3.8 Flash-Lite TTS",
+              voices: [{ id: "Puck", label: "Puck" }],
+            },
+          ],
+          catalogStatus: "built-in",
+        },
         polza: {
           model: "custom/model",
           voice: "custom-voice",
@@ -25,11 +77,31 @@ Object.assign(window, {
       },
     });
   },
-  async pressNarrationButton(label: string) {
+  async actOnNarration(label: string, value?: string) {
     const target = agent.snapshot().find((item) => item.label === label);
-    if (!target) throw new Error(`Missing button: ${label}`);
-    const result = await agent.act({ steps: [{ ref: target.ref, action: "press", args: [] }] });
+    if (!target) throw new Error(`Missing control: ${label}`);
+    const result = await agent.act({
+      steps: [
+        {
+          ref: target.ref,
+          action: value !== undefined ? "setValue" : "press",
+          args: value !== undefined ? [value] : [],
+        },
+      ],
+    });
     return { ok: result.ok, requests: [...requests] };
   },
 });
-createRoot(document.getElementById("app")!).render(<NarrationSettings />);
+createRoot(document.getElementById("app")!).render(
+  document.body.dataset.controls ? (
+    <NarrationControls
+      visible
+      project={{ projectId: "variant", revision: "v1", previewUrl: "/preview/index.html" }}
+      onUpdated={(project) => {
+        document.body.dataset.updated = project.projectId;
+      }}
+    />
+  ) : (
+    <NarrationSettings />
+  ),
+);
