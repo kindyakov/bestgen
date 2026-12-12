@@ -82,7 +82,11 @@ export const builtInSpeechModels: Record<LegacyProvider, SpeechModel[]> = {
         "cedar",
       ],
       "alloy",
-      { maxTextLength: 4096 },
+      {
+        parameters: ["voice", "response_format", "speed", "instructions"],
+        maxTextLength: 4096,
+        instructions: true,
+      },
     ),
   ],
 };
@@ -122,27 +126,56 @@ const providerModel = z.object({
 });
 const providerCatalog = z.object({ data: z.array(z.unknown()) });
 
-function isTtsModel(model: z.infer<typeof providerModel>, builtInModels: Map<string, SpeechModel>) {
+function isTtsModel(model: z.infer<typeof providerModel>, known: boolean) {
   if (model.endpoints?.some((path) => path.endsWith("/audio/speech"))) return true;
   if (model.type === "tts") return true;
   if (model.endpoints?.length || (model.type && model.type !== "audio")) return false;
-  if (builtInModels.has(model.id)) return true;
+  if (known) return true;
   // Some RouterAI entries expose output modality but omit their endpoint list.
   const output = model.architecture?.output_modalities;
   return output?.length === 1 && output[0] === "audio";
 }
 
-const advertisedParameters = ["speed", "response_format"];
+// RouterAI documents these options independently of the fields exposed by /models.
+const routerGemini: Partial<SpeechCapabilities> = {
+  parameters: ["voice", "response_format", "speech_metadata.style"],
+  instructions: true,
+  audioTags: true,
+};
+const routerGeminiDialogue: Partial<SpeechCapabilities> = {
+  ...routerGemini,
+  parameters: ["voice", "response_format", "speech_metadata.style", "speech_metadata.speakers"],
+  dialogue: true,
+};
+const routerCapabilities = new Map<string, Partial<SpeechCapabilities>>([
+  ["google/gemini-3.8-flash-tts", routerGeminiDialogue],
+  ["google/gemini-3.8-flash-lite-tts", routerGemini],
+  ["google/gemini-3.1-flash-tts-preview", { ...routerGeminiDialogue, audioTags: false }],
+  [
+    "microsoft/mai-voice-2",
+    { parameters: ["voice", "response_format", "speed", "style", "styledegree"] },
+  ],
+]);
+const advertisedParameters: Record<LegacyProvider, readonly string[]> = {
+  routerai: [
+    "speed",
+    "response_format",
+    "speech_metadata.style",
+    "speech_metadata.speakers",
+    "speakers",
+  ],
+  polza: ["speed", "response_format", "instructions", "speakers"],
+};
 export type LiveSpeechCatalog = Map<string, SpeechModel>;
 
 export function parseSpeechCatalog(
   value: unknown,
-  builtInModels: readonly SpeechModel[],
+  provider: LegacyProvider,
   token: string,
 ): LiveSpeechCatalog | undefined {
   const parsed = providerCatalog.safeParse(value);
   if (!parsed.success) return undefined;
-  const builtIns = new Map(builtInModels.map((model) => [model.id, model]));
+  const builtIns = new Map(builtInSpeechModels[provider].map((model) => [model.id, model]));
   const models = new Map<string, SpeechModel>();
   for (const entry of parsed.data.data) {
     const result = providerModel.safeParse(entry);
@@ -150,9 +183,18 @@ export function parseSpeechCatalog(
     const model = result.data;
     const label = model.name ?? model.id;
     if (model.id.includes(token) || label.includes(token)) continue;
-    if (!isTtsModel(model, builtIns)) continue;
     const builtIn = builtIns.get(model.id);
-    const capabilities = builtIn?.capabilities ?? legacyCapabilities;
+    const documented = provider === "routerai" ? routerCapabilities.get(model.id) : undefined;
+    if (!isTtsModel(model, Boolean(builtIn || documented))) continue;
+    const capabilities = { ...(builtIn?.capabilities ?? legacyCapabilities), ...documented };
+    const parameters = documented?.parameters ?? [
+      ...new Set([
+        ...capabilities.parameters,
+        ...advertisedParameters[provider].filter((name) =>
+          model.supported_parameters?.includes(name),
+        ),
+      ]),
+    ];
     const voices = (model.voices ?? []).flatMap((raw) => {
       const voice = providerVoice.safeParse(raw);
       return voice.success && !voice.data.id.includes(token) && !voice.data.label.includes(token)
@@ -169,11 +211,16 @@ export function parseSpeechCatalog(
       defaultVoice: builtIn?.defaultVoice,
       capabilities: {
         ...capabilities,
-        parameters: [
-          ...capabilities.parameters,
-          ...advertisedParameters.filter((name) => model.supported_parameters?.includes(name)),
-        ],
-        maxTextLength: model.parameters?.max_input_chars ?? builtIn?.capabilities.maxTextLength,
+        parameters,
+        instructions:
+          capabilities.instructions ||
+          parameters.includes("instructions") ||
+          parameters.includes("speech_metadata.style"),
+        dialogue:
+          capabilities.dialogue ||
+          parameters.includes("speakers") ||
+          parameters.includes("speech_metadata.speakers"),
+        maxTextLength: model.parameters?.max_input_chars ?? capabilities.maxTextLength,
       },
     });
   }

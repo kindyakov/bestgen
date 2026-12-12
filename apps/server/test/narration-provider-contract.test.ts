@@ -247,6 +247,15 @@ test.each([
     process.env.BESTGEN_STATE_DIR = directory;
     process.env[envName] = "fixture-env-only-key";
     const draft = { provider, model: "fixture/old-model", voice: "previous-voice" };
+    const documentedModels =
+      provider === "routerai"
+        ? [
+            { id: "google/gemini-3.8-flash-tts" },
+            { id: "google/gemini-3.8-flash-lite-tts", supported_parameters: ["speed"] },
+          ]
+        : [{ id: "openai/gpt-4o-mini-tts", type: "tts" }];
+    const instructionsParameter =
+      provider === "routerai" ? "speech_metadata.style" : "instructions";
     let calls = 0;
     let catalogResult: "tts" | "stt" | "empty" | "failed" = "tts";
     const transport = spyOn(globalThis, "fetch").mockImplementation(
@@ -276,6 +285,12 @@ test.each([
                       ],
                     },
                     nonSpeech,
+                    {
+                      id: "fixture/advertised-features",
+                      type: "tts",
+                      supported_parameters: [instructionsParameter, "speakers"],
+                    },
+                    ...documentedModels,
                     { id: "fixture-ignored-key", name: "fixture-env-only-key", type: "tts" },
                   ]
                 : catalogResult === "stt"
@@ -325,6 +340,53 @@ test.each([
           },
         }),
       );
+      expect(catalog.models).toContainEqual(
+        expect.objectContaining({
+          id: "fixture/advertised-features",
+          capabilities: expect.objectContaining({
+            parameters: expect.arrayContaining([instructionsParameter, "speakers"]),
+            instructions: true,
+            dialogue: true,
+          }),
+        }),
+      );
+      if (provider === "routerai") {
+        expect(catalog.models).toContainEqual(
+          expect.objectContaining({
+            id: "google/gemini-3.8-flash-tts",
+            capabilities: expect.objectContaining({
+              parameters: expect.arrayContaining([
+                "speech_metadata.style",
+                "speech_metadata.speakers",
+              ]),
+              instructions: true,
+              dialogue: true,
+              audioTags: true,
+            }),
+          }),
+        );
+        expect(catalog.models).toContainEqual(
+          expect.objectContaining({
+            id: "google/gemini-3.8-flash-lite-tts",
+            capabilities: expect.objectContaining({
+              parameters: ["voice", "response_format", "speech_metadata.style"],
+              instructions: true,
+              dialogue: false,
+            }),
+          }),
+        );
+      } else {
+        expect(catalog.models).toContainEqual(
+          expect.objectContaining({
+            id: "openai/gpt-4o-mini-tts",
+            capabilities: expect.objectContaining({
+              parameters: expect.arrayContaining(["instructions", "speed"]),
+              instructions: true,
+              dialogue: false,
+            }),
+          }),
+        );
+      }
       expect(catalog.models.some((model: { id: string }) => model.id === "fixture/stt")).toBe(
         false,
       );
