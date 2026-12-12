@@ -57,21 +57,21 @@ function polzaTranscription(audio: Uint8Array<ArrayBuffer>, model: string) {
 }
 
 function aggregator({
+  id,
   name,
   baseUrl,
   tokenName,
   defaultModel,
-  models,
   catalogPath,
   speechFormat,
   wrapPcm,
   transcriptionBody,
 }: {
+  id: keyof typeof builtInSpeechModels;
   name: string;
   baseUrl: string;
   tokenName: string;
   defaultModel: string;
-  models: readonly SpeechModel[];
   catalogPath: string;
   speechFormat?: "mp3";
   wrapPcm: boolean;
@@ -101,7 +101,7 @@ function aggregator({
     name,
     tokenName,
     defaultModel,
-    models,
+    models: builtInSpeechModels[id],
     async synthesize({ model, voice, text, ...transport }) {
       const started = performance.now();
       const response = await request(
@@ -176,7 +176,7 @@ function aggregator({
     async catalog(transport) {
       try {
         const response = await request(catalogPath, transport, { method: "GET" }, 10_000);
-        if (response.ok) return parseSpeechCatalog(await response.json(), models, transport.token);
+        if (response.ok) return parseSpeechCatalog(await response.json(), id, transport.token);
       } catch {
         // Built-in suggestions and manual entry are available offline.
       }
@@ -186,21 +186,21 @@ function aggregator({
 
 export const speechAdapters = {
   routerai: aggregator({
+    id: "routerai",
     name: "RouterAI",
     baseUrl: "https://routerai.ru/api/v1",
     tokenName: "ROUTERAI_API_KEY",
     defaultModel: "x-ai/grok-voice-tts-1.0",
-    models: builtInSpeechModels.routerai,
     catalogPath: "/models",
     wrapPcm: true,
     transcriptionBody: routerTranscription,
   }),
   polza: aggregator({
+    id: "polza",
     name: "PolzaAI",
     baseUrl: "https://polza.ai/api/v1",
     tokenName: "POLZA_API_KEY",
     defaultModel: "openai/gpt-4o-mini-tts",
-    models: builtInSpeechModels.polza,
     catalogPath: "/models?type=tts",
     speechFormat: "mp3",
     wrapPcm: false,
