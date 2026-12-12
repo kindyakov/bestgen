@@ -234,7 +234,6 @@ async function confirmTemplate(page: Page) {
 export async function checkStudio(browser: Browser, origin: string, folder: string) {
   await checkUpdateConfirmation(browser);
   const previewPath = "/api/bestgen/preview/";
-  const frameOrigin = new URL(previewFrameUrl(previewPath, origin)).origin;
   async function check(
     name: string,
     action: (page: Page) => Promise<void>,
@@ -282,7 +281,10 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
               return await request.continue();
             if (
               url.origin !== origin &&
-              !(url.origin === frameOrigin && url.pathname.startsWith(previewPath))
+              !(
+                url.pathname.startsWith(previewPath) &&
+                url.origin === new URL(previewFrameUrl(url.pathname, origin)).origin
+              )
             )
               return await request.abort();
             const prefix = "/api/bestgen";

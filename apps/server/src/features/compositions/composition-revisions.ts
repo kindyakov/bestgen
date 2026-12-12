@@ -1,6 +1,16 @@
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { bundleToSingleHtml } from "@bestgen/hyperframes/compiler";
@@ -35,9 +45,37 @@ function snapshotRoot() {
   return cacheRoot;
 }
 
-async function copyInputs(root: string, snapshot: string, draftHtml?: string) {
+type FileDigest = { stamp: string; hash: string };
+type InputIndex = { root: string; folder: string; digests: Map<string, FileDigest> };
+// Only published snapshots have a stable lifetime. Drafts are evicted independently.
+const lastInputs = new Map<string, InputIndex>();
+
+// HyperFrames probes an opaque timeline at 60 Hz to discover volume automation.
+// For self-contained canvas scenes with static audio this redraws the entire
+// movie on startup. Keep normal probing for external code and volume controls.
+function canvasPreviewHtml(source: string, html: string) {
+  if (
+    !/<audio\b/i.test(source) ||
+    /<script\b[^>]*\bsrc\s*=|\bimport\b|\beval\b|data-composition-src/i.test(source)
+  )
+    return html;
+  const code = source
+    .replace(/\bdata-volume\s*=\s*["'][\d.]+["']/gi, "")
+    .replace(/\.dataset\.volume\b/g, "");
+  if (/volume|__HF_RENDER_CAPTURE_MODE/i.test(code)) return html;
+  return html.replace(/<head\b[^>]*>/i, "$&<script>window.__HF_RENDER_CAPTURE_MODE=true;</script>");
+}
+
+async function copyInputs(
+  root: string,
+  snapshot: string,
+  previous?: InputIndex,
+  draftHtml?: string,
+) {
   const hash = createHash("sha256");
   const files = new Set<string>();
+  const digests = new Map<string, FileDigest>();
+  const unchanged: string[] = [];
 
   async function visit(directory: string) {
     const entries = await readdir(directory, { withFileTypes: true });
@@ -45,26 +83,54 @@ async function copyInputs(root: string, snapshot: string, draftHtml?: string) {
     for (const entry of entries) {
       if (!isProjectInput(entry.name)) continue;
       const source = join(directory, entry.name);
-      const info = await lstat(source);
+      const info = await lstat(source, { bigint: true });
       if (info.isDirectory()) {
         await visit(source);
       } else if (info.isFile()) {
         const path = relative(root, source).split(sep).join("/");
-        const bytes =
-          path === "index.html" && draftHtml !== undefined
-            ? Buffer.from(draftHtml)
-            : await readFile(source);
-        hash.update(JSON.stringify([path, createHash("sha256").update(bytes).digest("hex")]));
-        const expected = join(snapshot, path);
-        await mkdir(dirname(expected), { recursive: true });
-        await writeFile(expected, bytes);
+        const stamp = [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+        const cached = previous?.digests.get(path);
+        const override = path === "index.html" && draftHtml !== undefined;
+        let digest: FileDigest;
+        if (!override && cached?.stamp === stamp) {
+          digest = cached;
+          unchanged.push(path);
+        } else {
+          const bytes = override ? Buffer.from(draftHtml) : await readFile(source);
+          digest = { stamp, hash: createHash("sha256").update(bytes).digest("hex") };
+          const expected = join(snapshot, path);
+          await mkdir(dirname(expected), { recursive: true });
+          await writeFile(expected, bytes);
+        }
+        digests.set(path, digest);
+        hash.update(JSON.stringify([path, digest.hash]));
         files.add(path);
       }
     }
   }
 
   await visit(root);
-  return { files, revision: hash.digest("hex") };
+  return { files, digests, unchanged, revision: hash.digest("hex") };
+}
+
+async function reuseInputs(previous: string, folder: string, paths: string[]) {
+  // Never link to the editable project. Only share immutable files between snapshots.
+  for (const path of paths) {
+    const source = join(previous, path);
+    const target = join(folder, path);
+    await mkdir(dirname(target), { recursive: true });
+    try {
+      await link(source, target);
+    } catch (error) {
+      if (!(
+        error instanceof Error &&
+        "code" in error &&
+        ["ENOTSUP", "EXDEV", "EPERM", "EMLINK", "ENOSYS"].includes(String(error.code))
+      ))
+        throw error;
+      await copyFile(source, target);
+    }
+  }
 }
 
 export async function publishComposition(
@@ -87,15 +153,18 @@ export async function publishComposition(
     | { revision: string; snapshotMs: number; bundleMs: number; entry: CompositionRevision }
     | undefined;
   try {
-    const snapshot = await copyInputs(root, folder, draftHtml);
+    const latest = lastInputs.get(projectId);
+    const previous = latest?.root === root ? latest : undefined;
+    const snapshot = await copyInputs(root, folder, previous, draftHtml);
     const { files } = snapshot;
     const draft = draftHtml !== undefined;
     const revision = draft ? `draft-${snapshot.revision}` : snapshot.revision;
     const cache = draft ? drafts : revisions;
-    const snapshotMs = Math.round(performance.now() - startedAt);
     let bundleMs = 0;
     const identity = `${projectId}/${revision}`;
     let entry = cache.get(identity);
+    if (!entry && previous) await reuseInputs(previous.folder, folder, snapshot.unchanged);
+    const snapshotMs = Math.round(performance.now() - startedAt);
     if (!entry) {
       const bundlingAt = performance.now();
       const source = await readFile(join(folder, "index.html"), "utf8");
@@ -111,7 +180,12 @@ export async function publishComposition(
       entry = cache.get(identity);
       if (!entry) {
         const videoPreview = /<canvas\b[^>]*\sdata-bestgen-video-preview(?=[\s=>])/i.test(source);
-        entry = { folder, files, html, videoPreview };
+        entry = {
+          folder,
+          files,
+          html: videoPreview ? canvasPreviewHtml(source, html) : html,
+          videoPreview,
+        };
         cache.set(identity, entry);
         retained = true;
       }
@@ -128,6 +202,7 @@ export async function publishComposition(
         );
       }
     } else {
+      lastInputs.set(projectId, { root, folder: entry.folder, digests: snapshot.digests });
       completed = { revision, snapshotMs, bundleMs, entry };
     }
     return {

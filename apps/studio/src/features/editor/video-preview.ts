@@ -5,8 +5,12 @@ export function previewFrameUrl(source: string, studioOrigin: string, video = fa
     url.protocol === "http:" &&
     url.pathname.startsWith("/api/bestgen/preview/")
   ) {
-    // Distinct loopback sites let Chromium keep composition scripts off Studio's main thread.
-    if (url.hostname === "127.0.0.1") url.hostname = "localhost";
+    // Give each variant a separate loopback site so a busy outgoing frame
+    // cannot queue the next navigation behind its canvas work in Chromium.
+    const id = /^\/api\/bestgen\/preview\/([a-f0-9]{64})\//.exec(url.pathname)?.[1];
+    if (id && (url.hostname === "127.0.0.1" || url.hostname === "localhost"))
+      url.hostname = `preview-${id.slice(0, 32)}.localhost`;
+    else if (url.hostname === "127.0.0.1") url.hostname = "localhost";
     else if (url.hostname === "localhost") url.hostname = "127.0.0.1";
   }
   if (video) url.searchParams.set("bestgen-preview-frame", "1");

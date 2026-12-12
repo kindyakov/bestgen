@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+  utimes,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
@@ -579,6 +588,66 @@ test("a new landscape project keeps its authored dimensions when reopened", asyn
     expect(await readFile(path, "utf8")).toBe(original);
   } finally {
     await rm(folder, { force: true, recursive: true });
+  }
+});
+
+test("canvas preview skips static volume scans but keeps scripted audio automation", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-canvas-audio-"));
+  try {
+    await writeFile(
+      join(folder, "voice.wav"),
+      Buffer.from("UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==", "base64"),
+    );
+    const preview = async (script: string) => {
+      const source = `<!doctype html><html><head></head><body>
+        <main data-composition-id="main" data-start="0" data-duration="2" data-width="1280" data-height="720">
+          <canvas data-bestgen-video-preview></canvas>
+          <audio id="voice" src="./voice.wav" data-volume="1" data-start="0" data-duration="2"></audio>
+        </main><script>window.__timelines = { main: { duration: () => 2, seek(t) { ${script} } } };</script></body></html>`;
+      await writeFile(join(folder, "index.html"), source);
+      const project = await (await open(folder)).json();
+      expect(await readFile(join(folder, "index.html"), "utf8")).toBe(source);
+      return (await api.request(project.previewUrl.replace("/api/bestgen", ""))).text();
+    };
+    const skip = "window.__HF_RENDER_CAPTURE_MODE=true;";
+    expect(await preview("")).toContain(skip);
+    expect(await preview('document.querySelector("audio").volume = 0.5')).not.toContain(skip);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("reopening a variant tracks external edits, additions and deletions without changing old snapshots", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-input-cache-"));
+  try {
+    const load = async () => (await open(folder)).json();
+    const initial = await load();
+    const file = join(folder, "data.txt");
+    const time = new Date("2020-01-01");
+    await writeFile(file, "first");
+    await utimes(file, time, time);
+    const first = await load();
+    expect(first.revision).not.toBe(initial.revision);
+    expect((await load()).revision).toBe(first.revision);
+    await writeFile(join(folder, "scenario.md"), "edited");
+    const edited = await load();
+    expect(edited.revision).not.toBe(first.revision);
+    await writeFile(file, "other");
+    await utimes(file, time, time);
+    const changed = await load();
+    expect(changed.revision).not.toBe(edited.revision);
+    for (const [result, value] of [
+      [first, "first"],
+      [edited, "first"],
+      [changed, "other"],
+    ]) {
+      const path = result.previewUrl.replace("/api/bestgen", "").replace("index.html", "data.txt");
+      expect(await (await api.request(path)).text()).toBe(value);
+    }
+    await rm(file);
+    expect((await load()).files).not.toContain("data.txt");
+  } finally {
+    await rm(folder, { recursive: true, force: true });
   }
 });
 
