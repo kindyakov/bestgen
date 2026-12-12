@@ -18,7 +18,7 @@ export async function withSpeechSettingsLock<T>(directory: string, operation: ()
       } catch (error) {
         if ((error as { code?: string }).code !== "SQLITE_BUSY") throw error;
         if (performance.now() >= deadline)
-          throw new Error("Настройки озвучки заняты. Повторите операцию.");
+          throw new Error("Настройки озвучки заняты. Повторите операцию.", { cause: error });
         await Bun.sleep(25);
       }
     }

@@ -22,7 +22,7 @@ export async function withSpeechSettings(
   const directory = await mkdtemp(join(tmpdir(), "bestgen-speech-test-"));
   process.env.BESTGEN_STATE_DIR = directory;
   try {
-    saveNarrationSettings(settings);
+    await saveNarrationSettings(settings);
     await run();
   } finally {
     if (previous === undefined) delete process.env.BESTGEN_STATE_DIR;

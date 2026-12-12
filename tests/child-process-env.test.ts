@@ -17,7 +17,7 @@ beforeAll(async () => {
     source,
     `
     import { basename, join } from "node:path";
-    const executable = basename(process.execPath).replace(/\.exe$/i, "");
+    const executable = basename(process.execPath).replace(/\\.exe$/i, "");
     const args = process.argv.slice(2);
     const identity = args.includes("sandbox") ? "sandbox" : args[0] === "login"
       ? "login" : args[0] === "-version" ? executable + "-preflight" : executable;
