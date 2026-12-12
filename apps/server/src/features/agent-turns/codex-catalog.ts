@@ -1,3 +1,4 @@
+import { childEnvironment } from "../../../../../scripts/child-env";
 import { codexBinary } from "@bestgen/workerdeck";
 import { z } from "zod";
 
@@ -62,9 +63,7 @@ export async function queryModels(lines: AsyncIterable<string>, send: (message: 
 
 export async function loadModels(executable: string | undefined, timeout = 8000) {
   if (!executable) return;
-  const env = { ...process.env };
-  delete env.ROUTERAI_API_KEY;
-  delete env.POLZA_API_KEY;
+  const env = childEnvironment();
   try {
     const child = Bun.spawn([executable, "app-server"], {
       env,

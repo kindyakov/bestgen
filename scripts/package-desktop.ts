@@ -289,7 +289,12 @@ try {
     recursive: true,
     filter: (path) => path !== join(next, "cache"),
   });
-  for (const file of ["scripts/start.ts", "scripts/desktop-ports.ts"]) {
+  for (const file of [
+    "scripts/start.ts",
+    "scripts/desktop-ports.ts",
+    "scripts/child-env.ts",
+    "scripts/narration-env.json",
+  ]) {
     await copyTo(join(root, file), join(runtime, file));
   }
   await copyFile(process.execPath, join(runtime, "bun.exe"));

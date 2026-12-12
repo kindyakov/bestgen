@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "bun:test";
 import {
   applyCodexSettings,
@@ -60,4 +63,38 @@ test("Apply model before effort on the active runner and explicitly clear stale 
   applyCodexSettings(handle, undefined, null);
   applyCodexSettings(handle);
   expect(commands).toEqual(["model future", "effort custom", "effort default"]);
+});
+
+test("the model catalog process cannot inherit narration keys", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bestgen-catalog-env-"));
+  const oldCwd = process.cwd();
+  const keys = ["GEMINI_API_KEY", "ROUTERAI_API_KEY", "POLZA_API_KEY"] as const;
+  const previous = keys.map((key) => process.env[key]);
+  try {
+    for (const key of keys) process.env[key] = "test-only";
+    await writeFile(
+      join(directory, "app-server"),
+      `
+      await Bun.write("capture.json", JSON.stringify({
+        GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+        ROUTERAI_API_KEY: process.env.ROUTERAI_API_KEY,
+        POLZA_API_KEY: process.env.POLZA_API_KEY,
+        sentinel: "started"
+      }));
+      console.log(JSON.stringify({id: 1, result: {}}));
+      console.log(JSON.stringify({id: 2, result: {data: [{id: "test", displayName: "Test", supportedReasoningEfforts: []}]}}));
+      await Bun.sleep(1000);
+    `,
+    );
+    process.chdir(directory);
+    expect((await loadModels(process.execPath))?.models[0]?.value).toBe("test");
+    expect(await Bun.file(join(directory, "capture.json")).json()).toEqual({ sentinel: "started" });
+  } finally {
+    process.chdir(oldCwd);
+    for (const [index, key] of keys.entries()) {
+      if (previous[index] === undefined) delete process.env[key];
+      else process.env[key] = previous[index];
+    }
+    await rm(directory, { recursive: true, force: true });
+  }
 });

@@ -1,3 +1,4 @@
+import { childEnvironment } from "../../../../../scripts/child-env";
 import { type OpenAPIHono, z } from "@hono/zod-openapi";
 import { bodyLimit } from "hono/body-limit";
 import { lstat, mkdir, writeFile } from "node:fs/promises";
@@ -96,7 +97,11 @@ export function registerProjectAssetRoutes(api: OpenAPIHono) {
     if (!project) return c.json({ message: "Проект не открыт." }, 404);
     if (process.platform !== "win32")
       return c.json({ message: "Проводник доступен в Windows." }, 501);
-    Bun.spawn(["explorer.exe", project.folder], { stdout: "ignore", stderr: "ignore" }).unref();
+    Bun.spawn(["explorer.exe", project.folder], {
+      env: childEnvironment(),
+      stdout: "ignore",
+      stderr: "ignore",
+    }).unref();
     return c.json({ opened: true });
   });
 }

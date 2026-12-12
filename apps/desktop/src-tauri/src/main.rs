@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(windows)]
+mod child_env;
+#[cfg(windows)]
 mod installer_runtime;
 #[cfg(windows)]
 mod studio_process;

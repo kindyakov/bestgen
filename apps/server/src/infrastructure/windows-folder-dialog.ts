@@ -1,3 +1,4 @@
+import { childEnvironment } from "../../../../scripts/child-env";
 import { errorKind, logger } from "@bestgen/logging";
 import { join } from "node:path";
 
@@ -114,6 +115,7 @@ export async function chooseFolder(signal: AbortSignal) {
   try {
     async function run(shell: string) {
       const child = Bun.spawn([shell, ...args], {
+        env: childEnvironment(),
         timeout: 300_000,
         signal,
         stdin: "ignore",

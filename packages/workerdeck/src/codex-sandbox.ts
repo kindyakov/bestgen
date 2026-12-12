@@ -1,3 +1,4 @@
+import { childEnvironment } from "../../../scripts/child-env";
 import { lstat, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errorKind, logger } from "@bestgen/logging";
@@ -8,9 +9,7 @@ let compatibility: Promise<boolean> | undefined;
 
 async function canUseMxc(executable: string, workspace: string) {
   try {
-    const env = { ...process.env };
-    delete env.ROUTERAI_API_KEY;
-    delete env.POLZA_API_KEY;
+    const env = childEnvironment();
     const child = Bun.spawn(
       [
         executable,

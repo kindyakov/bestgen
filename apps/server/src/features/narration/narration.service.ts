@@ -1,3 +1,4 @@
+import { childEnvironment } from "../../../../../scripts/child-env";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -136,7 +137,7 @@ export async function audioDuration(path: string) {
       "json",
       path,
     ],
-    { stdout: "pipe", stderr: "ignore" },
+    { env: childEnvironment(), stdout: "pipe", stderr: "ignore" },
   );
   const [code, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
   if (code) throw new Error("Запись не распознана как аудио.");
