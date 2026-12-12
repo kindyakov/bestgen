@@ -31,8 +31,8 @@ if (-not $release) {
     $create = @('release', 'create', $tag, '--repo', $repo, '--draft', '--verify-tag', '--notes-file', $notes)
     if (($tag -split '\+', 2)[0].Contains('-')) { $create += '--prerelease' }
     gh @create
-    $release = Get-Release
-    if (-not $release.draft) { throw 'The draft release could not be found.' }
+    . "$PSScriptRoot/wait-release-draft.ps1"
+    $release = Wait-ReleaseDraft
 }
 
 $download = Join-Path (Resolve-Path -LiteralPath 'release').Path 'verify-release'

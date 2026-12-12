@@ -87,4 +87,28 @@ try {
 } finally {
     Remove-Item -LiteralPath $env:GITHUB_EVENT_PATH
 }
+& {
+    . "$PSScriptRoot/wait-release-draft.ps1"
+    $reads = [Collections.Generic.List[int]]::new()
+    function Start-Sleep([int] $Seconds) { $reads.Add($Seconds) }
+    function Get-Release {
+        if ($reads.Count -ge $visibleAfter) { return @{ draft=$isDraft; id=42 } }
+    }
+    $isDraft = $true
+    $visibleAfter = 2
+    Assert-Equal (Wait-ReleaseDraft).id 42
+    Assert-Equal ($reads -join ',') '2,4'
+    $isDraft = $false
+    try {
+        Wait-ReleaseDraft
+        throw 'Accepted a public release'
+    } catch { Assert-Equal $_.Exception.Message 'Expected a draft, found a published release.' }
+    $reads.Clear()
+    $visibleAfter = 10
+    try {
+        Wait-ReleaseDraft
+        throw 'Accepted a missing draft'
+    } catch { Assert-Equal $_.Exception.Message 'The draft release did not appear within one minute. Retry the publish job.' }
+    Assert-Equal ($reads -join ',') '2,4,8,16,30'
+}
 Write-Output 'Preview release checks passed with simulated GitHub responses.'
