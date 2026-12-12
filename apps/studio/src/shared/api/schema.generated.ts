@@ -2134,8 +2134,9 @@ export interface paths {
           "application/json": {
             model: string;
             voice: string;
+            instructions?: string;
             /** @enum {string} */
-            provider: "routerai" | "polza";
+            provider: "routerai" | "polza" | "gemini";
             apiKey?: string;
             removeKey?: boolean;
           };
@@ -2225,8 +2226,9 @@ export interface paths {
           "application/json": {
             model: string;
             voice: string;
+            instructions?: string;
             /** @enum {string} */
-            provider: "routerai" | "polza";
+            provider: "routerai" | "polza" | "gemini";
             apiKey?: string;
             includeAudio?: boolean;
           };
@@ -2242,6 +2244,8 @@ export interface paths {
             "application/json": {
               model: string;
               voice: string;
+              /** @enum {string} */
+              verification?: "connection" | "synthesis";
               audioBase64?: string;
               /** @enum {string} */
               audioMime?: "audio/mpeg" | "audio/wav";
@@ -2309,7 +2313,7 @@ export interface paths {
         content: {
           "application/json": {
             /** @enum {string} */
-            provider: "routerai" | "polza";
+            provider: "routerai" | "polza" | "gemini";
           };
         };
       };
@@ -2347,6 +2351,110 @@ export interface paths {
         };
         /** @description Настройки озвучки недоступны */
         500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/retry-timing": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Проект с озвучкой */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              projectId: string;
+              name: string;
+              folder: string;
+              files: string[];
+              revision: string;
+              previewUrl: string;
+              variant?: {
+                name: string;
+                projectFolder: string;
+                projectName: string;
+              };
+            };
+          };
+        };
+        /** @description Недопустимый хронометраж или аудиофайл */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант занят */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Не удалось завершить озвучку */
+        422: {
           headers: {
             [name: string]: unknown;
           };
@@ -2440,7 +2548,18 @@ export interface paths {
             };
           };
         };
-        /** @description Озвучка не подключена */
+        /** @description Вариант занят */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Не удалось завершить озвучку */
         422: {
           headers: {
             [name: string]: unknown;
@@ -2542,6 +2661,17 @@ export interface paths {
             };
           };
         };
+        /** @description Вариант занят */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
         /** @description Запись превышает 50 МБ */
         413: {
           headers: {
@@ -2553,7 +2683,169 @@ export interface paths {
             };
           };
         };
-        /** @description Озвучка не подключена */
+        /** @description Не удалось завершить озвучку */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/pending": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Сохранённая запись */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              pending: {
+                file: string;
+                duration: number;
+                message: string;
+              } | null;
+              canTranscribe: boolean;
+              source?: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Не удалось завершить озвучку */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/transcribe": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** @enum {string} */
+            mode: "text" | "words";
+          };
+        };
+      };
+      responses: {
+        /** @description Распознанная речь */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              text: string;
+              words?: {
+                word: string;
+                start: number;
+                end: number;
+              }[];
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Не удалось завершить озвучку */
         422: {
           headers: {
             [name: string]: unknown;
@@ -3900,11 +4192,12 @@ export interface components {
   schemas: {
     NarrationSettings: {
       /** @enum {string} */
-      provider: "routerai" | "polza";
+      provider: "routerai" | "polza" | "gemini";
       providers: {
         routerai: {
           model: string;
           voice: string;
+          instructions?: string;
           hasKey: boolean;
           label: string;
           defaultModel: string;
@@ -3937,6 +4230,40 @@ export interface components {
         polza: {
           model: string;
           voice: string;
+          instructions?: string;
+          hasKey: boolean;
+          label: string;
+          defaultModel: string;
+          /** @enum {string} */
+          catalogStatus: "built-in" | "available" | "unavailable";
+          models: {
+            id: string;
+            label: string;
+            /** @enum {string} */
+            source: "built-in" | "api";
+            voices: {
+              id: string;
+              label: string;
+            }[];
+            defaultVoice?: string;
+            capabilities: {
+              parameters: string[];
+              maxTextLength?: number;
+              instructions: boolean;
+              dialogue: boolean;
+              audioTags: boolean;
+              transcription: boolean;
+            };
+          }[];
+          replacementModel?: string;
+          replacementVoice?: string;
+          /** @enum {string} */
+          keySource: "local" | "environment" | "none";
+        };
+        gemini: {
+          model: string;
+          voice: string;
+          instructions?: string;
           hasKey: boolean;
           label: string;
           defaultModel: string;
