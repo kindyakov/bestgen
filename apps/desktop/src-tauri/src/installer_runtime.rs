@@ -193,11 +193,12 @@ fn install_runtime(directory: &Path) -> io::Result<()> {
         })?;
         let tar = Path::new(&windows).join("System32/tar.exe");
         let archive = executable.with_file_name("bestgen-runtime.tar.gz");
+        // Windows tar can lose Unicode paths in argv on a different system code page.
+        // Let Windows pass the directory and archive handle directly to the child.
         let output = Command::new(tar)
-            .arg("-xf")
-            .arg(archive)
-            .arg("-C")
-            .arg(&prepared)
+            .current_dir(&prepared)
+            .stdin(fs::File::open(archive)?)
+            .args(["-xf", "-"])
             .creation_flags(CREATE_NO_WINDOW)
             .output()?;
         if !output.status.success() {
