@@ -2,6 +2,7 @@ name: Bestgen Windows
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
     tags: ["v*"]
@@ -9,6 +10,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ startsWith(github.ref, 'refs/tags/v') && 'bestgen-windows-releases' || github.run_id }}
+  queue: max
 
 jobs:
   build:
@@ -43,6 +48,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Check Windows scripts
         run: ./scripts/check-powershell.ps1
+      - run: ./.github/scripts/test-preview.ps1
       - run: bun run verify
       - run: bun run test:browser
       - name: Package Windows build
@@ -61,7 +67,7 @@ jobs:
             Pop-Location
           }
       - name: Attest the Windows ZIP
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: release/Bestgen-windows-x64.zip
@@ -76,7 +82,7 @@ jobs:
   desktop:
     needs: build
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 90
     environment: ${{ needs.build.outputs.require-signature == '1' && 'windows-signing' || 'windows-ci' }}
     permissions:
       contents: read
@@ -145,8 +151,18 @@ jobs:
           path: release/update-diagnostics/
           if-no-files-found: warn
           retention-days: 7
+      - name: Check full Clay export at 24 FPS in Studio and CLI
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          BESTGEN_CLAY_VARIANT: ${{ vars.BESTGEN_CLAY_VARIANT }}
+        run: |
+          if (!$env:BESTGEN_CLAY_VARIANT) {
+            Write-Output '::warning::Clay export skipped. Set BESTGEN_CLAY_VARIANT to the fixture directory.'
+            return
+          }
+          bun .github/scripts/test-desktop-installer.ts
       - name: Attest the installer and runtime
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
@@ -161,13 +177,37 @@ jobs:
             release/Bestgen-windows-x64-runtime.tar.gz
           if-no-files-found: error
 
+  preview:
+    needs: [build, desktop]
+    if: >-
+      (github.event_name == 'pull_request' && github.base_ref == 'main' &&
+       github.head_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository &&
+       !github.event.pull_request.draft) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: bestgen-preview-reservation
+      queue: max
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Merge the tested PR and dispatch the preview tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./.github/scripts/preview.ps1
+
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, desktop]
     runs-on: windows-2025
     timeout-minutes: 35
-    concurrency:
-      group: bestgen-release-${{ github.ref }}
     permissions:
       contents: write
       attestations: read
@@ -175,6 +215,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json

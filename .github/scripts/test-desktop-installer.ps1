@@ -246,6 +246,13 @@ try {
 
     Assert-PortsReleased $desktopPorts
 
+    if ($env:BESTGEN_CLAY_VARIANT) {
+        $env:BESTGEN_DESKTOP_EXE = Join-Path $Destination 'bestgen.exe'
+        bun run test:clay:windows $env:BESTGEN_CLAY_VARIANT
+        if ($LASTEXITCODE) { throw 'Full Clay export failed.' }
+        Assert-PortsReleased $desktopPorts
+    }
+
     $longDirectory = $runtime
     foreach ($segment in 1..5) {
         $longDirectory = Join-Path $longDirectory ('uninstall-' + ($segment.ToString() * 65))
