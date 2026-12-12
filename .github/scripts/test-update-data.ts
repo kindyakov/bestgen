@@ -33,8 +33,8 @@ const { id } = await createCollection(await libraryFolder(library), "Матер�
 const asset = await putMaterial(library, id, "sample.png", "image", Uint8Array.of(137, 80, 78, 71));
 await readMaterial(library, id, asset.id);
 const apiKey = crypto.randomUUID();
-saveNarrationSettings({ provider: "routerai", model: "model", voice: "voice", apiKey });
-assert.ok(speechProvider().token === apiKey);
+await saveNarrationSettings({ provider: "routerai", model: "model", voice: "voice", apiKey });
+assert.ok((await speechProvider()).token === apiKey);
 await persistChat(projectId, "codex", {
   running: false,
   messages: [{ id: crypto.randomUUID(), role: "author", text: "История" }],
