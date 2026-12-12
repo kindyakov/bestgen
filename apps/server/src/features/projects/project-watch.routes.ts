@@ -37,6 +37,10 @@ export function registerProjectWatchRoutes(api: OpenAPIHono) {
           }, 400);
         },
       );
+      // SSE comments keep Bun and the studio proxy connected without triggering a refresh.
+      const heartbeat = setInterval(() => {
+        void stream.write(": keep-alive\n\n").catch(() => stream.abort());
+      }, 5000);
       try {
         await new Promise<void>((resolve) => {
           stream.onAbort(resolve);
@@ -46,6 +50,7 @@ export function registerProjectWatchRoutes(api: OpenAPIHono) {
         });
       } finally {
         clearTimeout(debounce);
+        clearInterval(heartbeat);
         watcher.close();
       }
     });

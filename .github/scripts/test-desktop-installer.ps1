@@ -8,6 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/../../scripts/stop-test-studio.ps1"
 $signatureCheck = Join-Path $PSScriptRoot '../../scripts/verify-windows-signature.ps1'
 if ($env:BESTGEN_REQUIRE_WINDOWS_SIGNATURE -eq '1') {
     & $signatureCheck $Installer
@@ -193,10 +194,7 @@ try {
             }
         } finally {
             foreach ($process in @(Get-Process bestgen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle })) {
-                if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(15000)) {
-                    $process.Kill()
-                    $process.WaitForExit()
-                }
+                Stop-TestStudio -Process $process
             }
         }
         Assert-PortsReleased $desktopPorts
@@ -222,10 +220,7 @@ try {
                     throw 'Studio did not start an export before the forced termination test.'
                 }
             } finally {
-                if (-not $interrupted.HasExited) {
-                    Stop-Process -Id $interrupted.Id -Force
-                    $interrupted.WaitForExit()
-                }
+                Stop-TestStudio -Process $interrupted -Force
             }
             Assert-PortsReleased $studioPorts
         } finally {
@@ -236,7 +231,7 @@ try {
 
     $app = Start-Process -FilePath (Join-Path $Destination 'bestgen.exe') -ArgumentList '--smoke' -WindowStyle Hidden -PassThru
     if (-not $app.WaitForExit(300000)) {
-        Stop-Process -Id $app.Id -Force
+        Stop-TestStudio -Process $app -Force
         throw 'Installed Bestgen smoke test exceeded five minutes.'
     }
     if ($app.ExitCode -ne 0) {

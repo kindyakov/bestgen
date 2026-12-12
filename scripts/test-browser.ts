@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
 import { checkStudio } from "../tests/browser/studio";
-import { checkVideoPreview } from "../tests/browser/video-preview";
 import { browserExecutable } from "./browser-executable";
 
 const studioDirectory = fileURLToPath(new URL("../apps/studio/", import.meta.url));
@@ -78,9 +77,6 @@ try {
   });
   try {
     await checkStudio(browser, url.origin, project);
-    const previewProject = join(temporary, "video-preview-fixture");
-    await mkdir(previewProject);
-    await checkVideoPreview(browser, url.origin, previewProject);
   } finally {
     await browser.close();
   }

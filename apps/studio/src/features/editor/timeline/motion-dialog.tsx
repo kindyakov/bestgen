@@ -23,7 +23,7 @@ import type { AuthoredClip } from "@/shared/api/timeline";
 import { ActionButton } from "@/shared/ui/action-button";
 import { StudioSelect } from "@/shared/ui/studio-select";
 import { useCompositionPlayer } from "@/shared/ui/use-composition-player";
-import { previewFrameUrl } from "../video-preview";
+import { previewFrameUrl } from "../preview-frame";
 
 type Props = {
   project: OpenProject;

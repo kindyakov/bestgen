@@ -13,7 +13,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
-import { bundleToSingleHtml } from "@bestgen/hyperframes/compiler";
+import { bundleToSingleHtml, seekReadyScript } from "@bestgen/hyperframes/compiler";
 import { logger } from "@bestgen/logging";
 import { isProjectInput } from "../projects/project-files";
 
@@ -21,7 +21,6 @@ type CompositionRevision = {
   folder: string;
   files: ReadonlySet<string>;
   html: string;
-  videoPreview: boolean;
   publishedAt?: number;
 };
 export type CompositionSave = {
@@ -33,7 +32,6 @@ export type CompositionSave = {
 const log = logger("composition");
 const revisions = new Map<string, CompositionRevision>();
 const drafts = new Map<string, CompositionRevision>();
-export const videoPreviewFile = ".bestgen-preview.webm";
 let cacheRoot: string | undefined;
 
 function snapshotRoot() {
@@ -179,12 +177,10 @@ export async function publishComposition(
       bundleMs = Math.round(performance.now() - bundlingAt);
       entry = cache.get(identity);
       if (!entry) {
-        const videoPreview = /<canvas\b[^>]*\sdata-bestgen-video-preview(?=[\s=>])/i.test(source);
         entry = {
           folder,
           files,
-          html: videoPreview ? canvasPreviewHtml(source, html) : html,
-          videoPreview,
+          html: /<canvas\b/i.test(source) ? canvasPreviewHtml(source, html) : html,
         };
         cache.set(identity, entry);
         retained = true;
@@ -209,10 +205,6 @@ export async function publishComposition(
       files: [...files],
       revision,
       previewUrl: `/api/bestgen/preview/${identity}/index.html`,
-      ...(entry.videoPreview &&
-        !draft && {
-          videoPreviewUrl: `/api/bestgen/preview/${identity}/${videoPreviewFile}`,
-        }),
     };
   } finally {
     if (!retained) await rm(folder, { force: true, recursive: true, maxRetries: 2 });
@@ -253,7 +245,6 @@ export function compositionPublishedAt(projectId: string, revision: string) {
   return revisions.get(`${projectId}/${revision}`)?.publishedAt;
 }
 
-// The composition iframe has an opaque origin. Resolve the saved source identity inside it.
 const restoreSelectionScript = `<script>
 addEventListener("message", (event) => {
   if (event.source !== parent || event.data?.type !== "bestgen:restore-selection") return;
@@ -296,42 +287,16 @@ addEventListener("message", (event) => {
 });
 </script>`;
 
-// The parent cannot inspect decoded frames inside the opaque-origin composition.
-const videoFrameScript = `<script>
-addEventListener("message", (event) => {
-  if (event.source !== parent || event.data?.type !== "bestgen:watch-preview-frame") return;
-  const { requestId, time } = event.data;
-  const url = new URL("./${videoPreviewFile}", location.href).href;
-  const video = Array.from(document.querySelectorAll("video")).find(video =>
-    (video.currentSrc || video.src) === url
-  );
-  const failed = Boolean(video?.error);
-  const ready = video && video.readyState >= 2 && !video.seeking &&
-    (time == null || Math.abs(video.currentTime - Math.min(time, video.duration)) <= 0.125);
-  if (failed || ready) parent.postMessage({ type: "bestgen:preview-frame", requestId, failed }, "*");
-});
-</script>`;
-
 export function readPreview(projectId: string, revision: string, file: string, source = false) {
   const identity = `${projectId}/${revision}`;
   const published = revisions.get(identity) ?? drafts.get(identity);
   if (!published) return undefined;
   if (file === "index.html" && !source)
-    return (
-      published.html +
-      restoreSelectionScript +
-      canvasTextScript +
-      (published.videoPreview ? videoFrameScript : "")
-    );
+    return published.html + seekReadyScript + restoreSelectionScript + canvasTextScript;
   if (published.files.has(file)) return Bun.file(join(published.folder, file));
   return undefined;
 }
 
 export function compositionSnapshot(projectId: string, revision: string) {
   return revisions.get(`${projectId}/${revision}`)?.folder;
-}
-
-export function videoPreviewSnapshot(projectId: string, revision: string) {
-  const published = revisions.get(`${projectId}/${revision}`);
-  return published?.videoPreview ? published.folder : undefined;
 }

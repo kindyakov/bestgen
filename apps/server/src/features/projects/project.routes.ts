@@ -2,12 +2,7 @@ import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { logger } from "@bestgen/logging";
 import { allowsLocalRequest, isStudioOrigin } from "../../infrastructure/local-origin";
 import { chooseFolder, FolderDialogError } from "../../infrastructure/windows-folder-dialog";
-import {
-  compositionPublishedAt,
-  readPreview,
-  videoPreviewFile,
-} from "../compositions/composition-revisions";
-import { prepareVideoPreview, videoPreviewReadyAt } from "../compositions/video-preview.service";
+import { compositionPublishedAt, readPreview } from "../compositions/composition-revisions";
 import { binary, jsonBody, jsonResponse } from "../../infrastructure/openapi";
 import { openProjectSchema, projectVariantSchema } from "./project.contract";
 import { registerProjectAssetRoutes } from "./project-asset.routes";
@@ -40,7 +35,7 @@ const playerReady = createRoute({
     params: z.object({ projectId: z.string(), revision: z.string() }),
     body: jsonBody(
       z.strictObject({
-        mode: z.enum(["html", "video"]),
+        mode: z.literal("html"),
         loadMs: z.number().int().min(0).max(180_000),
       }),
     ),
@@ -85,6 +80,10 @@ const open = createRoute({
         "application/json": {
           schema: z.object({
             folder: z.string().trim().min(1),
+            refreshOnly: z
+              .boolean()
+              .optional()
+              .openapi({ description: "Перечитать существующий проект без создания файлов." }),
             format: z.enum(projectFormats).optional().openapi({
               description: "Формат начальной композиции для пустой папки. По умолчанию 9:16.",
             }),
@@ -353,7 +352,6 @@ export function registerProjectRoutes(api: OpenAPIHono) {
     const publishedAt = compositionPublishedAt(projectId, revision);
     if (publishedAt === undefined) return c.json({ message: "Ревизия не найдена." }, 404);
     const { mode, loadMs } = c.req.valid("json");
-    const readyAt = mode === "video" ? videoPreviewReadyAt(projectId, revision) : undefined;
     const now = performance.now();
     previewLog.info(
       {
@@ -362,7 +360,6 @@ export function registerProjectRoutes(api: OpenAPIHono) {
         mode,
         loadMs,
         sincePublishedMs: Math.round(now - publishedAt),
-        ...(readyAt !== undefined && { sinceVideoReadyMs: Math.round(now - readyAt) }),
       },
       "preview.player_ready",
     );
@@ -374,8 +371,8 @@ export function registerProjectRoutes(api: OpenAPIHono) {
       return c.json({ message: "Откройте проект из локальной студии Bestgen." }, 403);
     }
     try {
-      const { folder, format, template, templateConfig } = c.req.valid("json");
-      return c.json(await openProject(folder, { format, template, templateConfig }), 200);
+      const { folder, ...options } = c.req.valid("json");
+      return c.json(await openProject(folder, options), 200);
     } catch (error) {
       if (error instanceof ProjectError) return c.json({ message: error.message }, error.status);
       return c.json({ message: "Не удалось прочитать или подготовить папку проекта." }, 500);
@@ -411,29 +408,18 @@ export function registerProjectRoutes(api: OpenAPIHono) {
         source: z.literal("1").optional().openapi({
           description: "Вернуть исходный index.html как текст.",
         }),
-        status: z.string().optional().openapi({
-          description: "Непустое значение запрашивает состояние WebM вместо готового файла.",
-          example: "1",
-        }),
       }),
     },
     responses: {
       200: {
-        description: "HTML композиции, вложенный файл или состояние готового WebM",
+        description: "HTML композиции или вложенный файл",
         content: {
           "text/html": { schema: z.string() },
           "text/plain": { schema: z.string() },
-          "video/webm": { schema: binary },
-          "application/json": { schema: z.object({ status: z.literal("ready") }) },
           "*/*": { schema: binary },
         },
       },
-      202: jsonResponse(
-        z.object({ status: z.literal("preparing") }),
-        "Кадры предпросмотра готовятся",
-      ),
       404: { description: "Файл не найден" },
-      422: errorResponse("Кадры предпросмотра недоступны"),
     },
   });
   api.get("/preview/:projectId/:revision/*", (c) => {
@@ -447,21 +433,8 @@ export function registerProjectRoutes(api: OpenAPIHono) {
     } catch {
       return c.notFound();
     }
-    let content: ReturnType<typeof readPreview>;
     const source = file === "index.html" && c.req.query("source") === "1";
-    if (file === videoPreviewFile) {
-      const video = prepareVideoPreview(projectId, revision);
-      if (!video) return c.notFound();
-      if (c.req.query("status") || video.status !== "ready") {
-        c.header("Cache-Control", "no-store");
-        c.header("Access-Control-Allow-Origin", "*");
-        if (video.status === "failed") return c.json({ message: video.message }, 422);
-        return c.json({ status: video.status }, video.status === "ready" ? 200 : 202);
-      }
-      content = video.file;
-    } else {
-      content = readPreview(projectId, revision, file, source);
-    }
+    const content = readPreview(projectId, revision, file, source);
     if (!content) return c.notFound();
     return new Response(content, {
       headers: {

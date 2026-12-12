@@ -51,7 +51,7 @@ export function registerCanvasRoutes(api: OpenAPIHono) {
     const snapshot = compositionSnapshot(id, revision);
     if (!project || !snapshot) return c.json({ message: "Обновите превью проекта." }, 404);
     try {
-      const current = await openProject(project.folder);
+      const current = await openProject(project.folder, { refreshOnly: true });
       if (current.revision !== revision)
         return c.json({ message: "Композиция изменилась. Обновите превью." }, 409);
       const matches = [];

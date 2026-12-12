@@ -427,7 +427,6 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
-              videoPreviewUrl?: string;
               variant?: {
                 name: string;
                 projectFolder: string;
@@ -775,7 +774,6 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
-              videoPreviewUrl?: string;
               variant?: {
                 name: string;
                 projectFolder: string;
@@ -881,7 +879,7 @@ export interface paths {
         content: {
           "application/json": {
             /** @enum {string} */
-            mode: "html" | "video";
+            mode: "html";
             loadMs: number;
           };
         };
@@ -955,6 +953,8 @@ export interface paths {
         content: {
           "application/json": {
             folder: string;
+            /** @description Перечитать существующий проект без создания файлов. */
+            refreshOnly?: boolean;
             /**
              * @description Формат начальной композиции для пустой папки. По умолчанию 9:16.
              * @enum {string}
@@ -1007,7 +1007,6 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
-              videoPreviewUrl?: string;
               variant?: {
                 name: string;
                 projectFolder: string;
@@ -1183,8 +1182,6 @@ export interface paths {
         query?: {
           /** @description Вернуть исходный index.html как текст. */
           source?: "1";
-          /** @description Непустое значение запрашивает состояние WebM вместо готового файла. */
-          status?: string;
         };
         header?: never;
         path: {
@@ -1197,7 +1194,7 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description HTML композиции, вложенный файл или состояние готового WebM */
+        /** @description HTML композиции или вложенный файл */
         200: {
           headers: {
             [name: string]: unknown;
@@ -1205,24 +1202,7 @@ export interface paths {
           content: {
             "text/html": string;
             "text/plain": string;
-            "video/webm": string;
-            "application/json": {
-              /** @enum {string} */
-              status: "ready";
-            };
             "*/*": string;
-          };
-        };
-        /** @description Кадры предпросмотра готовятся */
-        202: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              /** @enum {string} */
-              status: "preparing";
-            };
           };
         };
         /** @description Файл не найден */
@@ -1231,17 +1211,6 @@ export interface paths {
             [name: string]: unknown;
           };
           content?: never;
-        };
-        /** @description Кадры предпросмотра недоступны */
-        422: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              message: string;
-            };
-          };
         };
       };
     };
@@ -1727,7 +1696,6 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
-              videoPreviewUrl?: string;
               variant?: {
                 name: string;
                 projectFolder: string;
@@ -1907,7 +1875,6 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
-              videoPreviewUrl?: string;
               variant?: {
                 name: string;
                 projectFolder: string;
@@ -2039,7 +2006,6 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
-              videoPreviewUrl?: string;
               variant?: {
                 name: string;
                 projectFolder: string;
@@ -2376,7 +2342,6 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
-              videoPreviewUrl?: string;
               variant?: {
                 name: string;
                 projectFolder: string;
@@ -2479,7 +2444,6 @@ export interface paths {
               files: string[];
               revision: string;
               previewUrl: string;
-              videoPreviewUrl?: string;
               variant?: {
                 name: string;
                 projectFolder: string;
@@ -2757,7 +2721,6 @@ export interface paths {
                 files: string[];
                 revision: string;
                 previewUrl: string;
-                videoPreviewUrl?: string;
                 variant?: {
                   name: string;
                   projectFolder: string;
@@ -3731,7 +3694,6 @@ export interface paths {
                     files: string[];
                     revision: string;
                     previewUrl: string;
-                    videoPreviewUrl?: string;
                     variant?: {
                       name: string;
                       projectFolder: string;
