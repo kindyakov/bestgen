@@ -9,44 +9,116 @@ import {
 } from "@ui-sdk/react/accordion";
 import { Input } from "@ui-sdk/react/input";
 import { AudioLines, ChevronDown, Mic, Upload } from "lucide-react";
-import { useState } from "react";
-import type { OpenProject } from "@/shared/api/projects";
+import { useEffect, useState } from "react";
+import { apiRequest } from "@/shared/api/request";
+import type { paths } from "@/shared/api/schema.generated";
+import { projectFileUrl, type OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { FileDropField } from "@/shared/ui/file-drop-field";
 
+type Transcript =
+  paths["/projects/{id}/narration/transcribe"]["post"]["responses"][200]["content"]["application/json"];
+type Recording =
+  paths["/projects/{id}/narration/pending"]["get"]["responses"][200]["content"]["application/json"];
+
 export function NarrationControls({
+  visible,
   project,
   onUpdated,
 }: {
-  project: OpenProject;
+  visible: boolean;
+  project: Pick<OpenProject, "projectId" | "revision" | "previewUrl">;
   onUpdated: (project: OpenProject) => void;
 }) {
   const [file, setFile] = useState<File>();
   const [duration, setDuration] = useState("");
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  async function run(operation: "import" | "synthesize") {
-    setPending(true);
+  const [recording, setRecording] = useState<Recording>();
+  const [recognized, setRecognized] = useState<{
+    transcript: Transcript;
+    revision: string;
+    source?: string;
+  }>();
+  const transcript =
+    recognized?.revision === project.revision && recognized.source === recording?.source
+      ? recognized.transcript
+      : undefined;
+
+  const [refresh, setRefresh] = useState(0);
+  const [loadError, setLoadError] = useState("");
+  const path = "/projects/" + project.projectId + "/narration";
+  const unfinished = recording?.pending;
+
+  useEffect(() => {
+    if (!visible) {
+      setRecording(undefined);
+      return;
+    }
+    let active = true;
+    setLoadError("");
+    void apiRequest<Recording>(path + "/pending").then(
+      (result) => {
+        if (active) setRecording(result);
+      },
+      (problem: Error) => {
+        if (active) {
+          setRecording(undefined);
+          setLoadError(problem.message);
+        }
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [visible, project.revision, path, refresh]);
+
+  async function transcribe(mode: "text" | "words") {
+    setError("");
+    setMessage("");
+    setPending("Распознаём речь…");
+    try {
+      setRecognized({
+        revision: project.revision,
+        source: recording?.source,
+        transcript: await apiRequest<Transcript>(path + "/transcribe", "POST", { mode }),
+      });
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось распознать речь.");
+    } finally {
+      setPending("");
+    }
+  }
+
+  async function run(operation: "import" | "synthesize" | "retry-timing") {
+    setPending(
+      operation === "retry-timing"
+        ? "Синхронизируем сохранённую запись…"
+        : "Подготавливаем озвучку…",
+    );
     setError("");
     setMessage("");
     const body = new FormData();
     if (file) body.set("file", file);
-    const query = duration ? `?duration=${encodeURIComponent(duration)}` : "";
+    const query =
+      duration && operation !== "retry-timing" ? `?duration=${encodeURIComponent(duration)}` : "";
     try {
-      const response = await fetch(
-        `/api/bestgen/projects/${project.projectId}/narration/${operation}${query}`,
-        { method: "POST", body: operation === "import" ? body : undefined },
+      const result = await apiRequest<OpenProject>(
+        path + "/" + operation + query,
+        "POST",
+        operation === "import" ? body : undefined,
       );
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message ?? "Не удалось подготовить озвучку.");
+      setRecording(undefined);
+      setRecognized(undefined);
       onUpdated(result);
       setMessage("Озвучка подключена к композиции.");
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Сбой озвучки.");
     } finally {
-      setPending(false);
+      setRefresh((count) => count + 1);
+      setPending("");
     }
   }
 
@@ -71,7 +143,7 @@ export function NarrationControls({
               label="Запись WAV или MP3"
               file={file}
               accept=".wav,.mp3,audio/wav,audio/mpeg"
-              disabled={pending}
+              disabled={Boolean(pending)}
               onChange={(value) => {
                 setFile(value);
                 setError("");
@@ -92,19 +164,86 @@ export function NarrationControls({
                   className="min-h-9 w-28 rounded-md border border-edge bg-canvas px-2.5 text-sm text-ink"
                 />
               </label>
-              <ActionButton disabled={!file || pending} onClick={() => run("import")}>
+              <ActionButton disabled={!file || Boolean(pending)} onClick={() => run("import")}>
                 <Upload aria-hidden="true" className="size-4" /> Импортировать
               </ActionButton>
-              <ActionButton disabled={pending} onClick={() => run("synthesize")}>
+              <ActionButton disabled={Boolean(pending)} onClick={() => run("synthesize")}>
                 <Mic aria-hidden="true" className="size-4" /> Озвучить текст
               </ActionButton>
             </div>
+            {loadError && (
+              <div className="sm:col-span-2 text-sm text-danger">
+                <p role="alert">{loadError}</p>
+                <ActionButton onClick={() => setRefresh((count) => count + 1)}>
+                  Обновить сведения о записи
+                </ActionButton>
+              </div>
+            )}
+            {unfinished && (
+              <div className="grid gap-2 sm:col-span-2 border-t border-edge pt-3 text-sm">
+                <p className="font-semibold">
+                  WAV сохранён отдельно · {unfinished.duration.toFixed(2)} с
+                </p>
+                <p className="text-subtle">
+                  {unfinished.message} Синхронизацию можно повторить без нового синтеза.
+                </p>
+                <audio
+                  aria-label="Запись без синхронизации"
+                  controls
+                  preload="none"
+                  className="w-full"
+                  src={projectFileUrl(project.previewUrl, unfinished.file)}
+                />
+                <ActionButton
+                  className="justify-self-start"
+                  disabled={Boolean(pending)}
+                  onClick={() => run("retry-timing")}
+                >
+                  Повторить синхронизацию
+                </ActionButton>
+              </div>
+            )}
+            {recording?.canTranscribe && (
+              <div className="grid gap-2 sm:col-span-2 border-t border-edge pt-3 text-sm">
+                <p className="font-semibold">Распознавание речи</p>
+                <p className="text-subtle wrap-anywhere">
+                  По вашему запросу Studio отправит запись {recording.source} в Google Gemini.
+                  Распознавание расходует квоту API.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <ActionButton disabled={Boolean(pending)} onClick={() => transcribe("text")}>
+                    Проверить текст
+                  </ActionButton>
+                  <ActionButton disabled={Boolean(pending)} onClick={() => transcribe("words")}>
+                    Получить границы слов
+                  </ActionButton>
+                </div>
+                {transcript && (
+                  <div
+                    role="status"
+                    className="max-h-60 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-md bg-canvas p-3"
+                  >
+                    <p>{transcript.text}</p>
+                    {transcript.words && (
+                      <p className="mt-2 tabular-nums">
+                        {transcript.words
+                          .map(
+                            ({ start, end, word }) =>
+                              start.toFixed(2) + " – " + end.toFixed(2) + " с  " + word,
+                          )
+                          .join("\n")}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </AccordionPanel>
         </AccordionItem>
       </Accordion>
       {pending && (
         <p className="px-4 pb-3 text-sm text-subtle" role="status">
-          Подготавливаем озвучку…
+          {pending}
         </p>
       )}
       {message && (
