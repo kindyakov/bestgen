@@ -34,6 +34,7 @@ import { readChatImage, saveChatAttachments } from "./chat-images";
 import { startAgentVoice } from "./agent-voice";
 import { startAgentMotion } from "./agent-motion";
 import { chatSkills } from "./chat-skills";
+import { codexCatalog, sessionModel, applyCodexSettings } from "./codex-catalog";
 import {
   applyFiles,
   changedFiles,
@@ -103,21 +104,24 @@ function contextReading(usage: Omit<ChatContextUsage, "model"> | undefined, mode
 export async function chatAgentOptions(id: string, engine: Engine, folder: string) {
   const client = await workerDeck();
   const workspace = agentWorkspace(id, engine).toLowerCase();
-  const [{ profile }, sessions, skills] = await Promise.all([
+  const [{ profile }, sessions, skills, catalog] = await Promise.all([
     client.getProfile(engine),
     client.listSessions(),
     chatSkills(folder, engine),
+    engine === "codex" ? codexCatalog() : undefined,
   ]);
   const session = sessions.find(
     (row) => row.profile === engine && row.cwd.toLowerCase() === workspace,
   );
   return {
-    models: (profile.models ?? []).map(({ value, displayName, reasoningEfforts }) => ({
-      value,
-      displayName,
-      reasoningEfforts,
-    })),
-    model: session?.model ?? profile.defaultModel,
+    models:
+      catalog?.models ??
+      (profile.models ?? []).map(({ value, displayName, reasoningEfforts }) => ({
+        value,
+        displayName,
+        reasoningEfforts,
+      })),
+    model: sessionModel(catalog, session?.model) ?? profile.defaultModel,
     contextUsage: contextReading(session?.contextUsage, session?.model),
     reasoningEffort: session?.effort ?? undefined,
     reasoningEfforts: profile.capabilities?.reasoningEfforts ?? [],
@@ -136,7 +140,7 @@ export function chatImage(id: string, engine: Engine, imageId: string) {
   return readChatImage(conversationDirectory(id, engine), imageId);
 }
 
-async function persist(id: string, engine: Engine, chat: Chat) {
+export async function persistChat(id: string, engine: Engine, chat: Chat) {
   const directory = conversationDirectory(id, engine);
   if (
     !(await writeProjectFile(
@@ -212,8 +216,12 @@ async function runAgent(
     options.model || options.reasoningEffort || options.files?.length
       ? (await client.getProfile(engine)).profile
       : undefined;
-  const chosenModel = options.model ?? previous?.model ?? settings?.defaultModel;
-  const modelOptions = settings?.models?.find(({ value }) => value === chosenModel);
+  const catalog = engine === "codex" ? await codexCatalog() : undefined;
+  const chosenModel =
+    options.model ?? sessionModel(catalog, previous?.model) ?? settings?.defaultModel;
+  const modelOptions = (catalog?.models ?? settings?.models)?.find(
+    ({ value }) => value === chosenModel,
+  );
   if (options.model && !modelOptions)
     throw new Error("Выбранная модель недоступна для этого агента.");
   const efforts = modelOptions?.reasoningEfforts ?? settings?.capabilities?.reasoningEfforts ?? [];
@@ -225,9 +233,18 @@ async function runAgent(
     )
   )
     throw new Error("Этот агент не поддерживает один из форматов вложений.");
+  const model =
+    chosenModel && chosenModel !== previous?.model && (options.model || catalog)
+      ? chosenModel
+      : undefined;
+  const reasoningEffort =
+    options.reasoningEffort === undefined &&
+    catalog &&
+    previous?.effort &&
+    !efforts.includes(previous.effort)
+      ? null
+      : options.reasoningEffort;
   if (previous) {
-    const model = options.model && options.model !== previous.model ? options.model : undefined;
-    const reasoningEffort = options.reasoningEffort;
     if (model || (reasoningEffort !== undefined && reasoningEffort !== (previous.effort ?? null)))
       await client.updateSessionSettings(previous.id, {
         ...(model && { model }),
@@ -239,7 +256,7 @@ async function runAgent(
     (await client.createSession({
       cwd: workspace,
       profile: engine,
-      model: options.model,
+      model: options.model ?? catalog?.defaultModel,
       reasoningEffort: options.reasoningEffort ?? undefined,
       includePartialMessages: true,
     }));
@@ -414,6 +431,9 @@ async function runAgent(
     handle.on("attached", () => {
       // A restored WorkerDeck session can open its socket before it accepts commands.
       if (completed || sentAt !== undefined) return;
+      if (engine === "codex" && previous) {
+        applyCodexSettings(handle, model, reasoningEffort);
+      }
       sentAt = Date.now();
       timeout.refresh();
       handle.send(prompt, attachmentIds);
@@ -543,7 +563,7 @@ export async function sendChat(id: string, engine: Engine, text: string, options
   const started = performance.now();
   void (async () => {
     try {
-      await persist(id, engine, chat);
+      await persistChat(id, engine, chat);
       await runAgent(id, engine, project.folder, chat, text, options);
       operationLog.info({ durationMs: Math.round(performance.now() - started) }, "turn.completed");
     } catch (error) {
@@ -560,7 +580,7 @@ export async function sendChat(id: string, engine: Engine, text: string, options
       handles.delete(identity);
       interruptions.delete(identity);
       unlock();
-      await persist(id, engine, chat).catch((error: unknown) => {
+      await persistChat(id, engine, chat).catch((error: unknown) => {
         operationLog.error({ errorType: errorKind(error) }, "chat.persist_failed");
       });
     }
@@ -607,7 +627,7 @@ export async function undoTurn(id: string, engine: Engine, turn: string, force: 
     chat.exportId = undefined;
     chat.reload = randomUUID();
     chats.set(key(id, engine), chat);
-    await persist(id, engine, chat);
+    await persistChat(id, engine, chat);
     return { project: await openSavedProject(project.folder, "undo", savingAt, savedAt) };
   } finally {
     unlock();

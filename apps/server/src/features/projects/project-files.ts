@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import userFiles from "../../infrastructure/user-files.json";
 
-const internalPaths = new Set([".git", ".bestgen", ".bestgen-library", "node_modules"]);
+const internalPaths = new Set([".git", userFiles.variants, userFiles.library, "node_modules"]);
 export function isProjectInput(name: string) {
   return (
     !internalPaths.has(name) &&

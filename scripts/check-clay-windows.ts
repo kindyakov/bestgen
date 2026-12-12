@@ -25,7 +25,7 @@ async function withStudio<T>(
   check: (page: Page, frame: Frame) => Promise<T>,
 ) {
   for (const port of Object.values(desktopPorts)) availablePort(Number(port));
-  const debugPort = availablePort();
+  const debugPort = availablePort(Number(process.env.BESTGEN_TEST_CDP_PORT ?? 0));
   const host = Bun.spawn([exe], {
     cwd: dirname(exe),
     env: {

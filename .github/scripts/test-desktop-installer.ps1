@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string] $Installer,
     [Parameter(Mandatory)][string] $Ports,
     [Parameter(Mandatory)][uint16] $WorkerPort,
-    [string] $RuntimeServer
+    [string] $RuntimeServer,
+    [string] $UpdateVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,7 +64,10 @@ function Invoke-Setup([string] $Payload, [int] $ExpectedExitCode = 0) {
     }
     [IO.File]::WriteAllText($env:BESTGEN_INSTALLER_TEST_LOG, '')
     Write-Output "Running Setup ($Payload), expecting exit code $ExpectedExitCode."
-    $installation = Start-Process -FilePath $Installer -ArgumentList '/S', "/D=$Destination" -WindowStyle Hidden -Wait -PassThru
+    $options = if ($env:BESTGEN_UPDATE_RUNTIME) {
+        & (Join-Path $PSScriptRoot '../../apps/desktop/src-tauri/update-arguments.ps1') $Destination
+    } else { '/S', "/D=$Destination" }
+    $installation = Start-Process -FilePath $Installer -ArgumentList $options -WindowStyle Hidden -Wait -PassThru
     if ($installation.ExitCode -ne $ExpectedExitCode) {
         Get-Content -LiteralPath $env:BESTGEN_INSTALLER_TEST_LOG
         throw "Bestgen Setup ($Payload) exited with code $($installation.ExitCode), expected $ExpectedExitCode."
@@ -92,6 +96,9 @@ try {
     $null = [IO.Directory]::CreateDirectory($project)
     [IO.File]::WriteAllText($userFile, 'Preserve user files')
     [IO.File]::WriteAllText($projectFile, 'Preserve the video project')
+    $composition = Join-Path $project 'index.html'
+    $compositionContent = '<!doctype html><html><body><main data-composition-id="main" data-duration="5" data-width="1080" data-height="1920" data-fps="30" data-no-timeline>Bestgen</main></body></html>'
+    [IO.File]::WriteAllText($composition, $compositionContent)
     $settings = Join-Path $state 'narration-settings.json'
     $settingsContent = '{"provider":"routerai","providers":{"routerai":{"model":"smoke-model","voice":"smoke-voice"}}}'
     [IO.File]::WriteAllText($settings, $settingsContent)
@@ -138,6 +145,18 @@ try {
         }
 
         Invoke-Setup 'runtime'
+        if (Test-Path -LiteralPath $sentinel) { throw 'Network update did not replace the runtime.' }
+        [IO.File]::WriteAllText($sentinel, 'Previous runtime')
+        Set-ItemProperty -LiteralPath $uninstallKey -Name DisplayVersion -Value '0.0.0'
+        try {
+            $env:BESTGEN_UPDATE_RUNTIME = Join-Path $broken 'bestgen-runtime.tar.gz'
+            Invoke-Setup 'offline' 1
+            if (-not (Test-Path -LiteralPath $sentinel)) { throw 'Corrupt cached update replaced the runtime.' }
+            $env:BESTGEN_UPDATE_RUNTIME = Join-Path (Split-Path -Parent $Installer) 'Bestgen-windows-x64-runtime.tar.gz'
+            Invoke-Setup 'offline'
+        } finally {
+            Remove-Item Env:BESTGEN_UPDATE_RUNTIME -ErrorAction SilentlyContinue
+        }
         if ((Get-ItemPropertyValue -LiteralPath $uninstallKey -Name DisplayVersion) -eq '0.0.0' -or
             (Test-Path -LiteralPath $sentinel) -or
             [IO.File]::ReadAllText($projectFile) -ne 'Preserve the video project' -or
@@ -155,6 +174,33 @@ try {
     $env:TEMP = $env:TMP
     [IO.Directory]::CreateDirectory($env:TEMP) | Out-Null
     $log = Join-Path $env:LOCALAPPDATA 'dev.bestgen.desktop/logs/studio.log'
+    if ($UpdateVersion) {
+        $exe = Join-Path $Destination 'bestgen.exe'
+        $registeredVersion = Get-ItemPropertyValue -LiteralPath $uninstallKey -Name DisplayVersion
+        Set-ItemProperty -LiteralPath $uninstallKey -Name DisplayVersion -Value '0.0.0'
+        Remove-Item Env:BESTGEN_INSTALLER_TEST_URL -ErrorAction SilentlyContinue
+        try {
+            & bun (Join-Path $PSScriptRoot 'test-desktop-update.ts') $Destination (Split-Path -Parent $Installer) $UpdateVersion
+            if ($LASTEXITCODE) {
+                throw 'WebView2 in-app update failed.'
+            }
+            if ((Get-ItemPropertyValue -LiteralPath $uninstallKey -Name DisplayVersion) -ne $registeredVersion -or
+                (Get-Item -LiteralPath $installKey).GetValue('') -ne $Destination -or
+                [IO.File]::ReadAllText($projectFile) -ne 'Preserve the video project' -or
+                [IO.File]::ReadAllText($composition) -ne $compositionContent -or
+                [IO.File]::ReadAllText($settings) -ne $settingsContent) {
+                throw 'Update did not preserve the install path, registration, project or user settings.'
+            }
+        } finally {
+            foreach ($process in @(Get-Process bestgen -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle })) {
+                if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(15000)) {
+                    $process.Kill()
+                    $process.WaitForExit()
+                }
+            }
+        }
+        Assert-PortsReleased $desktopPorts
+    }
     if ($RuntimeServer) {
         # Exercise abrupt window-process termination with the optional chat port already in use.
         $studioPorts = @($desktopPorts | Where-Object { $_ -ne $WorkerPort })
@@ -199,6 +245,13 @@ try {
     }
 
     Assert-PortsReleased $desktopPorts
+
+    if ($env:BESTGEN_CLAY_VARIANT) {
+        $env:BESTGEN_DESKTOP_EXE = Join-Path $Destination 'bestgen.exe'
+        bun run test:clay:windows $env:BESTGEN_CLAY_VARIANT
+        if ($LASTEXITCODE) { throw 'Full Clay export failed.' }
+        Assert-PortsReleased $desktopPorts
+    }
 
     $longDirectory = $runtime
     foreach ($segment in 1..5) {

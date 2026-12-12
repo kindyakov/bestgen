@@ -16,7 +16,20 @@
       "../../studio/public/studio-loader/timeline.webp"
     ]
   },
-  "app": { "windows": [], "security": { "capabilities": [] } },
+  "app": {
+    "windows": [],
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "studio-updates",
+          "windows": ["main"],
+          "local": false,
+          "remote": { "urls": ["http://127.0.0.1:4318"] },
+          "permissions": ["desktop-update"]
+        }
+      ]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis"],

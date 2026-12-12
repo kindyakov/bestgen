@@ -728,6 +728,36 @@ export interface paths {
             mode: "new" | "duplicate";
             /** @enum {string} */
             format?: "9:16" | "16:9";
+            /** @enum {string} */
+            template?:
+              | "starter"
+              | "bold-signal"
+              | "light-leak-cinema"
+              | "glitch-title"
+              | "liquid-hero"
+              | "editorial-chart"
+              | "swiss-grid"
+              | "bold-poster"
+              | "text-cursor"
+              | "logo-outro"
+              | "title"
+              | "explainer"
+              | "figures";
+            templateConfig?: {
+              /** @enum {string} */
+              motion?: "stagger" | "mask-reveal" | "draw-line" | "push-in" | "rise";
+              values?: {
+                [key: string]: string;
+              };
+              logo?: {
+                folder: string;
+                /** Format: uuid */
+                collectionId: string;
+                /** Format: uuid */
+                assetId: string;
+                version: string;
+              };
+            };
           };
         };
       };

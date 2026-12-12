@@ -18,22 +18,22 @@
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --bestgen-monitor: #c3c4ba;
-  --bestgen-canvas: #d7d7cd;
-  --bestgen-panel: #e6e5db;
-  --bestgen-raised: #deded3;
-  --bestgen-ink: #252720;
-  --bestgen-subtle: #54564b;
-  --bestgen-edge: #b9bcaf;
-  --bestgen-action: #bef82e;
-  --bestgen-action-hover: #acdf27;
-  --bestgen-on-action: #222815;
-  --bestgen-control-hover: #d0d2c4;
-  --bestgen-focus: #496011;
+  --bestgen-monitor: #e8e1d4;
+  --bestgen-canvas: #f3f0ea;
+  --bestgen-panel: #fffef9;
+  --bestgen-raised: #f9f7f1;
+  --bestgen-ink: #27241f;
+  --bestgen-subtle: #686257;
+  --bestgen-edge: #ddd8cd;
+  --bestgen-action: #c2ef41;
+  --bestgen-action-hover: #b3df34;
+  --bestgen-on-action: #27241f;
+  --bestgen-control-hover: #ece8df;
+  --bestgen-focus: #50620e;
   --bestgen-danger: #a82d3d;
   --bestgen-success: #416512;
-  --bestgen-clip: #cfd1c5;
-  --bestgen-clip-active: #c6d5aa;
+  --bestgen-clip: #e4ded3;
+  --bestgen-clip-active: #eef4cd;
 }
 
 [data-theme="dark"] {
@@ -158,14 +158,14 @@
   content: url("/bestgen-wordmark-light.svg");
 }
 [data-theme="light"] .bestgen-chat.wd-root a[href] {
-  color: #405919;
+  color: var(--bestgen-focus);
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
 [data-theme="light"] .bestgen-timeline {
-  --timeline-clip-band-bg: #d9dbcf;
-  --timeline-clip-chip-bg: #e4e5da;
-  --timeline-clip-chip-audio-bg: #e0dbdf;
-  --timeline-clip-chip-text: #31352b;
+  --timeline-clip-band-bg: #eae5db;
+  --timeline-clip-chip-bg: var(--bestgen-raised);
+  --timeline-clip-chip-audio-bg: #ece1df;
+  --timeline-clip-chip-text: var(--bestgen-ink);
   --timeline-clip-label-shadow: none;
 }

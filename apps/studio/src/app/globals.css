@@ -11,6 +11,16 @@
 @source "../../../../packages/hyperframes/node_modules/@hyperframes/studio/src/player";
 @source "../../../../packages/hyperframes/node_modules/@hyperframes/studio/src/components/editor";
 
+@keyframes update-wait {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(200%);
+  }
+}
+
 @layer base {
   :is(
     h1,
@@ -26,6 +36,10 @@
     font-family: "Arial Black", "Arial Bold", Arial, sans-serif;
     letter-spacing: -0.025em;
   }
+}
+
+body:has([data-studio-overlay][data-open] #desktop-update-title) [data-toast-id^="desktop-update"] {
+  display: none;
 }
 
 .studio-overlay-backdrop {

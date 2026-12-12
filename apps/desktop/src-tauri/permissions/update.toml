@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "desktop-update"
+description = "Prepare a newer official Bestgen release and restart to apply it."
+commands.allow = ["prepare_update", "update_progress", "install_update"]

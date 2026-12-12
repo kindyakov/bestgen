@@ -4,6 +4,8 @@
 mod installer_runtime;
 #[cfg(windows)]
 mod studio_process;
+#[cfg(windows)]
+mod update;
 
 use std::{
     fs::{OpenOptions, create_dir_all},
@@ -68,7 +70,10 @@ fn start_studio(app: &mut App, smoke: bool) -> Result<(), Box<dyn std::error::Er
     let logs = app.path().app_log_dir()?;
     create_dir_all(&logs)?;
     let log_path = logs.join("studio.log");
-    let mut log = OpenOptions::new().create(true).append(true).open(&log_path)?;
+    let mut log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)?;
     let mut args = vec!["scripts/start.ts", "--desktop"];
     if smoke {
         args.push("--smoke");
@@ -81,13 +86,18 @@ fn start_studio(app: &mut App, smoke: bool) -> Result<(), Box<dyn std::error::Er
     #[cfg(not(windows))]
     let executable = runtime.join("bun.exe");
     let version = app.package_info().version.to_string();
-    let (mut events, child) = app.shell()
+    let (mut events, child) = app
+        .shell()
         .command(executable)
         .args(args)
         .current_dir(&runtime)
         .env("BESTGEN_FFMPEG_DIR", runtime.join("ffmpeg/bin"))
-        .env("HYPERFRAMES_BROWSER_PATH", runtime.join("chrome/chrome-headless-shell.exe"))
+        .env(
+            "HYPERFRAMES_BROWSER_PATH",
+            runtime.join("chrome/chrome-headless-shell.exe"),
+        )
         .env("BESTGEN_INSTALLED_VERSION", &version)
+        .env("BESTGEN_RUNTIME_DIR", &runtime)
         .env("NEXT_TELEMETRY_DISABLED", "1")
         .set_process_group(!cfg!(windows))
         .kill_on_drop(true)
@@ -125,7 +135,11 @@ fn start_studio(app: &mut App, smoke: bool) -> Result<(), Box<dyn std::error::Er
         .on_navigation(move |url| {
             let startup = url.host_str() == Some("tauri.localhost")
                 && matches!(url.path(), "/" | "/index.html");
-            if startup || allowed_origin.get().is_some_and(|studio| url.origin() == studio.origin()) {
+            if startup
+                || allowed_origin
+                    .get()
+                    .is_some_and(|studio| url.origin() == studio.origin())
+            {
                 return true;
             }
             if allowed_origin.get().is_some() {
@@ -141,7 +155,9 @@ fn start_studio(app: &mut App, smoke: bool) -> Result<(), Box<dyn std::error::Er
         })
         .on_page_load(move |_, payload| {
             if payload.event() == PageLoadEvent::Finished
-                && loaded_origin.get().is_some_and(|studio| payload.url() == studio)
+                && loaded_origin
+                    .get()
+                    .is_some_and(|studio| payload.url() == studio)
             {
                 page_load_event.store(true, Ordering::Relaxed);
             }
@@ -153,10 +169,11 @@ fn start_studio(app: &mut App, smoke: bool) -> Result<(), Box<dyn std::error::Er
             match event {
                 CommandEvent::Stdout(line) => {
                     let _ = writeln!(log, "{}", String::from_utf8_lossy(&line));
-                    if let Some(url) = studio_url(&String::from_utf8_lossy(&line)) {
-                        if origin.set(url.clone()).is_ok() && window.navigate(url).is_err() {
-                            break;
-                        }
+                    if let Some(url) = studio_url(&String::from_utf8_lossy(&line))
+                        && origin.set(url.clone()).is_ok()
+                        && window.navigate(url).is_err()
+                    {
+                        break;
                     }
                 }
                 CommandEvent::Stderr(line) => {
@@ -184,7 +201,10 @@ fn start_studio(app: &mut App, smoke: bool) -> Result<(), Box<dyn std::error::Er
             exit_with_error(
                 &handle,
                 smoke,
-                &format!("Работа Studio прервана. Журнал запуска: {}", log_path.display()),
+                &format!(
+                    "Работа Studio прервана. Журнал запуска: {}",
+                    log_path.display()
+                ),
             );
         }
     });
@@ -241,6 +261,59 @@ fn is_update_download(url: &Url) -> bool {
     )
 }
 
+fn main() {
+    #[cfg(windows)]
+    {
+        installer_runtime::handle_command();
+        studio_process::handle_worker();
+    }
+
+    let smoke = std::env::args_os().any(|arg| arg == "--smoke");
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder
+        .manage(update::PendingUpdate::default())
+        .invoke_handler(tauri::generate_handler![
+            update::prepare_update,
+            update::update_progress,
+            update::install_update
+        ]);
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(move |app, _, _| {
+        if !smoke && let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }));
+    let app = builder
+        .plugin(tauri_plugin_shell::init())
+        .setup(move |app| start_studio(app, smoke))
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(|handle, event| {
+            if let RunEvent::Exit = event
+                && let Some(process) = handle.try_state::<StudioProcess>()
+            {
+                process.stopping.store(true, Ordering::Release);
+                #[cfg(windows)]
+                if let Err(error) = process.job.stop() {
+                    eprintln!("Не удалось дождаться завершения Studio: {error}");
+                }
+                drop(process.child.lock().unwrap().take());
+            }
+        }),
+        Err(error) => {
+            let message = format!("Не удалось запустить Bestgen. {error}");
+            eprintln!("{message}");
+            if !smoke {
+                error_dialog(&message);
+            }
+            std::process::exit(1);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,7 +329,10 @@ mod tests {
             official.replace("Bestgen-windows-x64-setup.exe", "other.exe"),
             format!("{official}?redirect=elsewhere"),
         ] {
-            assert!(!is_update_download(&Url::parse(&invalid).unwrap()), "{invalid}");
+            assert!(
+                !is_update_download(&Url::parse(&invalid).unwrap()),
+                "{invalid}"
+            );
         }
     }
 
@@ -277,53 +353,6 @@ mod tests {
             "http://tauri.localhost/index.html",
         ] {
             assert!(!is_browser_link(&Url::parse(address).unwrap()), "{address}");
-        }
-    }
-}
-
-fn main() {
-    #[cfg(windows)]
-    {
-        installer_runtime::handle_command();
-        studio_process::handle_worker();
-    }
-
-    let smoke = std::env::args_os().any(|arg| arg == "--smoke");
-    let builder = tauri::Builder::default();
-    #[cfg(windows)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(move |app, _, _| {
-        if !smoke {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
-        }
-    }));
-    let app = builder
-        .plugin(tauri_plugin_shell::init())
-        .setup(move |app| start_studio(app, smoke))
-        .build(tauri::generate_context!());
-    match app {
-        Ok(app) => app.run(|handle, event| {
-            if let RunEvent::Exit = event {
-                if let Some(process) = handle.try_state::<StudioProcess>() {
-                    process.stopping.store(true, Ordering::Release);
-                    #[cfg(windows)]
-                    if let Err(error) = process.job.stop() {
-                        eprintln!("Не удалось дождаться завершения Studio: {error}");
-                    }
-                    drop(process.child.lock().unwrap().take());
-                }
-            }
-        }),
-        Err(error) => {
-            let message = format!("Не удалось запустить Bestgen. {error}");
-            eprintln!("{message}");
-            if !smoke {
-                error_dialog(&message);
-            }
-            std::process::exit(1);
         }
     }
 }

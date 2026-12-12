@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
+import userFiles from "../../infrastructure/user-files.json";
 
 const providers = {
   routerai: {
@@ -53,7 +54,7 @@ function environmentProvider(): ProviderId {
 
 function readSettings(): z.infer<typeof storedSettings> {
   try {
-    const raw = readFileSync(join(settingsDirectory(), "narration-settings.json"), "utf8");
+    const raw = readFileSync(join(settingsDirectory(), userFiles.settings), "utf8");
     const parsed = storedSettings.safeParse(JSON.parse(raw));
     if (parsed.success) return parsed.data;
   } catch (error) {
@@ -122,7 +123,7 @@ export function saveNarrationSettings({
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   try {
     writeFileSync(temporary, JSON.stringify(settings), { flag: "wx", mode: 0o600 });
-    renameSync(temporary, join(directory, "narration-settings.json"));
+    renameSync(temporary, join(directory, userFiles.settings));
   } finally {
     rmSync(temporary, { force: true });
   }

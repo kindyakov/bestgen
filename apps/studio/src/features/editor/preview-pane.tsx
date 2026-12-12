@@ -144,6 +144,7 @@ export function PreviewPane({
 
   useEffect(
     () => () => {
+      if (player.current && !player.current.paused) player.current.pause();
       player.current?.remove();
       player.current = null;
       frame.current = null;

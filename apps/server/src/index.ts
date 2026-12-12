@@ -1,5 +1,6 @@
 import { logger } from "@bestgen/logging";
 import { api } from "./api";
+import { codexCatalog } from "./features/agent-turns/codex-catalog";
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -7,3 +8,4 @@ const server = Bun.serve({
   fetch: api.fetch,
 });
 logger("server").info({ port: server.port, bun: Bun.version }, "server.listening");
+void codexCatalog();

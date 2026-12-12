@@ -278,17 +278,18 @@ export function EditorScreen() {
                   project={project}
                   busy={pending === "project"}
                   onOpen={loadProject}
-                  onCreate={(input) =>
-                    changeProject(() => requestCreateVariant(project.projectId, input))
-                  }
-                  onRename={async (name) => {
-                    const id = project.projectId;
+                  onCreate={(id, input) => changeProject(() => requestCreateVariant(id, input))}
+                  onRename={async (id, name) => {
                     const details = await requestRenameVariant(id, name);
                     setProject((current) =>
                       current?.projectId === id ? { ...current, ...details } : current,
                     );
                   }}
-                  onDelete={() => changeProject(() => requestDeleteVariant(project.projectId))}
+                  onDelete={async (id) => {
+                    if (id === project.projectId)
+                      await changeProject(() => requestDeleteVariant(id));
+                    else await requestDeleteVariant(id);
+                  }}
                 />
               )}
               <div className="ms-auto flex shrink-0 items-center gap-2 sm:gap-3">

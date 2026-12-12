@@ -19,8 +19,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <OverlayProvider>
-          <DesktopUpdates>{children}</DesktopUpdates>
-          <ToastViewport />
+          <DesktopUpdates>
+            {children}
+            <ToastViewport />
+          </DesktopUpdates>
         </OverlayProvider>
       </body>
     </html>

@@ -21,13 +21,17 @@ try {
         '--proto-redir', '=https', '--connect-timeout', '20', '--max-time', '1200',
         '--retry', '2', '--retry-max-time', '1200', '--output', $Archive, '--', $Url
     )
-    & $curl @downloadArgs
-    if ($LASTEXITCODE -in 18, 56) {
-        Write-Output "The download was interrupted (curl exit code $LASTEXITCODE). Retrying from the beginning."
-        Start-Sleep -Seconds 1
+    if ($env:BESTGEN_UPDATE_RUNTIME) {
+        [IO.File]::Copy($env:BESTGEN_UPDATE_RUNTIME, $Archive)
+    } else {
         & $curl @downloadArgs
+        if ($LASTEXITCODE -in 18, 56) {
+            Write-Output "The download was interrupted (curl exit code $LASTEXITCODE). Retrying from the beginning."
+            Start-Sleep -Seconds 1
+            & $curl @downloadArgs
+        }
+        if ($LASTEXITCODE -ne 0) { throw "Download failed (curl exit code $LASTEXITCODE)." }
     }
-    if ($LASTEXITCODE -ne 0) { throw "Download failed (curl exit code $LASTEXITCODE)." }
     $algorithm = [Security.Cryptography.SHA256]::Create()
     try {
         $archiveStream = [IO.File]::OpenRead($Archive)

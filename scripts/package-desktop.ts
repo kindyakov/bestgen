@@ -21,6 +21,17 @@ import { writeDesktopNsisTemplate } from "./desktop-nsis";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const release = join(root, "release");
 const tauri = join(root, "apps/desktop/src-tauri");
+const config = await Bun.file(join(tauri, "tauri.conf.json")).json();
+const updates = config.app.security.capabilities.filter(
+  (item: { identifier: string }) => item.identifier === "studio-updates",
+);
+if (
+  updates.length !== 1 ||
+  updates[0].remote?.urls?.length !== 1 ||
+  updates[0].remote.urls[0] !== `http://127.0.0.1:${desktopPorts.studio}`
+) {
+  throw new Error("The Tauri update capability must match the desktop Studio origin.");
+}
 const stagePrefix = "bestgen-desktop-";
 const env: NodeJS.ProcessEnv = {
   ...process.env,
@@ -42,7 +53,8 @@ if (process.platform !== "win32" || process.arch !== "x64") {
 }
 
 const keepStage = process.argv.includes("--stage-only");
-const signing = keepStage ? undefined : await windowsSigning();
+const fixture = process.argv[2] === "--update-fixture";
+const signing = keepStage || fixture ? undefined : await windowsSigning();
 
 async function windowsSigning() {
   const tool = env.BESTGEN_WINDOWS_SIGNTOOL;
@@ -150,7 +162,7 @@ async function prepareWorkspace(destination: string, production: boolean) {
     "install",
     "--frozen-lockfile",
     production ? "--linker=hoisted" : "--linker=isolated",
-    "--backend=copyfile",
+    fixture ? "--backend=hardlink" : "--backend=copyfile",
   ];
   if (production) install.push("--production");
   await run(install, destination);
@@ -281,8 +293,16 @@ try {
     await copyTo(join(root, file), join(runtime, file));
   }
   await copyFile(process.execPath, join(runtime, "bun.exe"));
-  await prepareFfmpeg(runtime, assets, stage);
-  await prepareChrome(runtime, assets);
+  if (fixture) {
+    // Reuse only the large media tools. All application code and dependencies come from this checkout.
+    const [, , , archive, output] = process.argv;
+    if (!archive || !output) throw new Error("Missing test runtime paths.");
+    await run(["tar.exe", "-xf", archive, "-C", runtime, "./chrome", "./ffmpeg"], root);
+    await run(["tar.exe", "-czf", output, "-C", runtime, "."], root);
+  } else {
+    await prepareFfmpeg(runtime, assets, stage);
+    await prepareChrome(runtime, assets);
+  }
   const stageEnv = {
     ...env,
     BESTGEN_FFMPEG_DIR: join(runtime, "ffmpeg/bin"),
@@ -309,7 +329,7 @@ try {
     if (error.code !== "ENOENT") throw error;
   });
 
-  if (!keepStage) {
+  if (!keepStage && !fixture) {
     const version = process.env.BESTGEN_DESKTOP_VERSION ?? "0.1.0";
     const repository = process.env.GITHUB_REPOSITORY ?? "kindyakov/bestgen";
     if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version)) {

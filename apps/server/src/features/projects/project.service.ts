@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile, realpath, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, parse } from "node:path";
+import { isInstallerFolder } from "../../infrastructure/desktop-paths";
+import userFiles from "../../infrastructure/user-files.json";
 import { publishComposition, type CompositionSave } from "../compositions/composition-revisions";
 import { briefFiles } from "../video-brief/brief.service";
 import { isArchivedProjectFolder } from "./project-files";
@@ -12,7 +14,7 @@ const composeError = "Не удалось подготовить компози�
 const openedProjects = new Map<string, { folder: string; name: string }>();
 const projectLocks = new Set<string>();
 export const defaultVariantName = "Основной";
-export const variantNameFile = ".bestgen-variant-name";
+export const variantNameFile = userFiles.variantName;
 
 export function findProject(projectId: string) {
   return openedProjects.get(projectId);
@@ -55,7 +57,8 @@ export function describeVariant(projectId: string, folder: string, name: string)
 export function projectVariant(folder: string) {
   const variants = dirname(folder);
   const storage = dirname(variants);
-  if (basename(variants) !== "variants" || basename(storage) !== ".bestgen") return undefined;
+  if (basename(variants) !== "variants" || basename(storage) !== userFiles.variants)
+    return undefined;
   const projectFolder = dirname(storage);
   return { name: basename(folder), projectFolder, projectName: basename(projectFolder) };
 }
@@ -101,6 +104,9 @@ export async function openProject(
   const root = await realpath(input).catch(() => undefined);
   if (!root || !(await stat(root)).isDirectory()) {
     throw new ProjectError(404, "Папка проекта не найдена или недоступна.");
+  }
+  if (await isInstallerFolder(root)) {
+    throw new ProjectError(400, "Выберите папку проекта вне служебных папок Bestgen.");
   }
   if (isArchivedProjectFolder(root)) throw new ProjectError(404, "Вариант удалён из проекта.");
   if (parse(root).root === root) {

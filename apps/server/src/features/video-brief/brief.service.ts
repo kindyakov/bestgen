@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import userFiles from "../../infrastructure/user-files.json";
 
 export const briefFiles = {
-  scenario: "scenario.md",
-  design: "design.md",
-  narration: "narration.md",
+  scenario: userFiles.scenario,
+  design: userFiles.design,
+  narration: userFiles.narration,
 } as const;
 export type BriefField = keyof typeof briefFiles;
 

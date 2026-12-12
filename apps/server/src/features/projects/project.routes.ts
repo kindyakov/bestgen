@@ -321,6 +321,8 @@ export function registerProjectRoutes(api: OpenAPIHono) {
             name: z.string().trim().min(1).max(72),
             mode: z.enum(["new", "duplicate"]),
             format: z.enum(projectFormats).optional(),
+            template: z.enum(projectTemplateIds).optional(),
+            templateConfig: projectTemplateConfigSchema.optional(),
           }),
         ),
       },

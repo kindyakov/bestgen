@@ -1,0 +1,9 @@
+{
+  "scenario": "scenario.md",
+  "design": "design.md",
+  "narration": "narration.md",
+  "variants": ".bestgen",
+  "variantName": ".bestgen-variant-name",
+  "library": ".bestgen-library",
+  "settings": "narration-settings.json"
+}

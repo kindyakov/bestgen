@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { compositionSize } from "@bestgen/hyperframes/editing";
+import userFiles from "../../infrastructure/user-files.json";
 import { compositionSnapshot } from "../compositions/composition-revisions";
 import {
   archiveProjectFolder,
@@ -21,7 +22,9 @@ import {
   tryLockProject,
   variantNameFile,
 } from "./project.service";
-import { type ProjectFormat, starterComposition } from "./starter-composition";
+import type { ProjectFormat } from "./starter-composition";
+import { renderProjectTemplate, type ProjectTemplateId } from "./project-templates";
+import { TemplateInputError, type ProjectTemplateConfig } from "./project-templates/fields";
 
 const reservedName = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
 const changingVariants = new Set<string>();
@@ -34,7 +37,7 @@ async function fileInfo(path: string) {
 }
 
 async function variantStorage(projectFolder: string, create = false, directory = "variants") {
-  const storage = join(projectFolder, ".bestgen");
+  const storage = join(projectFolder, userFiles.variants);
   const variants = join(storage, directory);
   for (const path of [storage, variants]) {
     if (create) {
@@ -162,7 +165,13 @@ async function saveVariantName(folder: string, name: string) {
 
 export function createProjectVariant(
   projectId: string,
-  input: { name: string; mode: "new" | "duplicate"; format?: ProjectFormat },
+  input: {
+    name: string;
+    mode: "new" | "duplicate";
+    format?: ProjectFormat;
+    template?: ProjectTemplateId;
+    templateConfig?: ProjectTemplateConfig;
+  },
 ) {
   const name = parseVariantName(input.name);
   return changeVariants(projectId, async ({ project, projectFolder }) => {
@@ -177,7 +186,7 @@ export function createProjectVariant(
     await mkdir(folder);
     try {
       await saveVariantName(folder, name);
-      let html: string | Buffer = starterComposition(input.format ?? "9:16");
+      let html: string | Buffer;
       if (source && snapshot) {
         for (const file of source.files) {
           if (file === "index.html") continue;
@@ -186,6 +195,12 @@ export function createProjectVariant(
           await copyFile(projectPath(snapshot, file), destination);
         }
         html = await readFile(join(snapshot, "index.html"));
+      } else {
+        html = await renderProjectTemplate(
+          input.template ?? "starter",
+          input.format ?? "9:16",
+          input.templateConfig,
+        );
       }
       if (!(await writeProjectFile(folder, "index.html", html))) {
         throw new ProjectError(409, "Не удалось сохранить композицию варианта.");
@@ -193,6 +208,7 @@ export function createProjectVariant(
       return await openProject(folder);
     } catch (error) {
       await rm(folder, { recursive: true, force: true, maxRetries: 2 });
+      if (error instanceof TemplateInputError) throw new ProjectError(422, error.message);
       throw error;
     }
   });

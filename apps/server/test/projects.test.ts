@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+  utimes,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
@@ -42,6 +51,45 @@ function open(folder: string, origin?: string, format?: "9:16" | "16:9") {
     body: JSON.stringify({ folder, format }),
   });
 }
+
+test("installed Studio refuses runtime and staging paths before creating any files", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-install-"));
+  const saved = process.env.BESTGEN_RUNTIME_DIR;
+  const runtime = join(folder, "runtime");
+  const project = join(runtime, "Мой проект");
+  const staging = join(folder, "runtime.installing", "next");
+  const alias = join(folder, "alias");
+  try {
+    await mkdir(project, { recursive: true });
+    await mkdir(staging, { recursive: true });
+    await symlink(project, alias, process.platform === "win32" ? "junction" : "dir");
+    process.env.BESTGEN_RUNTIME_DIR = runtime;
+    const library = (folder: string, action: string) =>
+      api.request(`/library/${action}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ folder, name: "Коллекция" }),
+      });
+    for (const path of [runtime, project, staging, alias]) {
+      expect((await open(path)).status).toBe(400);
+      for (const action of ["open", "create"]) {
+        const response = await library(path, action);
+        expect(response.ok).toBe(false);
+        expect((await response.json()).message).toContain("служебных папок");
+      }
+    }
+    expect(await readdir(project)).toEqual([]);
+    expect(await readdir(staging)).toEqual([]);
+    const sibling = join(folder, "runtime projects");
+    await mkdir(sibling);
+    expect((await open(sibling)).status).toBe(200);
+    expect((await library(sibling, "create")).status).toBe(200);
+  } finally {
+    if (saved === undefined) delete process.env.BESTGEN_RUNTIME_DIR;
+    else process.env.BESTGEN_RUNTIME_DIR = saved;
+    await rm(folder, { recursive: true, force: true });
+  }
+});
 
 test("an empty directory becomes a project with an isolated preview", async () => {
   const folder = await mkdtemp(join(tmpdir(), "bestgen-open-"));
@@ -344,6 +392,40 @@ test("configured preview and new project use the same HTML, with data and versio
   }
 });
 
+test("new variants use the configured template and clean up invalid attempts", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-variant-template-"));
+  try {
+    const root = await (await open(folder)).json();
+    const path = `/projects/${root.projectId}/variants`;
+    const create = (series: string) =>
+      api.request(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Отчёт",
+          mode: "new",
+          format: "16:9",
+          template: "editorial-chart",
+          templateConfig: { values: { series, source: "Данные варианта" } },
+        }),
+      });
+    expect((await create("2025; не число")).status).toBe(422);
+    expect((await (await api.request(path)).json()).variants).toHaveLength(1);
+    const response = await create("Период;Значение\n2025;8,5\n2026;19");
+    expect(response.status).toBe(200);
+    const variant = await response.json();
+    const html = await readFile(join(variant.folder, "index.html"), "utf8");
+    expect(html).toContain("Данные варианта");
+    expect(html).toContain(">2026</text>");
+    expect((await (await api.request(path)).json()).variants[1].format).toBe("16:9");
+    expect(await readFile(join(root.folder, "index.html"), "utf8")).not.toContain(
+      "Данные варианта",
+    );
+  } finally {
+    await rm(folder, { force: true, recursive: true });
+  }
+});
+
 test("projects can create, duplicate, and reopen independent video variants", async () => {
   const folder = await mkdtemp(join(tmpdir(), "bestgen-variants-"));
   try {
@@ -506,6 +588,66 @@ test("a new landscape project keeps its authored dimensions when reopened", asyn
     expect(await readFile(path, "utf8")).toBe(original);
   } finally {
     await rm(folder, { force: true, recursive: true });
+  }
+});
+
+test("canvas preview skips static volume scans but keeps scripted audio automation", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-canvas-audio-"));
+  try {
+    await writeFile(
+      join(folder, "voice.wav"),
+      Buffer.from("UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==", "base64"),
+    );
+    const preview = async (script: string) => {
+      const source = `<!doctype html><html><head></head><body>
+        <main data-composition-id="main" data-start="0" data-duration="2" data-width="1280" data-height="720">
+          <canvas data-bestgen-video-preview></canvas>
+          <audio id="voice" src="./voice.wav" data-volume="1" data-start="0" data-duration="2"></audio>
+        </main><script>window.__timelines = { main: { duration: () => 2, seek(t) { ${script} } } };</script></body></html>`;
+      await writeFile(join(folder, "index.html"), source);
+      const project = await (await open(folder)).json();
+      expect(await readFile(join(folder, "index.html"), "utf8")).toBe(source);
+      return (await api.request(project.previewUrl.replace("/api/bestgen", ""))).text();
+    };
+    const skip = "window.__HF_RENDER_CAPTURE_MODE=true;";
+    expect(await preview("")).toContain(skip);
+    expect(await preview('document.querySelector("audio").volume = 0.5')).not.toContain(skip);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("reopening a variant tracks external edits, additions and deletions without changing old snapshots", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-input-cache-"));
+  try {
+    const load = async () => (await open(folder)).json();
+    const initial = await load();
+    const file = join(folder, "data.txt");
+    const time = new Date("2020-01-01");
+    await writeFile(file, "first");
+    await utimes(file, time, time);
+    const first = await load();
+    expect(first.revision).not.toBe(initial.revision);
+    expect((await load()).revision).toBe(first.revision);
+    await writeFile(join(folder, "scenario.md"), "edited");
+    const edited = await load();
+    expect(edited.revision).not.toBe(first.revision);
+    await writeFile(file, "other");
+    await utimes(file, time, time);
+    const changed = await load();
+    expect(changed.revision).not.toBe(edited.revision);
+    for (const [result, value] of [
+      [first, "first"],
+      [edited, "first"],
+      [changed, "other"],
+    ]) {
+      const path = result.previewUrl.replace("/api/bestgen", "").replace("index.html", "data.txt");
+      expect(await (await api.request(path)).text()).toBe(value);
+    }
+    await rm(file);
+    expect((await load()).files).not.toContain("data.txt");
+  } finally {
+    await rm(folder, { recursive: true, force: true });
   }
 });
 

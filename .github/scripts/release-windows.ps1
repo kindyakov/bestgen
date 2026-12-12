@@ -20,7 +20,15 @@ function Get-Release {
 
 $release = Get-Release
 if (-not $release) {
-    $create = @('release', 'create', $tag, '--repo', $repo, '--draft', '--verify-tag', '--generate-notes')
+    . "$PSScriptRoot/release-notes.ps1"
+    $published = gh api --paginate "repos/$repo/releases" --jq '.[] | select(.draft == false) | .tag_name'
+    $previous = git tag --merged "$env:GITHUB_SHA^" --sort=-version:refname |
+        Where-Object { $_ -in $published -and $_ -cmatch '^v\d+\.\d+\.\d+(-preview\.\d+)?$' } |
+        Select-Object -First 1
+    $range = if ($previous) { "$previous..$env:GITHUB_SHA" } else { $env:GITHUB_SHA }
+    $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+    Get-ReleaseNotes (Get-ReleaseSubjects $range) | Set-Content -LiteralPath $notes -Encoding utf8
+    $create = @('release', 'create', $tag, '--repo', $repo, '--draft', '--verify-tag', '--notes-file', $notes)
     if (($tag -split '\+', 2)[0].Contains('-')) { $create += '--prerelease' }
     gh @create
     $release = Get-Release
