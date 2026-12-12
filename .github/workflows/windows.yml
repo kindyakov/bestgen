@@ -143,6 +143,14 @@ jobs:
             $env:BESTGEN_DESKTOP_VERSION = $env:GITHUB_REF_NAME.Substring(1)
           }
           bun .github/scripts/test-desktop-installer.ts --update
+      - name: Diagnose WebView2 startup
+        if: failure() && steps.update.outcome == 'failure'
+        run: |
+          Get-CimInstance Win32_Process -Filter "Name='bestgen.exe' OR Name='msedgewebview2.exe'" |
+            Select-Object Name, ProcessId, ParentProcessId, SessionId,
+              @{Name='DebugPort'; Expression={ [regex]::Match($_.CommandLine, '--remote-debugging-port=\d+').Value }},
+              @{Name='ProcessType'; Expression={ [regex]::Match($_.CommandLine, '--type=[\w-]+').Value }} |
+            Format-Table -AutoSize
       - name: Upload WebView2 failure diagnostics
         if: failure() && steps.update.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
