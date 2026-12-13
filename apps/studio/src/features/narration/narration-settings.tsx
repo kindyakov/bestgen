@@ -1,4 +1,5 @@
 "use client";
+import { Pronunciation } from "./pronunciation";
 
 import {
   Autocomplete,
@@ -292,13 +293,12 @@ export function NarrationSettings({ variant }: { variant?: VariantEditor }) {
     setChecked(undefined);
   }
 
-  return (
+  const voiceForm = (
     <form
       onSubmit={(event) => {
         event.preventDefault();
         if (!removing) void save();
       }}
-      className="rounded-xl border border-edge bg-canvas/40 p-4"
     >
       <fieldset disabled={busy} className="grid min-w-0 gap-4">
         {!variant && <legend className="mb-4 text-base font-semibold">Озвучка</legend>}
@@ -560,8 +560,18 @@ export function NarrationSettings({ variant }: { variant?: VariantEditor }) {
           {error}
         </p>
       )}
-      {!variant && <NarrationStorage />}
     </form>
+  );
+  return (
+    <div className="rounded-xl border border-edge bg-canvas/40 p-4">
+      {voiceForm}
+      {!variant && (
+        <>
+          <Pronunciation disabled={busy} />
+          <NarrationStorage />
+        </>
+      )}
+    </div>
   );
 }
 

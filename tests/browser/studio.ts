@@ -607,9 +607,105 @@ async function confirmTemplate(page: Page) {
   await (await confirm.toElement("button")).click();
 }
 
+export async function checkAssembly(browser: Browser) {
+  const page = await browser.newPage();
+  const content = await agentScript("narration-agent.tsx");
+  page.setDefaultTimeout(4000);
+  const act = (label: string, value?: string) =>
+    page.evaluate((name, v) => Reflect.get(window, "actOnNarration")(name, v), label, value);
+  async function open(attributes: string) {
+    await page.goto("about:blank");
+    await page.setContent("<body " + attributes + '><div id="app"></div></body>');
+    await page.addScriptTag({ content, type: "module" });
+  }
+  try {
+    for (const variant of [false, true]) {
+      await open(variant ? 'data-controls="true"' : "");
+      await page.waitForSelector("text/Словарь произношения");
+      await act("Словарь произношения");
+      await page.waitForSelector("text/Добавить слово");
+      await act("Добавить слово");
+      await act("Написание 1", "Kubernetes");
+      await act("Произношение 1", "Кубернетес");
+      const url =
+        "/api/bestgen" + (variant ? "/projects/variant" : "") + "/narration/settings/pronunciation";
+      assert.deepEqual((await act("Сохранить словарь")).requests, [
+        { url, body: { entries: [{ word: "Kubernetes", pronunciation: "Кубернетес" }] } },
+      ]);
+      await page.waitForSelector("text/Словарь сохранён");
+      await act("Удалить слово 1");
+      assert.deepEqual((await act("Сохранить словарь")).requests.at(-1), {
+        url,
+        body: { entries: [] },
+      });
+    }
+    await open('data-controls="true" data-local="yes"');
+    await page.waitForSelector("text/Озвучить текст");
+    await act("Скорость речи, ×", "1.25");
+    await act("Хронометраж, с", "60");
+    const options = { force: false, speed: 1.25, duration: 60 };
+    assert.deepEqual((await act("Озвучить текст")).requests, [options]);
+    await page.waitForSelector("text/Запустить озвучку");
+    await act("Скорость речи, ×", "1.6");
+    await page.waitForSelector("text/Запустить озвучку", { hidden: true });
+    await page.waitForSelector("text/Введите скорость");
+    await act("Скорость речи, ×", "1.25");
+    await act("Озвучить текст");
+    await page.waitForSelector("text/Запустить озвучку");
+    assert.deepEqual((await act("Запустить озвучку")).requests.at(-1), {
+      ...options,
+      fingerprint: "local",
+    });
+    for (const fit of [true, false]) {
+      const issue = fit ? "fit" : "pause";
+      await open('data-controls="true" data-job="failed" data-issue="' + issue + '"');
+      await page.waitForSelector("text/" + (fit ? "1,583×" : "Распознавание может быть платным"));
+      const approve = fit ? "Ускорить эту сборку" : "Распознать для паузы";
+      if (fit) {
+        await act("Изменить хронометраж");
+        assert.equal(
+          await page.evaluate(() => document.activeElement?.getAttribute("placeholder")),
+          "По записи",
+        );
+        await act("Сократить с агентом");
+        await page.waitForSelector("text/Сократи текст диктора до 60 с");
+        await act("Редактировать текст");
+        await page.waitForSelector("body[data-editing]");
+      }
+      assert.deepEqual(await act(approve), { ok: false, requests: [] });
+      assert.deepEqual(await act("Оставить запись"), { ok: true, requests: [] });
+      assert.ok(await page.$('audio[src*="/jobs/first/audio"]'));
+      assert.equal(await page.$("text/" + approve), null);
+      await act("Показать варианты");
+      await page.evaluate(() => {
+        document.body.dataset.approved = "yes";
+      });
+      assert.deepEqual((await act(approve)).requests, [
+        fit ? { approvedSpeed: 95 / 60 } : { allowPauseRecognition: true },
+      ]);
+      assert.ok(await page.$('input[min="0.75"][max="1.5"]'));
+    }
+    await open('data-editor="true"');
+    const text = 'textarea[aria-label="Текст диктора"]';
+    await page.waitForSelector(text);
+    await page.focus(text);
+    await page.keyboard.press("Home");
+    for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowRight");
+    await act("Пауза, с", "1.5");
+    await act("Вставить паузу");
+    assert.equal(
+      await page.$eval(text, (el) => (el as HTMLTextAreaElement).value),
+      "Привет[pause:1.5] мир",
+    );
+    process.stdout.write("PASS Narration dictionaries, speed, exact fit and recognition consent\n");
+  } finally {
+    await page.close();
+  }
+}
 export async function checkStudio(browser: Browser, origin: string, folder: string) {
   await checkUpdateConfirmation(browser);
   await checkNarrationKey(browser);
+  await checkAssembly(browser);
   await checkGemini(browser);
   const previewPath = "/api/bestgen/preview/";
   async function check(
