@@ -46,7 +46,7 @@ test("Google Gemini connection check authenticates without synthesizing audio", 
   expect(result).toEqual({ model: draft.model, voice: draft.voice, verification: "connection" });
 });
 
-test("Google Gemini speaks Cyrillic with separate style and returns a playable WAV", async () => {
+test("Google Gemini speaks Cyrillic with separate style and returns the final audio block as WAV", async () => {
   const pcm = Buffer.alloc(12_000, 1);
   const sample = await checkNarrationSettings(
     { ...draft, includeAudio: true },
@@ -78,7 +78,18 @@ test("Google Gemini speaks Cyrillic with separate style and returns a playable W
           {
             type: "model_output",
             content: [
+              {
+                type: "audio",
+                mime_type: "audio/l16;rate=24000",
+                data: Buffer.alloc(24_000, 2).toString("base64"),
+              },
+            ],
+          },
+          {
+            type: "model_output",
+            content: [
               { type: "audio", mime_type: "audio/l16;rate=24000", data: pcm.toString("base64") },
+              { type: "text", text: "Готово." },
             ],
           },
         ],
@@ -90,6 +101,7 @@ test("Google Gemini speaks Cyrillic with separate style and returns a playable W
   expect(bytes.toString("ascii", 0, 4)).toBe("RIFF");
   expect(bytes.toString("ascii", 8, 12)).toBe("WAVE");
   expect(bytes.readUInt32LE(24)).toBe(24_000);
+  expect(bytes.byteLength).toBe(44 + pcm.byteLength);
   expect(bytes.subarray(44)).toEqual(pcm);
 });
 

@@ -222,7 +222,7 @@ export async function geminiSpeech({
     transport,
     "Синтез речи",
   );
-  const part = parts.find(
+  const part = parts.findLast(
     (value) => z.object({ type: z.literal("audio") }).safeParse(value).success,
   );
   const audio = audioPart.safeParse(part).data;
