@@ -1,7 +1,8 @@
 import { Progress, ProgressTrack, ProgressIndicator } from "@ui-sdk/react/progress";
 import { LoaderCircle } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActionButton } from "@/shared/ui/action-button";
+import { recognitionNotice } from "../recognition-notice";
 import { running, stages, type Job, type ResumeOptions } from "./use-narration-jobs";
 
 export function JobPanel({
@@ -29,6 +30,10 @@ export function JobPanel({
   const decision = job.status === "failed" && (fit || pauseIssue || timingIssue);
   const [deleting, setDeleting] = useState(false);
   const active = running(job);
+  useEffect(() => {
+    if (active || job.deletionBlocked) setDeleting(false);
+  }, [active, job.deletionBlocked]);
+  const notice = recognitionNotice(job.recognitionProviders);
   const stage = active && job.cancelling ? "Останавливаем озвучку" : stages[job.status];
   return (
     <section
@@ -129,19 +134,13 @@ export function JobPanel({
                   ? "Синхронизацию можно повторить по сохранённой записи без нового синтеза."
                   : "Проверьте привязку фразы и закреплённые позиции или выберите другой дубль. Затем соберите дорожку заново."}
               </p>
-              {timingIssue.canRecognize && !declined && (
-                <p className="text-subtle">
-                  Распознавание может быть платным. Для получения меток отправим запись провайдеру.
-                </p>
-              )}
             </div>
           )}
-          {!declined && pauseIssue && (
-            <p className="text-subtle">
-              {pauseIssue.message !== job.message && pauseIssue.message}{" "}
-              {pauseIssue.canRecognize &&
-                "Распознавание может быть платным. Для определения границ слов отправим запись провайдеру."}
-            </p>
+          {!declined && pauseIssue && pauseIssue.message !== job.message && (
+            <p className="text-subtle">{pauseIssue.message}</p>
+          )}
+          {!declined && (timingIssue?.canRecognize || pauseIssue?.canRecognize) && (
+            <p className="text-subtle">{notice}</p>
           )}
         </>
       )}
@@ -154,17 +153,21 @@ export function JobPanel({
           src={"/api/bestgen" + path + "/" + job.id + "/audio"}
         />
       )}
+      {!active && job.deletionBlocked && <p className="text-subtle">{job.deletionBlocked}</p>}
       <div className="flex flex-wrap gap-2">
         {active ? (
           <ActionButton disabled={disabled || job.cancelling} onClick={() => run("cancel")}>
             Остановить озвучку
           </ActionButton>
-        ) : deleting ? (
+        ) : deleting && !job.deletionBlocked ? (
           <>
             <ActionButton
               disabled={disabled}
               data-agent-confirm="Удаляет сохранённую сборку"
-              onClick={() => run("delete")}
+              onClick={() => {
+                setDeleting(false);
+                run("delete");
+              }}
             >
               Подтвердить удаление сборки
             </ActionButton>
@@ -236,7 +239,7 @@ export function JobPanel({
                     {timingIssue?.canRecognize && (
                       <ActionButton
                         disabled={disabled}
-                        data-agent-confirm="Распознавание может быть платным"
+                        data-agent-confirm={notice}
                         onClick={() => run("resume", { allowTimingRecognition: true })}
                       >
                         Распознать и синхронизировать
@@ -245,7 +248,7 @@ export function JobPanel({
                     {pauseIssue?.canRecognize && (
                       <ActionButton
                         disabled={disabled}
-                        data-agent-confirm="Распознавание может быть платным"
+                        data-agent-confirm={notice}
                         onClick={() => run("resume", { allowPauseRecognition: true })}
                       >
                         Распознать для паузы
@@ -266,9 +269,11 @@ export function JobPanel({
                 Продолжить
               </ActionButton>
             )}
-            <ActionButton disabled={disabled} intent="quiet" onClick={() => setDeleting(true)}>
-              Удалить сборку
-            </ActionButton>
+            {!job.deletionBlocked && (
+              <ActionButton disabled={disabled} intent="quiet" onClick={() => setDeleting(true)}>
+                Удалить сборку
+              </ActionButton>
+            )}
           </>
         )}
       </div>

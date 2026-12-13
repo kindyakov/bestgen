@@ -152,6 +152,8 @@ Object.assign(window, {
     if (document.body.dataset.job && url.includes("/jobs")) {
       const state = document.body.dataset;
       if (init.method === "DELETE") {
+        if (state.protected)
+          return Response.json({ message: "Сборка уже используется." }, { status: 409 });
         delete state.job;
         return Response.json({ deleted: true });
       }
@@ -160,11 +162,16 @@ Object.assign(window, {
         state.job = "synthesizing";
       }
       if (url.endsWith("/cancel")) state.job = "cancelled";
-      if (url.endsWith("/apply")) state.job = "completed";
+      if (url.endsWith("/apply")) {
+        state.job = "completed";
+        state.protected = "yes";
+      }
       const job = {
         id: "first",
         kind: state.kind,
         status: state.job,
+        deletionBlocked: state.protected ? "Сборка нужна для текущей дорожки." : undefined,
+        recognitionProviders: state.issue === "pause" ? ["RouterAI"] : ["Google Gemini", "PolzaAI"],
         fit:
           state.issue === "fit" && state.job === "failed"
             ? { requiredSpeed: 95 / 60, targetDuration: 60, limit: 1.15 }
@@ -241,8 +248,10 @@ Object.assign(window, {
                   file: "assets/pending.wav",
                   duration: 1.75,
                   message: "Не удалось получить метки.",
+                  recognitionProviders: ["Google Gemini"],
                 },
         canTranscribe: Boolean(document.body.dataset.updated),
+        recognitionProviders: ["PolzaAI"],
         hasTranscript: Boolean(document.body.dataset.fragments),
         source: "assets/active.wav",
       });
@@ -347,6 +356,9 @@ Object.assign(window, {
 const tabs = createTabsController();
 const root = createRoot(document.getElementById("app")!);
 Object.assign(window, {
+  openRevision(revision: string) {
+    root.render(<Studio revision={revision} />);
+  },
   openOtherProject() {
     root.render(
       <>
@@ -366,8 +378,8 @@ function Editor() {
     </>
   );
 }
-root.render(
-  document.body.dataset.editor ? (
+function Studio({ revision }: { revision: string }) {
+  return document.body.dataset.editor ? (
     <Editor />
   ) : document.body.dataset.controls ? (
     <>
@@ -380,7 +392,7 @@ root.render(
                   controller={tabs}
                   field="narration"
                   projectId="variant"
-                  revision="v1"
+                  revision={revision}
                   visible
                   fragments={fragments}
                   onDirty={onDirty}
@@ -396,7 +408,7 @@ root.render(
           document.body.dataset.editing = "yes";
         }}
         visible
-        project={{ projectId: "variant", revision: "v1", previewUrl: "/preview/index.html" }}
+        project={{ projectId: "variant", revision, previewUrl: "/preview/index.html" }}
         onUpdated={(project) => {
           document.body.dataset.updated = project.projectId;
         }}
@@ -404,5 +416,6 @@ root.render(
     </>
   ) : (
     <NarrationSettings />
-  ),
-);
+  );
+}
+root.render(<Studio revision="v1" />);

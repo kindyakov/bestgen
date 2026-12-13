@@ -1,5 +1,6 @@
 import { projectFileUrl, type OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
+import { recognitionNotice } from "../recognition-notice";
 import { RecordingCheck } from "./recording-check";
 import type { useRecording } from "./use-recording";
 import type { useNarrationJobs } from "../assembly/use-narration-jobs";
@@ -23,6 +24,7 @@ export function RecordingReview({
     recording?.pending?.jobId && jobs.jobs?.some((job) => job.id === recording.pending?.jobId)
       ? null
       : recording?.pending;
+  const notice = recognitionNotice(unfinished?.recognitionProviders);
 
   return (
     <>
@@ -38,8 +40,7 @@ export function RecordingReview({
             WAV сохранён отдельно · {unfinished.duration.toFixed(2)} с
           </p>
           <p className="text-subtle">
-            {unfinished.message} Синхронизацию можно повторить без нового синтеза. Если нет готовых
-            меток, отправим запись провайдеру. Распознавание может быть платным.
+            {unfinished.message} Синхронизацию можно повторить без нового синтеза. {notice}
           </p>
           <audio
             aria-label="Запись без синхронизации"
@@ -51,7 +52,7 @@ export function RecordingReview({
           <ActionButton
             className="justify-self-start"
             disabled={Boolean(pending) || jobs.active}
-            data-agent-confirm="Распознавание может быть платным"
+            data-agent-confirm={notice}
             onClick={retryTiming}
           >
             Повторить синхронизацию
