@@ -100,21 +100,23 @@ const server = Bun.serve({
 async function preparePreviousVersion() {
   // Compile the actual updater at a lower version, with only the network
   // endpoints switched in a disposable copy. The target setup stays untouched.
-  const source = resolve(import.meta.dir, "../../apps");
-  const fixture = join(workspace, "desktop");
-  const tauri = join(fixture, "src-tauri");
-  const markers = "server/src/infrastructure/user-files.json";
-  await cp(join(source, markers), join(workspace, markers));
-  await cp(join(source, "desktop/src-tauri"), tauri, {
+  const source = resolve(import.meta.dir, "../..");
+  const fixture = join(workspace, "source");
+  const tauriPath = "apps/desktop/src-tauri";
+  const tauri = join(fixture, tauriPath);
+  // Keep the workspace layout for Tauri assets and Rust include_str! paths.
+  for (const path of [
+    "apps/server/src/infrastructure/user-files.json",
+    "packages/child-env/src/narration-env.json",
+    "apps/desktop/startup",
+    "apps/studio/public/studio-loader",
+  ]) {
+    await cp(join(source, path), join(fixture, path), { recursive: true });
+  }
+  await cp(join(source, tauriPath), tauri, {
     recursive: true,
     filter: (path) => !["target", "gen"].includes(basename(path)),
   });
-  await cp(join(source, "desktop/startup"), join(fixture, "startup"), { recursive: true });
-  await cp(
-    join(source, "studio/public/studio-loader"),
-    join(workspace, "studio/public/studio-loader"),
-    { recursive: true },
-  );
   const script = join(tauri, "update.ps1");
   const origin = server.url.origin;
   const helper = (await readFile(script, "utf8"))
