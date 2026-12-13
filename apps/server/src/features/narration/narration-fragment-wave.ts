@@ -1,7 +1,7 @@
 import { childEnvironment } from "@bestgen/child-env";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { copyFile, mkdir, open, rename, rm } from "node:fs/promises";
+import { mkdir, open, rename, rm, stat, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { NarrationFragmentError } from "./narration-fragment-error";
 import type { FragmentAudio } from "./narration-fragment-store";
@@ -9,6 +9,12 @@ import type { FragmentAudio } from "./narration-fragment-store";
 const sampleRate = 24_000;
 const byteRate = sampleRate * 2;
 const headerSize = 44;
+const blockSize = 48_000;
+
+export type FragmentPause = { at: number; duration: number; resumeAt?: number };
+type AssemblySource = FragmentAudio & { pauses?: FragmentPause[] };
+type PcmFile = { path: string; offset: number; samples: number };
+type AudioRange = { start: number; end: number; pause: number };
 
 function waveHeader(bytes: number) {
   if (bytes > 0xffffffff - 36) throw new Error("Запись превышает предел формата WAV.");
@@ -36,7 +42,7 @@ async function nativePcm(source: FragmentAudio) {
     const buffer = Buffer.alloc(headerSize);
     const { bytesRead } = await file.read(buffer, 0, headerSize, 0);
     if (bytesRead === headerSize && buffer.equals(expected)) {
-      return createReadStream(source.path, { start: headerSize });
+      return { path: source.path, offset: headerSize, samples: (source.size - headerSize) / 2 };
     }
   } finally {
     await file.close();
@@ -56,45 +62,78 @@ function ffmpeg(options: string[], stdout: "pipe" | "ignore", signal?: AbortSign
   });
 }
 
-async function* pcm(source: FragmentAudio, signal?: AbortSignal) {
+async function preparePcm(source: FragmentAudio, scratch: string, signal?: AbortSignal) {
   const direct = await nativePcm(source);
-  if (direct) {
-    yield* direct;
-    return;
-  }
+  if (direct) return direct;
   const child = ffmpeg(
-    ["-i", source.path, "-ac", "1", "-ar", String(sampleRate), "-f", "s16le", "pipe:1"],
-    "pipe",
+    ["-i", source.path, "-ac", "1", "-ar", String(sampleRate), "-f", "s16le", scratch],
+    "ignore",
     signal,
   );
-  try {
-    for await (const chunk of child.stdout!) yield chunk;
-    if ((await child.exited) !== 0) throw new Error("FFmpeg не смог прочитать фрагмент озвучки.");
-  } finally {
-    if (child.exitCode === null) child.kill();
-    await child.exited;
+  if ((await child.exited) !== 0) throw new Error("FFmpeg не смог прочитать фрагмент озвучки.");
+  const { size } = await stat(scratch);
+  if (!size || size % 2 !== 0) throw new Error("Фрагмент озвучки содержит неполную запись.");
+  return { path: scratch, offset: 0, samples: size / 2 };
+}
+
+function speechRanges(source: AssemblySource, pcm: PcmFile): AudioRange[] {
+  const ranges = [];
+  let start = 0;
+  const position = (time: number) => time === source.duration
+    ? pcm.samples
+    : Math.min(pcm.samples, Math.round(time * sampleRate));
+  for (const { at, duration, resumeAt = at } of source.pauses ?? []) {
+    const end = position(at);
+    const next = position(resumeAt);
+    if (!Number.isFinite(end) || end < start || !Number.isFinite(next) || next < end ||
+        !Number.isFinite(duration) || duration <= 0)
+      throw new Error("Указана неверная граница точной паузы.");
+    ranges.push({ start, end, pause: Math.round(duration * sampleRate) });
+    start = next;
+  }
+  ranges.push({ start, end: pcm.samples, pause: 0 });
+  return ranges;
+}
+
+async function writeSilence(file: FileHandle, samples: number, signal?: AbortSignal) {
+  if (!samples) return;
+  const zeroes = Buffer.alloc(Math.min(samples * 2, blockSize));
+  for (let bytes = samples * 2; bytes > 0; bytes -= zeroes.length) {
+    signal?.throwIfAborted();
+    await file.writeFile(zeroes.subarray(0, Math.min(bytes, zeroes.length)));
   }
 }
 
-async function writeWave(path: string, sources: FragmentAudio[], signal?: AbortSignal) {
+async function writeWave(path: string, sources: AssemblySource[], signal?: AbortSignal) {
   const file = await open(path, "wx");
-  let bytes = 0;
+  let samples = 0;
   try {
     await file.writeFile(waveHeader(0));
     for (const source of sources) {
-      const start = bytes;
-      for await (const chunk of pcm(source, signal)) {
-        signal?.throwIfAborted();
-        await file.writeFile(chunk);
-        bytes += chunk.byteLength;
+      const scratch = path + ".pcm";
+      try {
+        const pcm = await preparePcm(source, scratch, signal);
+        for (const range of speechRanges(source, pcm)) {
+          if (range.start < range.end) {
+            const stream = createReadStream(pcm.path, {
+              start: pcm.offset + range.start * 2,
+              end: pcm.offset + range.end * 2 - 1,
+              highWaterMark: blockSize,
+              signal,
+            });
+            for await (const chunk of stream) await file.writeFile(chunk);
+          }
+          await writeSilence(file, range.pause, signal);
+          samples += range.end - range.start + range.pause;
+        }
+      } finally {
+        await rm(scratch, { force: true }).catch(() => undefined);
       }
-      if (bytes === start || (bytes - start) % 2 !== 0)
-        throw new Error("Фрагмент озвучки содержит неполную запись.");
     }
-    const { bytesWritten } = await file.write(waveHeader(bytes), 0, headerSize, 0);
+    const { bytesWritten } = await file.write(waveHeader(samples * 2), 0, headerSize, 0);
     if (bytesWritten !== headerSize) throw new Error("Не удалось записать заголовок WAV.");
     await file.sync();
-    return bytes / byteRate;
+    return samples / sampleRate;
   } finally {
     await file.close();
   }
@@ -128,7 +167,7 @@ export async function assembleFragmentAudio({
   signal,
 }: {
   jobDirectory: string;
-  sources: FragmentAudio[];
+  sources: AssemblySource[];
   readyOnly?: boolean;
   sourceOnly?: boolean;
   requestedDuration?: number;
@@ -143,13 +182,7 @@ export async function assembleFragmentAudio({
   const fitted = temporary + ".fitted";
   try {
     await mkdir(jobDirectory, { recursive: true });
-    let duration: number;
-    if (source?.extension === "wav" && requestedDuration === undefined) {
-      await copyFile(source.path, temporary);
-      duration = source.duration;
-    } else {
-      duration = await writeWave(temporary, sources, signal);
-    }
+    let duration = await writeWave(temporary, sources, signal);
     signal?.throwIfAborted();
     if (requestedDuration !== undefined && requestedDuration !== duration) {
       await fitWave(temporary, fitted, duration, requestedDuration, signal);
