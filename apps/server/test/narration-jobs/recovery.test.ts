@@ -188,3 +188,41 @@ test("asks Studio for a separate decision before retrying an agent clip with unk
     transport.mockRestore();
   }
 });
+
+test("deleting a variant waits for its paid narration job to release the variant", async () => {
+  const requested = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<Response>();
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(() => {
+      requested.resolve();
+      return response.promise;
+    }, { preconnect: fetch.preconnect }),
+  );
+  try {
+    await withNarrationFixture(async ({ path }) => {
+      const projectPath = path.replace(/\/narration\/jobs$/, "");
+      const created = await post(`${projectPath}/variants`, { mode: "duplicate", name: "Voice" });
+      expect(created.status).toBe(200);
+      const { projectId, folder } = await created.json();
+      const jobsPath = `/projects/${projectId}/narration/jobs`;
+      const start = await post(jobsPath, {});
+      expect(start.status).toBe(200);
+      const { id } = await start.json();
+      await requested.promise;
+
+      const remove = () => api.request(`/projects/${projectId}/variant`, { method: "DELETE" });
+      const busy = await remove();
+      const stillExists = await Bun.file(join(folder, "index.html")).exists();
+      response.resolve(speechResponse());
+      await waitForJob(jobsPath, id, "completed");
+      expect(busy.status).toBe(409);
+      expect(await busy.json()).toMatchObject({ message: expect.stringContaining("озвучки") });
+      expect(stillExists).toBeTrue();
+      expect((await remove()).status).toBe(200);
+      expect(await Bun.file(join(folder, "index.html")).exists()).toBeFalse();
+    });
+  } finally {
+    response.resolve(Response.error());
+    transport.mockRestore();
+  }
+});

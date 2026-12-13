@@ -5,6 +5,7 @@ import { compositionSize } from "@bestgen/hyperframes/editing";
 import userFiles from "../../infrastructure/user-files.json";
 import { compositionSnapshot } from "../compositions/composition-revisions";
 import { copyNarrationVariant } from "../narration/persistence/history";
+import { tryNarrationArchiveLock } from "../narration/persistence/variant";
 import {
   archiveProjectFolder,
   isProjectInput,
@@ -251,8 +252,16 @@ export function deleteProjectVariant(projectId: string) {
       const destination = (await fileInfo(originalPath))
         ? projectPath(archive, randomUUID())
         : originalPath;
-      if (!(await archiveProjectFolder(project.folder, destination))) {
-        throw new ProjectError(409, "Вариант сейчас сохраняется. Повторите удаление.");
+      const unlockNarration = tryNarrationArchiveLock(project.folder);
+      if (!unlockNarration) {
+        throw new ProjectError(409, "Дождитесь завершения активной сборки озвучки.");
+      }
+      try {
+        if (!(await archiveProjectFolder(project.folder, destination))) {
+          throw new ProjectError(409, "Вариант сейчас сохраняется. Повторите удаление.");
+        }
+      } finally {
+        unlockNarration();
       }
       forgetProject(projectId);
       return main;

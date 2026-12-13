@@ -1,8 +1,9 @@
 import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { z } from "zod";
+import userFiles from "../../../infrastructure/user-files.json";
 import { isArchivedProjectFolder, projectPath } from "../../projects/project-files";
 import { settingsDirectory } from "../providers/settings/studio";
 
@@ -47,12 +48,70 @@ function variantRegistry() {
   }
 }
 
-export function tryNarrationLock(folder: string) {
-  if (isArchivedProjectFolder(folder)) throw new Error("Вариант удалён из проекта.");
-  const state = narrationState(folder)!;
-  const lock = database(join(state.root, "assembly.lock"));
+function beginImmediate(path: string) {
+  const lock = database(path);
   try {
     lock.run("BEGIN IMMEDIATE");
+    return lock;
+  } catch (error) {
+    lock.close();
+    if ((error as { code?: string }).code === "SQLITE_BUSY") return;
+    throw error;
+  }
+}
+
+function archiveGuardPath(folder: string) {
+  const parent = dirname(folder);
+  if (basename(parent) === "variants" && basename(dirname(parent)) === userFiles.variants)
+    return join(parent, `.bestgen-assembly-${basename(folder)}.lock`);
+}
+
+export function tryNarrationArchiveLock(folder: string) {
+  const path = archiveGuardPath(folder);
+  if (!path) throw new Error("Архивировать можно только вариант проекта.");
+  const guard = beginImmediate(path);
+  if (!guard) return;
+  try {
+    const state = narrationState(folder, false);
+    const lockPath = state && join(state.root, "assembly.lock");
+    if (lockPath && lstatSync(lockPath, { throwIfNoEntry: false })) {
+      const current = beginImmediate(lockPath);
+      if (!current) {
+        guard.close();
+        return;
+      }
+      current.close();
+    }
+    // Keep the guard outside the variant so rename can proceed on Windows.
+    return () => guard.close();
+  } catch (error) {
+    guard.close();
+    throw error;
+  }
+}
+
+export function tryNarrationLock(folder: string) {
+  const path = archiveGuardPath(folder);
+  const guard = path && beginImmediate(path);
+  if (path && !guard) return;
+  let lock: Database | undefined;
+  const unlock = () => {
+    lock?.close();
+    if (guard) guard.close();
+  };
+  try {
+    if (
+      isArchivedProjectFolder(folder) ||
+      (path && !lstatSync(folder, { throwIfNoEntry: false })?.isDirectory())
+    ) {
+      throw new Error("Вариант удалён из проекта.");
+    }
+    const state = narrationState(folder)!;
+    lock = beginImmediate(join(state.root, "assembly.lock"));
+    if (!lock) {
+      unlock();
+      return;
+    }
     const newVariant = !lock.query("SELECT name FROM sqlite_schema WHERE name = 'variant'").get();
     if (newVariant) {
       lock.run("CREATE TABLE variant (id TEXT NOT NULL)");
@@ -63,9 +122,9 @@ export function tryNarrationLock(folder: string) {
     const id = narrationId.parse(
       lock.query<{ id: string }, []>("SELECT id FROM variant").get()?.id,
     );
-    return { ...state, variantId: id, unlock: () => lock.close() };
+    return { ...state, variantId: id, unlock };
   } catch (error) {
-    lock.close();
+    unlock();
     if ((error as { code?: string }).code === "SQLITE_BUSY") return;
     throw error;
   }
