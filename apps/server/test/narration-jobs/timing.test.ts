@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { api } from "../../src/api";
 import { wrapNarrationPcm } from "../../src/features/narration/audio/wave";
+import { createVoiceClips } from "../../src/features/narration/takes/voices";
 import {
   composition,
   speechResponse,
@@ -11,6 +12,47 @@ import {
   withNarrationFixture,
 } from "./fixture";
 
+test("adding a pause to a paid clip saves the take and asks before recognizing it", async () => {
+  const provider = spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(speechResponse())
+    .mockResolvedValue(wordsResponse(["First", "sentence", "Second", "sentence"]));
+  try {
+    await withNarrationFixture(async ({ folder, workspace, path }) => {
+      const makeClip = (text: string) =>
+        createVoiceClips(
+          workspace,
+          [{ id: "opening", text }],
+          new AbortController().signal,
+          fetch,
+          folder,
+        );
+      expect(await makeClip("First sentence. Second sentence.")).toMatchObject([
+        { id: "opening", duration: 1 },
+      ]);
+      const edited = "First sentence. [pause:1.5] Second sentence.";
+      expect(await makeClip(edited)).toMatchObject([
+        { id: "opening", error: expect.stringContaining("метки слов") },
+      ]);
+      expect(provider).toHaveBeenCalledTimes(1);
+      const {
+        jobs: [job],
+      } = await (await api.request(path)).json();
+      expect(job).toMatchObject({ status: "failed", pauseIssue: { canRecognize: true } });
+      const resume = `${path}/${job.id}/resume`;
+      expect((await (await post(resume, {})).json()).status).toBe("failed");
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect((await post(resume, { allowPauseRecognition: true })).status).toBe(200);
+      await waitForJob(path, job.id, "completed");
+      const [clip] = await makeClip(edited);
+      expect(clip).toMatchObject({ id: "opening" });
+      expect("duration" in clip! && clip.duration).toBeCloseTo(2.5, 2);
+      expect(provider).toHaveBeenCalledTimes(2);
+    });
+  } finally {
+    provider.mockRestore();
+  }
+});
+
 test("voice samples and recording recognition share the provider's two request slots", async () => {
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -18,15 +60,18 @@ test("voice samples and recording recognition share the provider's two request s
   let active = 0;
   let peak = 0;
   const transport = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-      const { model } = await new Request(input, init).json();
-      active++;
-      peak = Math.max(peak, active);
-      if (++started === 2) entered.resolve();
-      await release.promise;
-      active--;
-      return model === "gemini-transcribe-1" ? wordsResponse(["First"]) : speechResponse();
-    }, { preconnect: fetch.preconnect }),
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        const { model } = await new Request(input, init).json();
+        active++;
+        peak = Math.max(peak, active);
+        if (++started === 2) entered.resolve();
+        await release.promise;
+        active--;
+        return model === "gemini-transcribe-1" ? wordsResponse(["First"]) : speechResponse();
+      },
+      { preconnect: fetch.preconnect },
+    ),
   );
   try {
     await withNarrationFixture(async ({ path }) => {
@@ -37,13 +82,14 @@ test("voice samples and recording recognition share the provider's two request s
         body: form,
       });
       expect(imported.status).toBe(200);
-      const sample = (text: string) => post("/narration/settings/sample", {
-        provider: "gemini",
-        model: "gemini-3.8-flash-tts",
-        voice: "Puck",
-        text,
-        allowSynthesis: true,
-      });
+      const sample = (text: string) =>
+        post("/narration/settings/sample", {
+          provider: "gemini",
+          model: "gemini-3.8-flash-tts",
+          voice: "Puck",
+          text,
+          allowSynthesis: true,
+        });
       const samples = [sample("First sample."), sample("Second sample.")];
       await entered.promise;
       const recognition = post(path.replace(/jobs$/, "transcribe"), {

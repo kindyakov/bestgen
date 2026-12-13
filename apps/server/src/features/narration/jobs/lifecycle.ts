@@ -167,7 +167,7 @@ export async function resumeNarrationJob(folder: string, id: string, decision: J
         lock.unlock();
         return jobView(job);
       }
-      await verifyAgainstSnapshot(folder, job)();
+      if (job.kind !== "clip") await verifyAgainstSnapshot(folder, job)();
       job.assembled = undefined;
       job.approvedSpeed = approvedSpeed ?? job.approvedSpeed;
     }
