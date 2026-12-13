@@ -44,8 +44,8 @@ type RunOptions = FragmentJob & {
 
 async function inspectJob(options: FragmentJob, recover = false) {
   const { plan } = options;
-  const { provider, model, voice, instructions } = plan;
-  const snapshot = { provider, model, voice, instructions };
+  const { provider, model, voice, instructions, instructionField } = plan;
+  const snapshot = { provider, model, voice, instructions, instructionField };
   const statuses = [];
   for (const fragment of plan.fragments) {
     statuses.push({ fragment, ...(await inspectFragment(options, fragment, recover)) });
@@ -76,7 +76,7 @@ export async function inspectNarrationFragments(
 }
 
 export async function assembleNarrationFragments(options: AssemblyOptions) {
-  const { statuses } = await inspectJob(options, true);
+  const { statuses } = await inspectJob(options, !options.readyOnly);
   const sources = statuses.flatMap(({ source }) => (source ? [source] : []));
   if (!options.readyOnly && sources.length !== statuses.length)
     throw new NarrationFragmentError("local", "Сначала завершите синтез всех фрагментов озвучки.");

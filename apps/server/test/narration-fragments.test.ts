@@ -222,4 +222,72 @@ if (crashPhase) {
       }
     });
   });
+
+  test("ordinary synthesis reuses a saved explicit take while a new take still synthesizes", async () => {
+    await fixture(async (directory) => {
+      const { runNarrationFragments } =
+        await import("../src/features/narration/narration-fragments");
+      const text = "Первый текст диктора.";
+      const job = options(directory, text);
+      let requests = 0;
+      const synthesize = async () => {
+        const audio = wav(1);
+        audio.bytes[44] = ++requests;
+        return audio;
+      };
+      const first = planNarrationFragments({ ...voice, text, forceNew: "requested-take" });
+      await runNarrationFragments({ ...job, plan: first, synthesize });
+      await runNarrationFragments({ ...job, synthesize });
+      expect(requests).toBe(1);
+      const second = planNarrationFragments({ ...voice, text, forceNew: "next-take" });
+      await runNarrationFragments({ ...job, plan: second, synthesize });
+      const continued = planNarrationFragments({ ...voice, text, previous: second });
+      const result = await runNarrationFragments({ ...job, plan: continued, synthesize });
+      expect(requests).toBe(2);
+      expect((await fs.readFile(result.path))[44]).toBe(2);
+    });
+  });
+
+  test("cancelling stops queued requests and keeps paid responses that still arrive", async () => {
+    await fixture(async (directory) => {
+      const { runNarrationFragments, inspectNarrationFragments } =
+        await import("../src/features/narration/narration-fragments");
+      const text = Array.from(
+        { length: 3 },
+        (_, i) => `Часть ${i + 1}. ` + "Текст для записи. ".repeat(24),
+      ).join("\n\n");
+      const job = options(directory, text);
+      const controller = new AbortController();
+      const active = Promise.withResolvers<void>();
+      const finish = Promise.withResolvers<void>();
+      let requests = 0;
+      const running = runNarrationFragments({
+        ...job,
+        signal: controller.signal,
+        synthesize: async () => {
+          if (++requests === 2) active.resolve();
+          await finish.promise;
+          return wav(1);
+        },
+      });
+      await active.promise;
+      controller.abort();
+      finish.resolve();
+      await expect(running).rejects.toMatchObject({ name: "AbortError" });
+      expect(requests).toBe(2);
+      expect(await inspectNarrationFragments(job)).toMatchObject({
+        total: 3,
+        ready: 2,
+        unknown: 0,
+      });
+      await runNarrationFragments({
+        ...job,
+        synthesize: async () => {
+          requests++;
+          return wav(1);
+        },
+      });
+      expect(requests).toBe(3);
+    });
+  });
 }
