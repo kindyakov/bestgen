@@ -22,9 +22,15 @@ import {
   defaultSpeechVoice,
   speechProvider,
   speechProviderForSettings,
+  speechModelFor,
   type NarrationSettingsInput,
 } from "./speech-provider";
 import { resolveSpeechCues, speechWords } from "./speech-timing";
+import {
+  effectiveSpeechSelection,
+  narrationRecording,
+  variantSpeechProvider,
+} from "./variant-narration";
 
 const log = logger("narration");
 export async function synthesizeSpeech(
@@ -33,10 +39,27 @@ export async function synthesizeSpeech(
   settings?: Awaited<ReturnType<typeof speechProvider>>,
   signal?: AbortSignal,
 ) {
-  const { adapter, token, model, voice, instructions } = settings ?? (await speechProvider());
+  const resolved = settings ?? (await speechProvider());
+  const { adapter, token, model, voice } = resolved;
   if (!token) throw new Error(`Укажите API-ключ ${adapter.name} в настройках озвучки.`);
   if (!voice) throw new Error("Укажите голос, который поддерживает выбранная модель.");
-  return adapter.synthesize({ token, text, model, voice, instructions, signal, fetcher });
+  const { instructions } = effectiveSpeechSelection(resolved);
+  const parameters = speechModelFor(resolved)?.capabilities.parameters;
+  const instructionField = parameters?.includes("speech_metadata.style")
+    ? "speech_metadata.style"
+    : parameters?.includes("instructions")
+      ? "instructions"
+      : undefined;
+  return adapter.synthesize({
+    token,
+    text,
+    model,
+    voice,
+    instructions,
+    instructionField,
+    signal,
+    fetcher,
+  });
 }
 
 export async function checkNarrationSettings(
@@ -123,8 +146,9 @@ export async function createVoiceClips(
   }[],
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
+  variantFolder = folder,
 ) {
-  const settings = await speechProvider();
+  const settings = await variantSpeechProvider(variantFolder);
   if (!settings.token)
     throw new Error(`Укажите API-ключ ${settings.adapter.name} в настройках озвучки.`);
   const results: (
@@ -172,7 +196,17 @@ export async function attachNarration(
   const filename = await writeAudio(folder, bytes, extension);
   const recordedDuration = await audioDuration(projectPath(folder, filename));
   const duration = requestedDuration ?? recordedDuration;
-  await saveComposition(folder, source, withNarration(source, filename, duration));
+  await saveComposition(
+    folder,
+    source,
+    withNarration(
+      source,
+      filename,
+      duration,
+      undefined,
+      narrationRecording(filename, recordedDuration),
+    ),
+  );
 }
 
 const synthesizing = new Set<string>();
@@ -219,7 +253,8 @@ async function synthesizeNarration(
   if (!initial.text.trim()) throw new Error("Сначала сохраните текст диктора.");
   const source = await readComposition(folder);
   const cues = narrationCues(source);
-  const settings = await speechProvider();
+  const settings = await variantSpeechProvider(draft?.variantFolder ?? folder);
+  const recordedSettings = effectiveSpeechSelection(settings);
   const audio = await synthesizeSpeech(initial.text, fetch, settings, signal);
   const { bytes, duration } =
     settings.id === "gemini" && requestedDuration === undefined
@@ -234,6 +269,7 @@ async function synthesizeNarration(
       textVersion: draft?.originalTextVersion ?? initial.version,
       sourceDigest: digest(draft?.originalSource ?? source),
       message: pendingMessage,
+      settings: recordedSettings,
       draft: draft && {
         source,
         changes: draft.changes.filter(({ path }) => path !== "index.html" && path !== filename),
@@ -262,10 +298,16 @@ async function synthesizeNarration(
   await saveComposition(
     folder,
     source,
-    withNarration(source, filename, duration, {
-      cueStarts,
-      file: timing || undefined,
-    }),
+    withNarration(
+      source,
+      filename,
+      duration,
+      {
+        cueStarts,
+        file: timing || undefined,
+      },
+      narrationRecording(filename, duration, recordedSettings),
+    ),
   );
   if (!draft) await clearPendingNarration(folder).catch(() => undefined);
   log.info({ duration, cues: cueStarts.size }, "speech.composition_ready");
@@ -320,7 +362,13 @@ async function syncPendingNarration(
         );
     pending = { ...pending, cueStarts: [...cueStarts] };
     const file = await writeTiming(timingFolder, pending.file, pending.duration, cueStarts, true);
-    const updated = withNarration(source, pending.file, pending.duration, { cueStarts, file });
+    const updated = withNarration(
+      source,
+      pending.file,
+      pending.duration,
+      { cueStarts, file },
+      narrationRecording(pending.file, pending.duration, pending.settings),
+    );
     await savePendingNarration(folder, { ...pending, publishedDigest: digest(updated) });
     await publish(updated);
   } catch (error) {
@@ -373,7 +421,7 @@ async function narrationForTranscription(folder: string) {
   const active = narrationMedia(composition);
   const source =
     active && /^assets\/narration\/[\w.-]+\.(wav|mp3)$/i.test(active) ? active : pending?.file;
-  const settings = await speechProvider();
+  const settings = await variantSpeechProvider(folder);
   return { pending, source, settings };
 }
 

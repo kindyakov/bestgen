@@ -280,11 +280,20 @@ export function narrationCues(source: string) {
 }
 
 export function narrationMedia(source: string) {
+  return narrationTrack(source)?.media;
+}
+
+export function narrationTrack(source: string) {
   const element = find(
     parseDocument(source),
     (node) => node.tagName === "audio" && attribute(node, "id") === "bestgen-narration",
   );
-  return element && attribute(element, "src");
+  if (!element) return undefined;
+  return {
+    media: attribute(element, "src"),
+    duration: Number(attribute(element, "data-duration")),
+    recording: attribute(element, "data-bestgen-recording"),
+  };
 }
 
 export function withNarration(
@@ -292,6 +301,7 @@ export function withNarration(
   media: string,
   duration: number,
   timing?: { cueStarts: ReadonlyMap<string, number>; file?: string },
+  recording?: string,
 ) {
   const document = parseDocument(source);
   const root = find(document, (element) => Boolean(attribute(element, "data-composition-id")));
@@ -321,6 +331,7 @@ export function withNarration(
   }))
     audio.attrs.push({ name, value });
   if (timing?.file) audio.attrs.push({ name: "data-bestgen-timing", value: timing.file });
+  if (recording) audio.attrs.push({ name: "data-bestgen-recording", value: recording });
   audio.parentNode = root;
   root.childNodes.push(audio);
   return serialize(document);

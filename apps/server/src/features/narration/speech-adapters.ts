@@ -28,6 +28,7 @@ export type SpeechInput = SpeechTransport & {
   voice: string;
   text: string;
   instructions?: string;
+  instructionField?: "instructions" | "speech_metadata.style";
 };
 type TranscriptionInput = SpeechTransport & { audio: Uint8Array<ArrayBuffer> };
 
@@ -116,8 +117,9 @@ function aggregator({
     tokenName,
     defaultModel,
     models: builtInSpeechModels[id],
-    async synthesize({ model, voice, text, ...transport }) {
+    async synthesize({ model, voice, text, instructions, instructionField, ...transport }) {
       const started = performance.now();
+      const format = id === "routerai" && model.startsWith("google/gemini-") ? "pcm" : speechFormat;
       const response = await request(
         "/audio/speech",
         transport,
@@ -127,7 +129,14 @@ function aggregator({
             model,
             voice,
             input: text,
-            ...(speechFormat && { response_format: speechFormat }),
+            ...(format && { response_format: format }),
+            ...(instructions && instructionField === "instructions" && { instructions }),
+            ...(instructions &&
+              instructionField === "speech_metadata.style" && {
+                provider: {
+                  options: { "google-ai-studio": { speech_metadata: { style: instructions } } },
+                },
+              }),
           }),
         },
         90_000,

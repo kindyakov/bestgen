@@ -2205,6 +2205,171 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projects/{id}/narration/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Озвучка варианта */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["VariantNarration"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Настройки озвучки варианта недоступны */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json":
+            | {
+                /** @enum {string} */
+                mode: "inherit";
+              }
+            | {
+                /** @enum {string} */
+                mode: "custom";
+                settings?: {
+                  model: string;
+                  voice: string;
+                  instructions?: string;
+                  /** @enum {string} */
+                  provider: "routerai" | "polza" | "gemini";
+                };
+              };
+        };
+      };
+      responses: {
+        /** @description Озвучка варианта */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["VariantNarration"];
+          };
+        };
+        /** @description Недопустимые настройки озвучки */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант занят */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Настройки озвучки варианта недоступны */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/narration/settings/check": {
     parameters: {
       query?: never;
@@ -2275,6 +2440,87 @@ export interface paths {
           };
         };
         /** @description Проверка озвучки не прошла */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/narration/settings/sample": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            model: string;
+            voice: string;
+            instructions?: string;
+            /** @enum {string} */
+            provider: "routerai" | "polza" | "gemini";
+            apiKey?: string;
+            text?: string;
+            allowSynthesis?: boolean;
+          };
+        };
+      };
+      responses: {
+        /** @description Образец голоса или запрос согласия на синтез */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationSample"];
+          };
+        };
+        /** @description Недопустимые параметры образца */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Не удалось воспроизвести образец */
         422: {
           headers: {
             [name: string]: unknown;
@@ -4211,6 +4457,7 @@ export interface components {
             voices: {
               id: string;
               label: string;
+              description?: string;
             }[];
             defaultVoice?: string;
             capabilities: {
@@ -4244,6 +4491,7 @@ export interface components {
             voices: {
               id: string;
               label: string;
+              description?: string;
             }[];
             defaultVoice?: string;
             capabilities: {
@@ -4277,6 +4525,7 @@ export interface components {
             voices: {
               id: string;
               label: string;
+              description?: string;
             }[];
             defaultVoice?: string;
             capabilities: {
@@ -4295,6 +4544,44 @@ export interface components {
         };
       };
     };
+    VariantNarration: {
+      /** @enum {string} */
+      mode: "inherit" | "custom";
+      effective: {
+        model: string;
+        voice: string;
+        instructions?: string;
+        /** @enum {string} */
+        provider: "routerai" | "polza" | "gemini";
+        hasKey: boolean;
+      };
+      recording?: {
+        model?: string;
+        voice?: string;
+        instructions?: string;
+        /** @enum {string} */
+        provider?: "routerai" | "polza" | "gemini";
+        duration: number;
+        settingsChanged: boolean;
+      };
+    };
+    NarrationSample:
+      | {
+          model: string;
+          voice: string;
+          /** @enum {string} */
+          status: "confirmation-required";
+        }
+      | {
+          model: string;
+          voice: string;
+          /** @enum {string} */
+          status: "ready";
+          cached: boolean;
+          audioBase64: string;
+          /** @enum {string} */
+          audioMime: "audio/mpeg" | "audio/wav";
+        };
   };
   responses: never;
   parameters: never;

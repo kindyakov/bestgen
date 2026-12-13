@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, lstat, realpath, rm } from "node:fs/promises";
 import { z } from "zod";
 import { isProjectInput, projectPath, writeProjectFile } from "../projects/project-files";
+import { narrationSelection } from "./speech-provider";
 
 const pendingPath = ".bestgen-narration-pending.json";
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
@@ -32,6 +33,7 @@ const recording = z.object({
   textVersion: z.string(),
   sourceDigest: sha256,
   publishedDigest: sha256.optional(),
+  settings: narrationSelection.optional(),
   cueStarts: z.array(z.tuple([z.string(), z.number().nonnegative()])).optional(),
   draft: z.object({ source: z.string(), changes: z.array(fileChange) }).optional(),
 });

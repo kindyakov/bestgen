@@ -4,6 +4,7 @@ import { errorKind, logger } from "@bestgen/logging";
 import { z } from "zod";
 import { createVoiceClips } from "../narration/narration.service";
 import { narrationSettings } from "../narration/speech-provider";
+import { variantNarration } from "../narration/variant-narration";
 import { writeProjectFile } from "../projects/project-files";
 
 const log = logger("agent-voice");
@@ -23,7 +24,11 @@ const lineRequest = z.object({
     .min(1),
 });
 
-const requestSchema = z.union([z.object({ settings: z.literal(true) }), lineRequest]);
+const requestSchema = z.union([
+  z.object({ settings: z.literal(true) }),
+  z.object({ variant: z.literal(true) }),
+  lineRequest,
+]);
 
 const script = `
 import { randomUUID } from "node:crypto";
@@ -31,7 +36,7 @@ import { rename, rm } from "node:fs/promises";
 
 const input = Bun.argv[2];
 if (!input) {
-  console.error("Укажи путь к JSON-файлу с массивом lines или используй --settings.");
+  console.error("Укажи путь к JSON-файлу с массивом lines, --settings или --variant.");
   process.exit(1);
 }
 const id = randomUUID();
@@ -41,6 +46,8 @@ const response = new URL(id + ".response.json", import.meta.url);
 try {
   if (input === "--settings") {
     await Bun.write(temporary, JSON.stringify({ settings: true }));
+  } else if (input === "--variant") {
+    await Bun.write(temporary, JSON.stringify({ variant: true }));
   } else {
     const file = Bun.file(input);
     if (file.size > ${requestLimit}) throw new Error("Список реплик слишком большой. Раздели его на несколько запросов.");
@@ -68,6 +75,7 @@ export async function startAgentVoice(
   workspace: string,
   turn: string,
   generate = createVoiceClips,
+  variantFolder = workspace,
 ) {
   const directory = `.bestgen-voice-${turn}`;
   const folder = join(workspace, directory);
@@ -106,11 +114,15 @@ export async function startAgentVoice(
           if (!input.success) throw new Error("Запрос озвучки имеет неверный формат.");
           if ("settings" in input.data) {
             response = { settings: await narrationSettings() };
+          } else if ("variant" in input.data) {
+            response = { variant: await variantNarration(variantFolder) };
           } else {
             const { lines } = input.data;
             if (new Set(lines.map(({ id }) => id)).size !== lines.length)
               throw new Error("У каждой реплики должен быть уникальный id.");
-            response = { lines: await generate(workspace, lines, signal) };
+            response = {
+              lines: await generate(workspace, lines, signal, undefined, variantFolder),
+            };
           }
         } catch (error) {
           response = {

@@ -1,9 +1,14 @@
 import { z } from "zod";
 import { qwenFlash } from "./qwen-flash-voices";
+import { geminiVoiceDescriptions, voiceDescription } from "./speech-voice-descriptions";
 
 export type LegacyProvider = "routerai" | "polza";
 
-const voiceOption = z.object({ id: z.string(), label: z.string() });
+const voiceOption = z.object({
+  id: z.string(),
+  label: z.string(),
+  description: z.string().optional(),
+});
 export const speechModelSchema = z.object({
   id: z.string(),
   label: z.string(),
@@ -42,7 +47,11 @@ function builtIn(
     id,
     label,
     source: "built-in",
-    voices: voices.map((voice) => ({ id: voice, label: voice })),
+    voices: voices.map((voice) => ({
+      id: voice,
+      label: voice,
+      description: voiceDescription(id, voice),
+    })),
     defaultVoice,
     capabilities: { ...legacyCapabilities, ...capabilities },
   };
@@ -91,38 +100,7 @@ export const builtInSpeechModels: Record<LegacyProvider, SpeechModel[]> = {
   ],
 };
 
-const geminiVoices = [
-  "Zephyr",
-  "Puck",
-  "Charon",
-  "Kore",
-  "Fenrir",
-  "Leda",
-  "Orus",
-  "Aoede",
-  "Callirrhoe",
-  "Autonoe",
-  "Enceladus",
-  "Iapetus",
-  "Umbriel",
-  "Algieba",
-  "Despina",
-  "Erinome",
-  "Algenib",
-  "Rasalgethi",
-  "Laomedeia",
-  "Achernar",
-  "Alnilam",
-  "Schedar",
-  "Gacrux",
-  "Pulcherrima",
-  "Achird",
-  "Zubenelgenubi",
-  "Vindemiatrix",
-  "Sadachbia",
-  "Sadaltager",
-  "Sulafat",
-];
+const geminiVoices = Object.keys(geminiVoiceDescriptions);
 export const defaultGeminiSpeechModel = "gemini-3.8-flash-tts";
 export const geminiSpeechModels = (
   [
@@ -248,7 +226,7 @@ export function parseSpeechCatalog(
     const voices = (model.voices ?? []).flatMap((raw) => {
       const voice = providerVoice.safeParse(raw);
       return voice.success && !voice.data.id.includes(token) && !voice.data.label.includes(token)
-        ? [voice.data]
+        ? [{ ...voice.data, description: voiceDescription(model.id, voice.data.id) }]
         : [];
     });
     models.set(model.id, {

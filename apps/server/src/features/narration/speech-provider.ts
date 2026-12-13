@@ -34,6 +34,8 @@ const apiKey = z
   .max(2048)
   .regex(/^[!-~]+$/)
   .optional();
+export const narrationSelection = fields.extend({ provider: speechProviderId }).strict();
+export type NarrationSelection = z.infer<typeof narrationSelection>;
 export const narrationSettingsInput = fields.extend({ provider: speechProviderId, apiKey });
 export type NarrationSettingsInput = z.infer<typeof narrationSettingsInput>;
 export const narrationSettingsUpdate = narrationSettingsInput
@@ -78,7 +80,7 @@ const storedSettings = z.object({
 type StoredSettings = z.infer<typeof storedSettings>;
 type StoredProvider = z.infer<typeof storedProvider>;
 
-function settingsDirectory() {
+export function settingsDirectory() {
   return process.env.BESTGEN_STATE_DIR ?? join(process.env.LOCALAPPDATA ?? homedir(), "Bestgen");
 }
 
@@ -202,12 +204,25 @@ async function resolveProvider(id: SpeechProviderId, saved?: StoredProvider, dra
   } as const;
 }
 
-export function speechProvider(id?: SpeechProviderId) {
+export function speechProvider(id?: SpeechProviderId, selection?: NarrationSelection) {
   return withSettings(async (directory) => {
     const settings = await loadSettings(directory);
     const selected = id ?? settings.provider;
-    return resolveProvider(selected, settings.providers[selected]);
+    const saved = settings.providers[selected];
+    return resolveProvider(
+      selected,
+      selection && selected === selection.provider
+        ? { ...saved, ...selection, instructions: selection.instructions }
+        : saved,
+    );
   });
+}
+
+export function speechModelFor(settings: Awaited<ReturnType<typeof speechProvider>>) {
+  const { adapter, id, model, token } = settings;
+  const catalog = refreshedCatalogs.get(catalogKey(settingsDirectory(), id));
+  const liveModel = catalog?.tokenHash === tokenHash(token) ? catalog?.live?.get(model) : undefined;
+  return liveModel ?? adapter.models.find((entry) => entry.id === model);
 }
 
 export function speechProviderForSettings({

@@ -4,6 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { compositionSize } from "@bestgen/hyperframes/editing";
 import userFiles from "../../infrastructure/user-files.json";
 import { compositionSnapshot } from "../compositions/composition-revisions";
+import { copyVariantNarration } from "../narration/variant-narration";
 import {
   archiveProjectFolder,
   isProjectInput,
@@ -188,6 +189,7 @@ export function createProjectVariant(
       await saveVariantName(folder, name);
       let html: string | Buffer;
       if (source && snapshot) {
+        await copyVariantNarration(project.folder, folder);
         for (const file of source.files) {
           if (file === "index.html") continue;
           const destination = projectPath(folder, file);

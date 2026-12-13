@@ -5,6 +5,11 @@ import { binary, jsonBody, jsonResponse, problem } from "../../infrastructure/op
 import { openProjectSchema } from "../projects/project.contract";
 import { findProject, openProject, tryLockProject } from "../projects/project.service";
 import {
+  narrationSampleInput,
+  narrationSampleOutput,
+  playNarrationSample,
+} from "./narration-sample";
+import {
   attachNarration,
   checkNarrationSettings,
   createNarration,
@@ -22,6 +27,12 @@ import {
   saveNarrationSettings,
   SpeechCredentialError,
 } from "./speech-provider";
+import {
+  saveVariantNarration,
+  variantNarration,
+  variantNarrationOutput,
+  variantNarrationUpdate,
+} from "./variant-narration";
 
 const duration = z.coerce.number().finite().positive().max(7200).optional();
 const params = z.object({ id: z.string() });
@@ -51,6 +62,66 @@ export function registerNarrationRoutes(api: OpenAPIHono) {
   api.openapi(
     createRoute({ method: "get", path: settingsPath, responses: settingsResponses }),
     async (c) => c.json(await narrationSettings(), 200),
+  );
+  const variantSettingsPath = "/projects/{id}/narration/settings";
+  const variantResponses = {
+    200: jsonResponse(variantNarrationOutput, "Озвучка варианта"),
+    403: problem("Запрос не из локальной студии"),
+    404: problem("Вариант не найден"),
+    422: problem("Настройки озвучки варианта недоступны"),
+  };
+  api.openapi(
+    createRoute({
+      method: "get",
+      path: variantSettingsPath,
+      request: { params },
+      responses: variantResponses,
+    }),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      if (!allowsLocalRequest(c.req.header("Origin")))
+        return c.json({ message: "Откройте настройки озвучки в Bestgen." }, 403);
+      const project = findProject(c.req.valid("param").id);
+      if (!project) return c.json({ message: "Откройте вариант заново." }, 404);
+      try {
+        return c.json(await variantNarration(project.folder), 200);
+      } catch {
+        return c.json({ message: "Не удалось прочитать настройки озвучки варианта." }, 422);
+      }
+    },
+  );
+  api.openapi(
+    createRoute({
+      method: "put",
+      path: variantSettingsPath,
+      request: { params, body: jsonBody(variantNarrationUpdate) },
+      responses: {
+        ...variantResponses,
+        400: problem("Недопустимые настройки озвучки"),
+        409: problem("Вариант занят"),
+      },
+    }),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      if (!allowsLocalRequest(c.req.header("Origin")))
+        return c.json({ message: "Откройте настройки озвучки в Bestgen." }, 403);
+      const { id } = c.req.valid("param");
+      const project = findProject(id);
+      if (!project) return c.json({ message: "Откройте вариант заново." }, 404);
+      const unlock = tryLockProject(id);
+      if (!unlock)
+        return c.json({ message: "Дождитесь завершения активной правки или озвучки." }, 409);
+      try {
+        return c.json(await saveVariantNarration(project.folder, c.req.valid("json")), 200);
+      } catch {
+        return c.json({ message: "Не удалось сохранить настройки озвучки варианта." }, 422);
+      } finally {
+        unlock();
+      }
+    },
+    (result, c) => {
+      if (!result.success) return c.json({ message: "Проверьте настройки озвучки." }, 400);
+    },
   );
   api.openapi(
     createRoute({
@@ -110,6 +181,37 @@ export function registerNarrationRoutes(api: OpenAPIHono) {
     },
     (result, c) => {
       if (!result.success) return c.json({ message: "Проверьте настройки озвучки." }, 400);
+    },
+  );
+  api.openapi(
+    createRoute({
+      method: "post",
+      path: `${settingsPath}/sample`,
+      request: { body: jsonBody(narrationSampleInput) },
+      responses: {
+        200: jsonResponse(narrationSampleOutput, "Образец голоса или запрос согласия на синтез"),
+        400: problem("Недопустимые параметры образца"),
+        403: problem("Запрос не из локальной студии"),
+        422: problem("Не удалось воспроизвести образец"),
+      },
+    }),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      if (!allowsLocalRequest(c.req.header("Origin")))
+        return c.json({ message: "Откройте настройки озвучки в Bestgen." }, 403);
+      try {
+        return c.json(await playNarrationSample(c.req.valid("json"), c.req.raw.signal), 200);
+      } catch (error) {
+        return c.json(
+          {
+            message: error instanceof Error ? error.message : "Не удалось воспроизвести образец.",
+          },
+          422,
+        );
+      }
+    },
+    (result, c) => {
+      if (!result.success) return c.json({ message: "Проверьте параметры образца голоса." }, 400);
     },
   );
   api.openapi(
