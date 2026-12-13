@@ -33,6 +33,7 @@ Object.assign(window, {
       if (url.endsWith("/apply")) state.job = "completed";
       const job = {
         id: "first",
+        kind: state.kind,
         status: state.job,
         createdAt: "2026-01-02T00:00:00Z",
         totalFragments: 3,

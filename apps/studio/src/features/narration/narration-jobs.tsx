@@ -57,11 +57,18 @@ function schedule(path: string, name: string, entry: Entry, ms: number) {
 function update(path: string, name: string, jobs: Job[], finished?: Job) {
   const entry: Entry = { jobs };
   if (finished) {
-    if (finished.status === "completed") entry.published = finished.id;
+    if (finished.status === "completed" && finished.kind !== "clip") entry.published = finished.id;
     const notify = finished.status === "completed" ? toast.success : toast.warning;
-    notify(stages[finished.status], {
-      description: name + " · " + finished.duration.toFixed(1) + " с",
-    });
+    notify(
+      finished.kind === "clip"
+        ? finished.status === "completed"
+          ? "Реплика из чата готова"
+          : "Реплика из чата · " + stages[finished.status]
+        : stages[finished.status],
+      {
+        description: name + " · " + finished.duration.toFixed(1) + " с",
+      },
+    );
   }
   useRecordings.setState({ [path]: entry });
   if (jobs.some(running)) schedule(path, name, entry, 1500);
@@ -115,7 +122,10 @@ export function JobPanel({
     >
       <div className="flex flex-wrap items-center gap-2">
         {active && <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden="true" />}
-        <strong>{stage}</strong>
+        <strong>
+          {job.kind === "clip" ? "Реплика из чата · " : ""}
+          {stage}
+        </strong>
         <time className="text-xs text-subtle" dateTime={job.createdAt}>
           {new Date(job.createdAt).toLocaleString("ru-RU")}
         </time>
@@ -140,7 +150,14 @@ export function JobPanel({
           Можно закрыть окно или перейти к другому проекту. Студия сообщит о завершении.
         </p>
       )}
-      {job.status === "stale" && (
+      {job.kind === "clip" && (
+        <p>
+          {job.status === "completed"
+            ? "Попросите агента в чате использовать готовую реплику."
+            : "Сборка отдельной реплики не заменит общую дорожку."}
+        </p>
+      )}
+      {job.kind !== "clip" && job.status === "stale" && (
         <p>
           Текст или настройки изменились. Можно подключить прежнюю запись или озвучить изменения.
         </p>
@@ -184,20 +201,22 @@ export function JobPanel({
         ) : (
           <>
             {job.status === "completed" || job.status === "stale" ? (
-              <>
-                <ActionButton
-                  disabled={disabled}
-                  onClick={() => run("apply")}
-                  data-agent-confirm="Заменяет дорожку прежней записью"
-                >
-                  Применить запись
-                </ActionButton>
-                {job.status === "stale" && (
-                  <ActionButton disabled={disabled} onClick={prepare}>
-                    Озвучить изменения
+              job.kind === "clip" ? null : (
+                <>
+                  <ActionButton
+                    disabled={disabled}
+                    onClick={() => run("apply")}
+                    data-agent-confirm="Заменяет дорожку прежней записью"
+                  >
+                    Применить запись
                   </ActionButton>
-                )}
-              </>
+                  {job.status === "stale" && (
+                    <ActionButton disabled={disabled} onClick={prepare}>
+                      Озвучить изменения
+                    </ActionButton>
+                  )}
+                </>
+              )
             ) : job.status === "uncertain" ? (
               <ActionButton
                 disabled={disabled}
