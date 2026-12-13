@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { childEnvironment } from "@bestgen/child-env";
-import { api as studio } from "../src/api";
 import { startAgentVoice } from "../src/features/agent-turns/agent-voice";
 import {
   checkNarrationSettings,
@@ -204,119 +203,132 @@ test("the agent synthesizes a Gemini clip with its own instruction using the exi
   }
 });
 
-test("Google Gemini preserves the active narration and retries only timing from the saved WAV", async () => {
+test("Google Gemini retries only timing from the saved WAV in a fresh server process", async () => {
   const folder = await mkdtemp(join(tmpdir(), "bestgen-gemini-timing-"));
-  const previousState = process.env.BESTGEN_STATE_DIR;
-  const previousKey = process.env.GEMINI_API_KEY;
-  const previousProvider = process.env.BESTGEN_TTS_PROVIDER;
-  const previousFetch = globalThis.fetch;
-  process.env.BESTGEN_STATE_DIR = join(folder, "state");
-  process.env.GEMINI_API_KEY = draft.apiKey;
-  process.env.BESTGEN_TTS_PROVIDER = "gemini";
   const project = join(folder, "project");
   const oldAudio = "assets/narration/older.wav";
-  const source = `<!doctype html><main id="main" data-composition-id="main" data-width="320" data-height="180" data-duration="1">
+  const source = `<!doctype html><html><head><meta charset="utf-8"></head><body>
+  <main id="root" data-composition-id="main" data-start="0" data-width="320" data-height="180" data-duration="1">
     <div id="intro" class="clip" data-bestgen-cue="Привет мир" data-start="0" data-duration="1" data-track-index="1"></div>
     <audio id="bestgen-narration" src="${oldAudio}" data-start="0" data-duration="1" data-track-index="2"></audio>
-  </main>`;
+  </main></body></html>`;
   const { bytes } = wrapNarrationPcm(new Uint8Array(48_000));
-  let tts = 0;
-  let asr = 0;
-  let inputAudio: string | undefined;
-  globalThis.fetch = transport(async (request) => {
-    expect(request.url).toBe(`${api}/interactions`);
-    const body = await request.json();
-    if (body.model === draft.model) {
-      tts++;
-      expect(body.input[0].content[0].text).toBe("Привет мир.");
-      return Response.json({
-        status: "completed",
-        steps: [
-          {
-            type: "model_output",
-            content: [
-              {
-                type: "audio",
-                mime_type: "audio/wav",
-                data: Buffer.from(bytes).toString("base64"),
-              },
+  async function server(operation: "synthesize" | "retry-timing") {
+    const code = `
+      import { api } from "./apps/server/src/api.ts";
+      import { createHash } from "node:crypto";
+      const operation = ${JSON.stringify(operation)};
+      const project = ${JSON.stringify(project)};
+      const requests = [];
+      globalThis.fetch = async (input, init) => {
+        const request = new Request(input, init);
+        if (
+          request.url !== ${JSON.stringify(api + "/interactions")} ||
+          request.headers.get("x-goog-api-key") !== process.env.GEMINI_API_KEY
+        ) throw new Error("Unexpected Google request");
+        const body = await request.json();
+        if (body.model === "gemini-3.8-flash-tts") {
+          requests.push({ model: body.model, text: body.input[0].content[0].text });
+          return Response.json({
+            status: "completed",
+            steps: [{ type: "model_output", content: [{
+              type: "audio", mime_type: "audio/wav",
+              data: Buffer.from(await Bun.file(${JSON.stringify(join(folder, "fixture.wav"))}).arrayBuffer()).toString("base64"),
+            }] }],
+          });
+        }
+        requests.push({
+          model: body.model, mode: body.generation_config.transcription_config.mode,
+          digest: createHash("sha256").update(Buffer.from(body.input[0].data, "base64")).digest("hex"),
+        });
+        if (operation === "synthesize")
+          return Response.json({ error: { message: process.env.GEMINI_API_KEY } }, { status: 503 });
+        return Response.json({
+          status: "completed",
+          steps: [{ type: "model_output", content: [{
+            type: "text", text: "Привет мир.",
+            annotations: [
+              { type: "word_info", text: "Привет", start_offset: "0.100s", end_offset: "0.300s" },
+              { type: "word_info", text: "мир.", start_offset: "0.400s", end_offset: "0.900s" },
             ],
-          },
-        ],
+          }] }],
+        });
+      };
+      const opened = await api.request("/projects/open", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ folder: project }),
       });
-    }
-    expect(body.model).toBe("gemini-transcribe-1");
-    expect(body.generation_config.transcription_config.mode).toEqual({
-      type: "verbatim",
-      timestamp_granularities: ["word"],
+      if (!opened.ok) throw new Error(await opened.text());
+      const base = "/projects/" + (await opened.json()).projectId + "/narration";
+      const before = await (await api.request(base + "/pending")).json();
+      const result = await api.request(base + "/" + operation, { method: "POST" });
+      const after = await (await api.request(base + "/pending")).json();
+      console.log("RESULT " + JSON.stringify({
+        pid: process.pid, requests, before, after, status: result.status,
+        failure: result.ok ? undefined : await result.text(),
+      }));
+    `;
+    const child = Bun.spawn([process.execPath, "--no-env-file", "-e", code], {
+      cwd: join(import.meta.dir, "../../.."),
+      env: {
+        ...childEnvironment(),
+        BESTGEN_STATE_DIR: join(folder, "state"),
+        BESTGEN_TTS_PROVIDER: "gemini",
+        BESTGEN_TTS_MODEL: draft.model,
+        BESTGEN_TTS_VOICE: "Kore",
+        GEMINI_API_KEY: draft.apiKey,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 10_000,
     });
-    asr++;
-    const data = body.input[0].data as string;
-    expect(typeof data).toBe("string");
-    if (asr === 1) {
-      inputAudio = data;
-      return Response.json({ error: { message: draft.apiKey } }, { status: 503 });
-    }
-    expect(data).toBe(inputAudio!);
-    return Response.json({
-      status: "completed",
-      steps: [
-        {
-          type: "model_output",
-          content: [
-            {
-              type: "text",
-              text: "Привет мир.",
-              annotations: [
-                { type: "word_info", text: "Привет", start_offset: "0.100s", end_offset: "0.300s" },
-                { type: "word_info", text: "мир.", start_offset: "0.400s", end_offset: "0.900s" },
-              ],
-            },
-          ],
-        },
-      ],
-    });
-  });
-  const open = async () => {
-    const response = await studio.request("/projects/open", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ folder: project }),
-    });
-    expect(response.status).toBe(200);
-    return (await response.json()).projectId as string;
-  };
+    const [exit, stdout, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    if (exit !== 0) throw new Error(stderr || stdout);
+    expect(stdout).not.toContain(draft.apiKey);
+    const report = stdout.split(/\r?\n/).find((line) => line.startsWith("RESULT "));
+    expect(report).toBeDefined();
+    return JSON.parse(report!.slice("RESULT ".length));
+  }
+
   try {
-    await Bun.write(join(project, oldAudio), bytes, { createPath: true });
+    await Bun.write(join(folder, "fixture.wav"), bytes);
+    await Bun.write(
+      join(project, oldAudio),
+      wrapNarrationPcm(new Uint8Array(48_000).fill(1)).bytes,
+      {
+        createPath: true,
+      },
+    );
     await Bun.write(join(project, "index.html"), source);
     await Bun.write(join(project, "narration.md"), "Привет мир.");
-    const first = `/projects/${await open()}/narration`;
-    const failed = await studio.request(`${first}/synthesize`, { method: "POST" });
+    const failed = await server("synthesize");
     expect(failed.status).toBe(422);
-    const failure = await failed.text();
-    expect(failure).toContain("HTTP 503");
-    expect(failure).not.toContain(draft.apiKey);
+    expect(failed.failure).toContain("HTTP 503");
     expect(await Bun.file(join(project, "index.html")).text()).toBe(source);
+    expect(failed.before.pending).toBeNull();
 
-    const reopened = `/projects/${await open()}/narration`;
-    const { pending } = await (await studio.request(`${reopened}/pending`)).json();
+    const pending = failed.after.pending;
     expect(pending.message).toContain("HTTP 503");
     const beforeRetry = await Bun.file(join(project, pending.file)).bytes();
-    expect(Buffer.from(beforeRetry).toString("base64")).toBe(inputAudio!);
-    const retried = await studio.request(`${reopened}/retry-timing`, { method: "POST" });
+    expect(beforeRetry).toEqual(bytes);
+    const retried = await server("retry-timing");
+    const transcription = {
+      model: "gemini-transcribe-1",
+      mode: { type: "verbatim", timestamp_granularities: ["word"] },
+      digest: createHash("sha256").update(beforeRetry).digest("hex"),
+    };
+    expect(failed.requests).toEqual([{ model: draft.model, text: "Привет мир." }, transcription]);
+    expect(retried.requests).toEqual([transcription]);
+    expect(retried.pid).not.toBe(failed.pid);
+    expect(retried.before.pending).toEqual(pending);
     expect(retried.status).toBe(200);
     expect(await Bun.file(join(project, pending.file)).bytes()).toEqual(beforeRetry);
     expect(await Bun.file(join(project, "index.html")).text()).toContain(`src="${pending.file}"`);
-    expect((await (await studio.request(`${reopened}/pending`)).json()).pending).toBeNull();
-    expect([tts, asr]).toEqual([1, 2]);
+    expect(retried.after.pending).toBeNull();
   } finally {
-    globalThis.fetch = previousFetch;
-    if (previousState === undefined) delete process.env.BESTGEN_STATE_DIR;
-    else process.env.BESTGEN_STATE_DIR = previousState;
-    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
-    else process.env.GEMINI_API_KEY = previousKey;
-    if (previousProvider === undefined) delete process.env.BESTGEN_TTS_PROVIDER;
-    else process.env.BESTGEN_TTS_PROVIDER = previousProvider;
     await rm(folder, { recursive: true, force: true });
   }
-});
+}, 25_000);
