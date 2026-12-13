@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { NarrationFragmentError, unknownSpeechOutcome } from "./narration-fragment-error";
 import type { NarrationFragment, NarrationFragmentPlan } from "./narration-fragment-plan";
 import {
@@ -89,23 +88,24 @@ async function synthesizeFragment(
   fragment: NarrationFragment,
   snapshot: Awaited<ReturnType<typeof inspectJob>>["snapshot"],
   unknown: string[],
-  shouldStop: () => boolean,
+  stop: AbortSignal,
 ): Promise<FragmentAudio | undefined> {
   const { signal, synthesize } = options;
   const { provider } = snapshot;
+  const queueSignal = signal ? AbortSignal.any([signal, stop]) : stop;
   for (let index = 0; index < 3; index++) {
-    if (shouldStop()) return;
+    if (stop.aborted) return;
     let rateError: NarrationFragmentError | undefined;
-    const source = await scheduleNarrationRequest(provider, signal, async () => {
-      if (shouldStop()) return;
+    const source = await scheduleNarrationRequest(provider, queueSignal, async () => {
+      if (stop.aborted) return;
       const attempt = await prepareFragmentAttempt(options, fragment, snapshot, unknown);
-      if (shouldStop()) return;
+      if (stop.aborted) return;
       signal?.throwIfAborted();
       await attempt.update("sending");
       // Cancellation before this call is known locally. A process exit between
       // the durable sending mark and dispatch has an indeterminate outcome.
-      if (shouldStop() || signal?.aborted) {
-        await attempt.update("rejected");
+      if (stop.aborted || signal?.aborted) {
+        await attempt.update("prepared");
         signal?.throwIfAborted();
         return;
       }
@@ -128,9 +128,6 @@ async function synthesizeFragment(
     });
     if (source || !rateError) return source;
     if (index === 2) throw rateError;
-    // The provider queue enforces Retry-After across editor and chat. Yield so
-    // other work and cancellation can run before queuing the next attempt.
-    await delay(0, undefined, { signal });
   }
 }
 
@@ -141,14 +138,14 @@ export async function runNarrationFragments(options: RunOptions) {
     ({ source, unknown }) => !source && (!unknown.length || allowUnknownRetry),
   );
   let cursor = 0;
-  let failed = false;
+  const stop = new AbortController();
   function report(stage: NarrationFragmentProgress["stage"]) {
     onProgress?.({ ...progressFor(statuses), stage });
   }
   report("synthesizing");
   async function worker() {
     try {
-      while (!failed) {
+      while (!stop.signal.aborted) {
         signal?.throwIfAborted();
         const next = pending[cursor++];
         if (!next) return;
@@ -157,7 +154,7 @@ export async function runNarrationFragments(options: RunOptions) {
           next.fragment,
           snapshot,
           next.unknown,
-          () => failed,
+          stop.signal,
         );
         if (!source) return;
         next.source = source;
@@ -165,8 +162,10 @@ export async function runNarrationFragments(options: RunOptions) {
         report("synthesizing");
       }
     } catch (error) {
-      failed = true;
-      throw error;
+      if (!stop.signal.aborted) {
+        stop.abort();
+        throw error;
+      }
     }
   }
   const workers = await Promise.allSettled([worker(), worker()]);
