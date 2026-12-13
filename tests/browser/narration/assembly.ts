@@ -83,6 +83,10 @@ export async function checkAssembly({ page, open, act, approve }: NarrationPage)
   assert.ok(await page.$("text/Синхронизировать по меткам"));
   assert.equal(await page.$("text/Распознавание может быть платным"), null);
   assert.equal(await page.$("text/Провайдер записи неизвестен"), null);
+  await approve();
+  assert.deepEqual((await act("Синхронизировать по меткам")).requests, [
+    { allowTimingRecognition: false },
+  ]);
   await open('data-controls="true" data-job="failed" data-issue="pause" data-marks="unknown"');
   await page.waitForSelector("text/Провайдер записи неизвестен");
   assert.equal(await page.$("text/Используем готовые метки."), null);
