@@ -1,3 +1,4 @@
+import { childEnvironment } from "@bestgen/child-env";
 import { statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -45,9 +46,7 @@ const checks = new Map<
 >();
 
 async function checkLogin(engine: Engine, executable: string) {
-  const env = { ...process.env };
-  delete env.ROUTERAI_API_KEY;
-  delete env.POLZA_API_KEY;
+  const env = childEnvironment();
   try {
     const args = engine === "codex" ? ["login", "status"] : ["auth", "status", "--json"];
     const child = Bun.spawn([executable, ...args], {

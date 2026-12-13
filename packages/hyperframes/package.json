@@ -12,6 +12,7 @@
     "./canvas": "./src/canvas.ts"
   },
   "dependencies": {
+    "@bestgen/child-env": "workspace:*",
     "@bestgen/logging": "workspace:*",
     "@hyperframes/core": "0.10.23",
     "@hyperframes/parsers": "0.10.23",

@@ -1,12 +1,13 @@
 "use client";
 
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { type TabsController, Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Eye, Pencil, RefreshCw, Save } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Components } from "streamdown";
 import { type BriefDocument, type BriefField, readBrief, updateBrief } from "@/shared/api/brief";
+import { PauseControl } from "@/features/narration/pause-control";
 import { ActionButton } from "@/shared/ui/action-button";
 
 export const briefLabels = { scenario: "Сценарий", design: "Дизайн", narration: "Текст диктора" };
@@ -48,11 +49,17 @@ const documents = {
 };
 
 export function BriefPanel({
+  fragments,
+  onDirty,
+  controller,
   projectId,
   field,
   revision,
   visible,
 }: {
+  fragments?: ReactNode;
+  onDirty?: (dirty: boolean) => void;
+  controller?: TabsController;
   projectId: string;
   field: BriefField;
   revision: string;
@@ -63,9 +70,12 @@ export function BriefPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const editor = useRef<HTMLTextAreaElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const dirtyNow = useRef(false);
-  dirtyNow.current = Boolean(document && draft !== document.text);
+  const dirty = Boolean(document && draft !== document.text);
+  dirtyNow.current = dirty;
+  useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
 
   useEffect(() => {
     if (!visible || dirtyNow.current) return;
@@ -115,9 +125,12 @@ export function BriefPanel({
     }
   }
 
+  function changeDraft(value: string) {
+    setDraft(value);
+    setSaved(false);
+  }
   if (!visible) return null;
 
-  const dirty = Boolean(document && draft !== document.text);
   const { file, placeholder } = documents[field];
   return (
     <section
@@ -129,18 +142,24 @@ export function BriefPanel({
         }
       }}
     >
-      <Tabs defaultValue="preview">
+      <Tabs controller={controller} defaultValue="preview">
         <div className="border-b border-edge bg-panel px-5 py-2.5 sm:px-8">
           <TabsList
             aria-label="Режим документа"
-            className="inline-flex max-w-full items-center gap-1 rounded-lg border border-edge bg-canvas p-0.5"
+            className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-edge bg-canvas p-0.5"
           >
             <TabsTab value="preview" className={tabClass}>
               <Eye aria-hidden="true" className="size-3.5" /> Просмотр
             </TabsTab>
             <TabsTab value="edit" className={tabClass}>
-              <Pencil aria-hidden="true" className="size-3.5" /> Редактирование
+              <Pencil aria-hidden="true" className="size-3.5" />{" "}
+              {fragments ? "Текст" : "Редактирование"}
             </TabsTab>
+            {fragments && (
+              <TabsTab value="fragments" className={tabClass}>
+                Фрагменты
+              </TabsTab>
+            )}
           </TabsList>
         </div>
         <TabsPanel
@@ -176,19 +195,28 @@ export function BriefPanel({
           className="focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
         >
           <Textarea
+            ref={editor}
             aria-label={briefLabels[field]}
             spellCheck
             rows={field === "narration" ? 6 : 14}
             placeholder={placeholder}
             value={draft}
             disabled={!document || saving}
-            onValueChange={(value) => {
-              setDraft(value);
-              setSaved(false);
-            }}
+            onValueChange={changeDraft}
             className="block min-h-40 max-h-[52dvh] w-full resize-y rounded-none border-0 bg-panel px-5 py-5 font-mono text-sm leading-6 text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus sm:px-8"
           />
+          {field === "narration" && (
+            <PauseControl editor={editor} disabled={!document || saving} onChange={changeDraft} />
+          )}
         </TabsPanel>
+        {fragments && (
+          <TabsPanel
+            value="fragments"
+            className="max-h-[52dvh] p-0 overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+          >
+            {fragments}
+          </TabsPanel>
+        )}
       </Tabs>
       <div className="flex flex-wrap items-center gap-2 border-t border-edge bg-canvas px-5 py-3 sm:px-8">
         <span className="mr-auto text-xs text-subtle">{dirty ? "Есть изменения" : file}</span>

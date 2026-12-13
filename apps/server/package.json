@@ -8,11 +8,11 @@
     "provider:types": "openapi-typescript"
   },
   "dependencies": {
+    "@bestgen/child-env": "workspace:*",
     "@bestgen/logging": "workspace:*",
     "hono": "^4.10.0",
     "@hono/zod-openapi": "1.6.4",
     "zod": "^4.0.0",
-    "openapi-fetch": "0.17.0",
     "@bestgen/hyperframes": "workspace:*",
     "@bestgen/workerdeck": "workspace:*"
   },

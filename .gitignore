@@ -4,3 +4,5 @@ dist/
 .env.*
 !.env.example
 /release/
+.bestgen-file-transaction.*
+.bestgen-agent-undo-*.jsonl

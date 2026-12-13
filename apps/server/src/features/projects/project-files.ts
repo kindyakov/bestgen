@@ -1,9 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { copyFile, lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { renameFile } from "../../infrastructure/rename-file";
 import userFiles from "../../infrastructure/user-files.json";
 
 const internalPaths = new Set([".git", userFiles.variants, userFiles.library, "node_modules"]);
+export const projectVariantsDirectory = "variants";
+
+export function parentProjectFolder(folder: string) {
+  const variants = dirname(folder);
+  const storage = dirname(variants);
+  if (basename(variants) === projectVariantsDirectory && basename(storage) === userFiles.variants)
+    return dirname(storage);
+}
+
 export function isProjectInput(name: string) {
   return (
     !internalPaths.has(name) &&
@@ -55,6 +65,33 @@ export async function writeProjectFile(
   file: string,
   data: string | Uint8Array,
   expected?: string,
+  durable = false,
+) {
+  return replaceProjectFile(
+    folder,
+    file,
+    (temporary) => writeFile(temporary, data, { flag: "wx", flush: durable }),
+    expected,
+  );
+}
+
+export async function copyProjectFile(folder: string, file: string, source: string) {
+  return replaceProjectFile(folder, file, async (temporary) => {
+    await copyFile(source, temporary);
+    const handle = await open(temporary, "r+");
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  });
+}
+
+async function replaceProjectFile(
+  folder: string,
+  file: string,
+  writeTemporary: (path: string) => Promise<void>,
+  expected?: string,
 ) {
   const path = projectPath(folder, file);
   if (isArchivedProjectFolder(folder) || updates.has(path)) return false;
@@ -72,9 +109,9 @@ export async function writeProjectFile(
       parent = dirname(parent);
     }
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(temporary, data, { flag: "wx" });
+    await writeTemporary(temporary);
     if (expected !== undefined && (await readFile(path, "utf8")) !== expected) return false;
-    await rename(temporary, path);
+    await renameFile(temporary, path);
     return true;
   } finally {
     updates.delete(path);

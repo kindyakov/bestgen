@@ -15,7 +15,10 @@
     "test:update:windows": "pwsh -NoProfile -File scripts/test-update-windows.ps1",
     "build": "bun scripts/build.ts",
     "verify": "bun run format:check && bun run lint && bun run typecheck && bun run test && bun run build",
-    "dev": "bun run --parallel --filter \"./apps/*\" dev"
+    "dev": "bun scripts/dev.ts"
+  },
+  "dependencies": {
+    "@bestgen/child-env": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",

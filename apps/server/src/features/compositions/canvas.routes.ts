@@ -1,3 +1,4 @@
+import { withProjectFileMutation } from "../projects/file-transaction";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { editCanvasSource } from "@bestgen/hyperframes/editing";
 import { readFile } from "node:fs/promises";
@@ -64,7 +65,11 @@ export function registerCanvasRoutes(api: OpenAPIHono) {
         return c.json({ message: "Не удалось однозначно найти элемент в исходном HTML." }, 404);
       const [{ file, source, updated }] = matches as [(typeof matches)[number]];
       const savingAt = performance.now();
-      if (!(await writeProjectFile(project.folder, file, updated, source)))
+      if (
+        !(await withProjectFileMutation(project.folder, () =>
+          writeProjectFile(project.folder, file, updated, source),
+        ))
+      )
         return c.json({ message: "Исходник изменился во время сохранения." }, 409);
       return c.json(await openSavedProject(project.folder, "canvas", savingAt), 200);
     } catch (error) {

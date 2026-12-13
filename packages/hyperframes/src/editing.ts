@@ -169,6 +169,13 @@ export function updateElementInHtml(
   const replacements: { start: number; end: number; text: string }[] = [];
   const endOfTag =
     location.startTag.endOffset - (source[location.startTag.endOffset - 2] === "/" ? 2 : 1);
+  const timingChanged =
+    (updates.startTime !== undefined && updates.startTime !== clipStart(target)) ||
+    (updates.duration !== undefined &&
+      updates.duration !== Number(attribute(target, "data-duration")));
+  if (timingChanged && !pinnedPosition(target)) {
+    replacements.push({ start: endOfTag, end: endOfTag, text: " data-bestgen-pinned" });
+  }
   const hiddenAttribute = location.attrs?.["data-hidden"];
   if (updates.hidden === true && !hiddenAttribute) {
     replacements.push({ start: endOfTag, end: endOfTag, text: " data-hidden" });
@@ -259,33 +266,59 @@ function attribute(element: Element, name: string) {
 }
 
 export function narrationCues(source: string) {
-  const root = find(parseDocument(source), (element) =>
+  return [...new Set(narrationCueEvents(source).map(({ phrase }) => phrase))];
+}
+
+export function narrationCueEvents(source: string) {
+  const root = find(parseDocument(source, { sourceCodeLocationInfo: true }), (element) =>
     Boolean(attribute(element, "data-composition-id")),
   );
   if (!root) throw new Error("Композиция HyperFrames не найдена.");
-  const cues = new Set<string>();
+  const events: { phrase: string; event: string }[] = [];
   function collect(element: Element) {
-    const cue = attribute(element, "data-bestgen-cue")?.trim();
-    if (cue) {
-      if (clipStart(element) === undefined)
-        throw new Error(`У фразы «${cue}» должен быть числовой data-start.`);
-      cues.add(cue);
+    const phrase = attribute(element, "data-bestgen-cue")?.trim();
+    if (phrase && !pinnedPosition(element)) {
+      const event = clipName(element);
+      if (clipStart(element) === undefined) {
+        throw new Error(`Для события «${event}» с фразой «${phrase}» укажите числовой data-start.`);
+      }
+      events.push({ phrase, event });
     }
     if (!attribute(element, "data-composition-id")) {
       for (const child of element.childNodes) if ("attrs" in child) collect(child);
     }
   }
   for (const child of root.childNodes) if ("attrs" in child) collect(child);
-  return [...cues];
+  return events;
+}
+
+export function narrationMedia(source: string) {
+  return narrationTrack(source)?.media;
+}
+
+export function narrationTrack(source: string) {
+  const element = find(
+    parseDocument(source),
+    (node) => node.tagName === "audio" && attribute(node, "id") === "bestgen-narration",
+  );
+  if (!element) return undefined;
+  const timing = attribute(element, "data-bestgen-timing");
+  return {
+    media: attribute(element, "src"),
+    duration: Number(attribute(element, "data-duration")),
+    recording: attribute(element, "data-bestgen-recording"),
+    ...(timing && { timing }),
+  };
 }
 
 export function withNarration(
   source: string,
   media: string,
   duration: number,
-  timing?: { cueStarts: ReadonlyMap<string, number> },
+  timing?: { cueStarts: ReadonlyMap<string, number>; file?: string },
+  recording?: string,
 ) {
-  const document = parseDocument(source);
+  const document = parseDocument(source, { sourceCodeLocationInfo: true });
   const root = find(document, (element) => Boolean(attribute(element, "data-composition-id")));
   if (!root) throw new Error("Композиция HyperFrames не найдена.");
   const previous = find(
@@ -297,8 +330,13 @@ export function withNarration(
       (node) => node !== previous,
     );
   const durationAttribute = root.attrs.find((entry) => entry.name === "data-duration");
-  if (timing)
-    retimeMeasuredClips(root, Number(durationAttribute?.value), duration, timing.cueStarts);
+  retimeMeasuredClips(
+    root,
+    Number(durationAttribute?.value),
+    duration,
+    timing?.cueStarts,
+    Boolean(previous),
+  );
   if (durationAttribute) durationAttribute.value = String(duration);
   else root.attrs.push({ name: "data-duration", value: String(duration) });
   const audio = parseFragment("<audio></audio>").childNodes[0];
@@ -312,6 +350,8 @@ export function withNarration(
     "data-volume": "1",
   }))
     audio.attrs.push({ name, value });
+  if (timing?.file) audio.attrs.push({ name: "data-bestgen-timing", value: timing.file });
+  if (recording) audio.attrs.push({ name: "data-bestgen-recording", value: recording });
   audio.parentNode = root;
   root.childNodes.push(audio);
   return serialize(document);
@@ -322,31 +362,59 @@ function clipStart(element: Element) {
   if (value?.trim() && Number.isFinite(Number(value)) && Number(value) >= 0) return Number(value);
 }
 
+function pinnedPosition(element: Element) {
+  return attribute(element, "data-bestgen-pinned") !== undefined;
+}
+
+function clipName(element: Element) {
+  const name = attribute(element, "id") || attribute(element, "data-bestgen-scene");
+  if (name) return name;
+  const line = element.sourceCodeLocation?.startLine;
+  return line ? `${element.tagName}, строка ${line}` : element.tagName;
+}
+
+function timedEvent(element: Element) {
+  const phrase = attribute(element, "data-bestgen-cue")?.trim();
+  return `событие «${clipName(element)}»${phrase ? ` с фразой «${phrase}»` : ""}`;
+}
+
+const TIMING_EPSILON = 0.001;
+
 function retimeMeasuredClips(
   root: Element,
   authoredDuration: number,
   duration: number,
-  cues: ReadonlyMap<string, number>,
+  cues: ReadonlyMap<string, number> | undefined,
+  replacing: boolean,
 ) {
-  const scale = authoredDuration > 0 ? duration / authoredDuration : 1;
+  const scale = !replacing && authoredDuration > 0 ? duration / authoredDuration : 1;
 
   function visit(parent: Element) {
     const tracks = new Map<
       string,
-      { element: Element; start: number; end: number; placed: number }[]
+      { element: Element; start: number; end: number; placed: number; pinned: boolean }[]
     >();
     for (const element of parent.childNodes) {
       if (!("attrs" in element)) continue;
-      const start = clipStart(element);
+      const pinned = pinnedPosition(element);
+      const start = cues || pinned ? clipStart(element) : undefined;
       if (start !== undefined) {
-        const cue = attribute(element, "data-bestgen-cue")?.trim();
-        const measured = cue ? cues.get(cue) : undefined;
-        if (cue && measured === undefined) throw new Error(`Нет метки времени для фразы «${cue}».`);
-        const placed = measured ?? Math.min(Math.max(0, duration - 0.001), start * scale);
+        const phrase = pinned ? undefined : attribute(element, "data-bestgen-cue")?.trim();
+        const measured = phrase ? cues?.get(phrase) : undefined;
+        if (phrase && measured === undefined) {
+          throw new Error(`Не найдена метка времени: ${timedEvent(element)}.`);
+        }
+        const placed =
+          pinned || (replacing && !phrase)
+            ? start
+            : (measured ?? Math.min(Math.max(0, duration - TIMING_EPSILON), start * scale));
+        if (!Number.isFinite(placed) || placed < 0 || placed >= duration) {
+          throw new Error(`За пределами длительности ролика: ${timedEvent(element)}.`);
+        }
         const track = attribute(element, "data-track-index") ?? "0";
         const length = Number(attribute(element, "data-duration"));
         const clips = tracks.get(track) ?? [];
-        clips.push({ element, start, end: start + length, placed });
+        clips.push({ element, start, end: start + length, placed, pinned });
         tracks.set(track, clips);
       }
       if (!attribute(element, "data-composition-id")) visit(element);
@@ -355,20 +423,46 @@ function retimeMeasuredClips(
     for (const track of tracks.values()) {
       track.sort((left, right) => left.start - right.start);
       for (const [index, clip] of track.entries()) {
-        const start = clip.element.attrs.find((item) => item.name === "data-start");
-        if (start) start.value = String(clip.placed);
         const length = clip.element.attrs.find((item) => item.name === "data-duration");
+        if (!clip.pinned && clip.placed !== clip.start) {
+          const start = clip.element.attrs.find((item) => item.name === "data-start");
+          if (start) start.value = String(clip.placed);
+        }
         if (!length || !(clip.end > clip.start)) continue;
         const next = track[index + 1];
-        const adjacent = next && Math.abs(clip.end - next.start) < 0.001;
-        const end = adjacent
-          ? next.placed
-          : Math.abs(clip.end - authoredDuration) < 0.001
-            ? duration
-            : Math.min(duration, clip.placed + (clip.end - clip.start) * scale);
-        if (adjacent && end <= clip.placed)
-          throw new Error("Фразы соседних клипов на одной дорожке должны идти по порядку.");
-        length.value = String(Math.max(0.001, end - clip.placed));
+        const adjacent = next && Math.abs(clip.end - next.start) < TIMING_EPSILON;
+        let end = clip.end;
+        if (!clip.pinned) {
+          if (adjacent) {
+            end = next.placed;
+            if (end <= clip.placed) {
+              throw new Error(
+                `Конфликт соседних клипов: ${timedEvent(clip.element)} и ${timedEvent(next.element)}.`,
+              );
+            }
+          } else if (Math.abs(clip.end - authoredDuration) < TIMING_EPSILON) {
+            end = duration;
+          } else {
+            end = clip.placed + Number(length.value) * scale;
+            if (!replacing) end = Math.min(duration, end);
+          }
+        }
+        if (end > duration + TIMING_EPSILON || end <= clip.placed) {
+          throw new Error(`За пределами длительности ролика: ${timedEvent(clip.element)}.`);
+        }
+        const conflicting = track.find(
+          (other, otherIndex) =>
+            otherIndex > index &&
+            clip.end <= other.start + TIMING_EPSILON &&
+            end > other.placed + TIMING_EPSILON,
+        );
+        if (conflicting) {
+          throw new Error(
+            `Конфликт на одной дорожке: ${timedEvent(clip.element)} и ${timedEvent(conflicting.element)}.`,
+          );
+        }
+        if (end !== clip.end || clip.placed !== clip.start)
+          length.value = String(end - clip.placed);
       }
     }
   }

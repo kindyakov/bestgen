@@ -1,5 +1,7 @@
 "use client";
 
+import { createTabsController } from "@ui-sdk/react/tabs";
+import { useState } from "react";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { AudioLines, FileText, Palette, X } from "lucide-react";
 import { NarrationControls } from "@/features/narration/narration-controls";
@@ -25,6 +27,7 @@ export function ProjectDocumentDialogs({
   onClose: () => void;
   onUpdated: (project: OpenProject) => void;
 }) {
+  const [narrationTabs] = useState(() => createTabsController());
   return projectDocuments.map(({ field, label, icon: Icon }) => {
     const visible = opened === field;
     return (
@@ -44,16 +47,40 @@ export function ProjectDocumentDialogs({
               <X aria-hidden="true" className="size-4" />
             </DialogClose>
           </header>
-          <BriefPanel
-            projectId={project.projectId}
-            field={field}
-            revision={project.revision}
-            visible={visible}
-          />
-          {field === "narration" && (
-            <div className="border-t border-edge p-4">
-              <NarrationControls project={project} onUpdated={onUpdated} />
-            </div>
+          {field !== "narration" ? (
+            <BriefPanel
+              projectId={project.projectId}
+              field={field}
+              revision={project.revision}
+              visible={visible}
+            />
+          ) : (
+            <NarrationControls
+              renderDocument={(fragments, onDirty) => (
+                <BriefPanel
+                  controller={narrationTabs}
+                  projectId={project.projectId}
+                  field={field}
+                  revision={project.revision}
+                  visible={visible}
+                  fragments={fragments}
+                  onDirty={onDirty}
+                />
+              )}
+
+              showFragments={() => {
+                narrationTabs.select("fragments");
+                narrationTabs.focus();
+              }}
+              editText={() => {
+                narrationTabs.select("edit");
+                narrationTabs.focus();
+              }}
+              key={project.projectId}
+              visible={visible}
+              project={project}
+              onUpdated={() => onUpdated(project)}
+            />
           )}
         </DialogContent>
       </Dialog>

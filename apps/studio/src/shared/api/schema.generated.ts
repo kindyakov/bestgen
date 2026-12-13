@@ -2073,6 +2073,1209 @@ export interface paths {
     };
     trace?: never;
   };
+  "/narration/settings/pronunciation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Словарь произношения */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationDictionary"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["NarrationDictionary"];
+        };
+      };
+      responses: {
+        /** @description Словарь произношения */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationDictionary"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/settings/pronunciation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Словарь произношения */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationDictionary"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["NarrationDictionary"];
+        };
+      };
+      responses: {
+        /** @description Словарь произношения */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationDictionary"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/fragments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Фрагменты и сохранённые дубли */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationFragments"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/fragments/assemble": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["NarrationJobInput"];
+        };
+      };
+      responses: {
+        /** @description Текущая операция озвучки */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationJob"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/fragments/{fragment}/takes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+          fragment: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["NarrationTakeInput"];
+        };
+      };
+      responses: {
+        /** @description Текущая операция озвучки */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationJob"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/fragments/{fragment}/selection": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+          fragment: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            take: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Фрагменты и сохранённые дубли */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationFragments"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/fragments/{fragment}/takes/{take}/audio": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+          fragment: string;
+          take: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Дубль фрагмента */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "audio/wav": string;
+            "audio/mpeg": string;
+          };
+        };
+        /** @description Дубль фрагмента */
+        206: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "audio/wav": string;
+            "audio/mpeg": string;
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Диапазон вне записи */
+        416: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/jobs/plan": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["NarrationJobInput"];
+        };
+      };
+      responses: {
+        /** @description Оценка озвучки */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationPlan"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/jobs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Записи озвучки варианта */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationJobs"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["NarrationJobInput"];
+        };
+      };
+      responses: {
+        /** @description Текущая сборка */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationJob"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/jobs/{job}/{action}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+          job: string;
+          action: "cancel" | "resume" | "apply";
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            allowPauseRecognition?: boolean;
+            allowTimingRecognition?: boolean;
+            approvedSpeed?: number;
+            allowUncertain?: boolean;
+          };
+        };
+      };
+      responses: {
+        /** @description Состояние записи */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationJob"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/jobs/{job}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+          job: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Запись удалена */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              /** @enum {boolean} */
+              deleted: true;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/jobs/{job}/audio": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+          job: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Запись озвучки */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "audio/wav": string;
+          };
+        };
+        /** @description Запись озвучки */
+        206: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "audio/wav": string;
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Диапазон вне записи */
+        416: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/narration/settings/storage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Размеры хранилища озвучки */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationStorage"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Размеры хранилища озвучки */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationStorage"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция озвучки недоступна */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/narration/settings": {
     parameters: {
       query?: never;
@@ -2095,22 +3298,7 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            "application/json": {
-              /** @enum {string} */
-              provider: "routerai" | "polza";
-              providers: {
-                routerai: {
-                  model: string;
-                  voice: string;
-                  hasKey: boolean;
-                };
-                polza: {
-                  model: string;
-                  voice: string;
-                  hasKey: boolean;
-                };
-              };
-            };
+            "application/json": components["schemas"]["NarrationSettings"];
           };
         };
         /** @description Запрос не из локальной студии */
@@ -2149,9 +3337,11 @@ export interface paths {
           "application/json": {
             model: string;
             voice: string;
-            apiKey?: string;
+            instructions?: string;
             /** @enum {string} */
-            provider: "routerai" | "polza";
+            provider: "routerai" | "polza" | "gemini";
+            apiKey?: string;
+            removeKey?: boolean;
           };
         };
       };
@@ -2162,22 +3352,7 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            "application/json": {
-              /** @enum {string} */
-              provider: "routerai" | "polza";
-              providers: {
-                routerai: {
-                  model: string;
-                  voice: string;
-                  hasKey: boolean;
-                };
-                polza: {
-                  model: string;
-                  voice: string;
-                  hasKey: boolean;
-                };
-              };
-            };
+            "application/json": components["schemas"]["NarrationSettings"];
           };
         };
         /** @description Недопустимые настройки озвучки */
@@ -2202,8 +3377,184 @@ export interface paths {
             };
           };
         };
+        /** @description Не удалось обновить ключ озвучки */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
         /** @description Настройки озвучки недоступны */
         500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Озвучка варианта */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["VariantNarration"];
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Настройки озвучки варианта недоступны */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json":
+            | {
+                /** @enum {string} */
+                mode: "inherit";
+              }
+            | {
+                /** @enum {string} */
+                mode: "custom";
+                settings?: {
+                  model: string;
+                  voice: string;
+                  instructions?: string;
+                  /** @enum {string} */
+                  provider: "routerai" | "polza" | "gemini";
+                };
+              };
+        };
+      };
+      responses: {
+        /** @description Озвучка варианта */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["VariantNarration"];
+          };
+        };
+        /** @description Недопустимые настройки озвучки */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант занят */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Настройки озвучки варианта недоступны */
+        422: {
           headers: {
             [name: string]: unknown;
           };
@@ -2243,9 +3594,10 @@ export interface paths {
           "application/json": {
             model: string;
             voice: string;
-            apiKey?: string;
+            instructions?: string;
             /** @enum {string} */
-            provider: "routerai" | "polza";
+            provider: "routerai" | "polza" | "gemini";
+            apiKey?: string;
             includeAudio?: boolean;
           };
         };
@@ -2260,6 +3612,8 @@ export interface paths {
             "application/json": {
               model: string;
               voice: string;
+              /** @enum {string} */
+              verification?: "connection" | "synthesis";
               audioBase64?: string;
               /** @enum {string} */
               audioMime?: "audio/mpeg" | "audio/wav";
@@ -2289,6 +3643,266 @@ export interface paths {
           };
         };
         /** @description Проверка озвучки не прошла */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/narration/settings/sample": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            model: string;
+            voice: string;
+            instructions?: string;
+            /** @enum {string} */
+            provider: "routerai" | "polza" | "gemini";
+            apiKey?: string;
+            text?: string;
+            allowSynthesis?: boolean;
+          };
+        };
+      };
+      responses: {
+        /** @description Образец голоса или запрос согласия на синтез */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationSample"];
+          };
+        };
+        /** @description Недопустимые параметры образца */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Не удалось воспроизвести образец */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/narration/settings/catalog": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** @enum {string} */
+            provider: "routerai" | "polza" | "gemini";
+          };
+        };
+      };
+      responses: {
+        /** @description Настройки озвучки */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["NarrationSettings"];
+          };
+        };
+        /** @description Недопустимый провайдер озвучки */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Настройки озвучки недоступны */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/retry-timing": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Проект с озвучкой */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              projectId: string;
+              name: string;
+              folder: string;
+              files: string[];
+              revision: string;
+              previewUrl: string;
+              variant?: {
+                name: string;
+                projectFolder: string;
+                projectName: string;
+              };
+            };
+          };
+        };
+        /** @description Недопустимый хронометраж или аудиофайл */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант занят */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Не удалось завершить озвучку */
         422: {
           headers: {
             [name: string]: unknown;
@@ -2383,7 +3997,18 @@ export interface paths {
             };
           };
         };
-        /** @description Озвучка не подключена */
+        /** @description Вариант занят */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Не удалось завершить озвучку */
         422: {
           headers: {
             [name: string]: unknown;
@@ -2485,6 +4110,17 @@ export interface paths {
             };
           };
         };
+        /** @description Вариант занят */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
         /** @description Запись превышает 50 МБ */
         413: {
           headers: {
@@ -2496,7 +4132,183 @@ export interface paths {
             };
           };
         };
-        /** @description Озвучка не подключена */
+        /** @description Не удалось завершить озвучку */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/pending": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Сохранённая запись */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              pending: {
+                file: string;
+                duration: number;
+                message: string;
+                /** Format: uuid */
+                jobId?: string;
+                recognitionProviders?: string[];
+              } | null;
+              canTranscribe: boolean;
+              hasTranscript: boolean;
+              recognitionProviders?: string[];
+              source?: string;
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Не удалось завершить озвучку */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/narration/transcribe": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** @enum {string} */
+            mode: "text" | "words";
+            allowRecognition?: boolean;
+          };
+        };
+      };
+      responses: {
+        /** @description Распознанная речь */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              text: string;
+              words?: {
+                word: string;
+                start: number;
+                end: number;
+              }[];
+              discrepancies?: {
+                /** @enum {string} */
+                kind: "missing" | "repeated" | "number";
+                start: number;
+                expected?: string;
+                actual?: string;
+                fragmentId?: string;
+              }[];
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Не удалось завершить озвучку */
         422: {
           headers: {
             [name: string]: unknown;
@@ -3840,7 +5652,282 @@ export interface paths {
 }
 export type webhooks = Record<string, never>;
 export interface components {
-  schemas: never;
+  schemas: {
+    NarrationDictionary: {
+      entries: {
+        word: string;
+        pronunciation: string;
+      }[];
+    };
+    NarrationFragments: {
+      fragments: {
+        id: string;
+        text: string;
+        synthesisText: string;
+        /** @enum {string} */
+        status: "ready" | "changed" | "missing";
+        /** Format: uuid */
+        activeTake?: string;
+        start?: number;
+        end?: number;
+        duration?: number;
+        takes: components["schemas"]["NarrationTake"][];
+      }[];
+    };
+    NarrationTake: {
+      model: string;
+      voice: string;
+      instructions?: string;
+      /** @enum {string} */
+      provider: "routerai" | "polza" | "gemini";
+      /** Format: uuid */
+      id: string;
+      text: string;
+      duration: number;
+      /** Format: date-time */
+      createdAt: string;
+      compatible: boolean;
+      settingsMatch: boolean;
+      /** @enum {string} */
+      extension: "wav" | "mp3";
+      dialogue?: {
+        speakers: [
+          {
+            id: string;
+            voice: string;
+          },
+          {
+            id: string;
+            voice: string;
+          },
+        ];
+        lines: {
+          speaker: string;
+          text: string;
+          instructions?: string;
+        }[];
+      };
+    };
+    NarrationJob: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind?: "clip";
+      fragment?: string;
+      /** @enum {string} */
+      status:
+        | "queued"
+        | "synthesizing"
+        | "assembling"
+        | "publishing"
+        | "completed"
+        | "stale"
+        | "cancelled"
+        | "failed"
+        | "uncertain";
+      createdAt: string;
+      totalFragments: number;
+      readyFragments: number;
+      duration: number;
+      hasAudio: boolean;
+      message?: string;
+      speed?: number;
+      targetDuration?: number;
+      fit?: {
+        requiredSpeed: number;
+        limit: number;
+        targetDuration: number;
+      };
+      pauseIssue?: {
+        message: string;
+        canRecognize: boolean;
+      };
+      timingIssue?: {
+        message: string;
+        canRecognize: boolean;
+      };
+      recognitionProviders?: string[];
+      deletionBlocked?: string;
+      cancelling?: boolean;
+    };
+    NarrationJobInput: {
+      allowPauseRecognition?: boolean;
+      allowTimingRecognition?: boolean;
+      approvedSpeed?: number;
+      duration?: number;
+      speed?: number;
+      force?: boolean;
+      fingerprint?: string;
+    };
+    NarrationTakeInput: {
+      /** @enum {string} */
+      mode: "reuse" | "new";
+      /** Format: uuid */
+      originalTake?: string;
+    };
+    NarrationPlan: {
+      characters: number;
+      totalFragments: number;
+      readyFragments: number;
+      newFragments: number;
+      fingerprint: string;
+    };
+    NarrationJobs: {
+      jobs: components["schemas"]["NarrationJob"][];
+      /** Format: uuid */
+      active?: string;
+    };
+    NarrationStorage: {
+      samplesBytes: number;
+      intermediateBytes: number;
+    };
+    NarrationSettings: {
+      /** @enum {string} */
+      provider: "routerai" | "polza" | "gemini";
+      providers: {
+        routerai: {
+          model: string;
+          voice: string;
+          instructions?: string;
+          hasKey: boolean;
+          label: string;
+          defaultModel: string;
+          /** @enum {string} */
+          catalogStatus: "built-in" | "available" | "unavailable";
+          models: {
+            id: string;
+            label: string;
+            /** @enum {string} */
+            source: "built-in" | "api";
+            voices: {
+              id: string;
+              label: string;
+              description?: string;
+            }[];
+            defaultVoice?: string;
+            capabilities: {
+              parameters: string[];
+              maxTextLength?: number;
+              instructions: boolean;
+              dialogue: boolean;
+              audioTags: boolean;
+              transcription: boolean;
+            };
+          }[];
+          replacementModel?: string;
+          replacementVoice?: string;
+          /** @enum {string} */
+          keySource: "local" | "environment" | "none";
+        };
+        polza: {
+          model: string;
+          voice: string;
+          instructions?: string;
+          hasKey: boolean;
+          label: string;
+          defaultModel: string;
+          /** @enum {string} */
+          catalogStatus: "built-in" | "available" | "unavailable";
+          models: {
+            id: string;
+            label: string;
+            /** @enum {string} */
+            source: "built-in" | "api";
+            voices: {
+              id: string;
+              label: string;
+              description?: string;
+            }[];
+            defaultVoice?: string;
+            capabilities: {
+              parameters: string[];
+              maxTextLength?: number;
+              instructions: boolean;
+              dialogue: boolean;
+              audioTags: boolean;
+              transcription: boolean;
+            };
+          }[];
+          replacementModel?: string;
+          replacementVoice?: string;
+          /** @enum {string} */
+          keySource: "local" | "environment" | "none";
+        };
+        gemini: {
+          model: string;
+          voice: string;
+          instructions?: string;
+          hasKey: boolean;
+          label: string;
+          defaultModel: string;
+          /** @enum {string} */
+          catalogStatus: "built-in" | "available" | "unavailable";
+          models: {
+            id: string;
+            label: string;
+            /** @enum {string} */
+            source: "built-in" | "api";
+            voices: {
+              id: string;
+              label: string;
+              description?: string;
+            }[];
+            defaultVoice?: string;
+            capabilities: {
+              parameters: string[];
+              maxTextLength?: number;
+              instructions: boolean;
+              dialogue: boolean;
+              audioTags: boolean;
+              transcription: boolean;
+            };
+          }[];
+          replacementModel?: string;
+          replacementVoice?: string;
+          /** @enum {string} */
+          keySource: "local" | "environment" | "none";
+        };
+      };
+    };
+    VariantNarration: {
+      /** @enum {string} */
+      mode: "inherit" | "custom";
+      effective: {
+        model: string;
+        voice: string;
+        instructions?: string;
+        /** @enum {string} */
+        provider: "routerai" | "polza" | "gemini";
+        hasKey: boolean;
+      };
+      recording?: {
+        model?: string;
+        voice?: string;
+        instructions?: string;
+        /** @enum {string} */
+        provider?: "routerai" | "polza" | "gemini";
+        duration: number;
+        settingsChanged: boolean;
+      };
+    };
+    NarrationSample:
+      | {
+          model: string;
+          voice: string;
+          /** @enum {string} */
+          status: "confirmation-required";
+        }
+      | {
+          model: string;
+          voice: string;
+          /** @enum {string} */
+          status: "ready";
+          cached: boolean;
+          audioBase64: string;
+          /** @enum {string} */
+          audioMime: "audio/mpeg" | "audio/wav";
+        };
+  };
   responses: never;
   parameters: never;
   requestBodies: never;

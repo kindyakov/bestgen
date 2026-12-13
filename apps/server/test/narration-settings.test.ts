@@ -1,15 +1,26 @@
-import { expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { api } from "../src/api";
-import {
-  checkNarrationSettings,
-  synthesizeSpeech,
-} from "../src/features/narration/narration.service";
-import { wrapNarrationPcm } from "../src/features/narration/narration-wave";
-import { speechWords } from "../src/features/narration/speech-timing";
+import { checkNarrationSettings } from "../src/features/narration/providers/check";
+import { synthesizeSpeech } from "../src/features/narration/providers/synthesis";
+import { wrapNarrationPcm } from "../src/features/narration/audio/wave";
+import { speechWords } from "../src/features/narration/timing/cues";
 import { fixtureMp3 } from "./speech-fixture";
+
+let isolatedState: string;
+let previousState: string | undefined;
+beforeEach(async () => {
+  previousState = process.env.BESTGEN_STATE_DIR;
+  isolatedState = await mkdtemp(join(tmpdir(), "bestgen-narration-state-"));
+  process.env.BESTGEN_STATE_DIR = isolatedState;
+});
+afterEach(async () => {
+  if (previousState === undefined) delete process.env.BESTGEN_STATE_DIR;
+  else process.env.BESTGEN_STATE_DIR = previousState;
+  await rm(isolatedState, { recursive: true, force: true });
+});
 
 test("saved narration settings apply to speech and timing without returning provider keys", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bestgen-narration-"));
@@ -119,6 +130,8 @@ test("saved narration settings apply to speech and timing without returning prov
       ).status,
     ).toBe(403);
   } finally {
+    for (const provider of ["routerai", "polza"])
+      await save({ provider, model: "", voice: "", removeKey: true });
     if (previous === undefined) delete process.env.BESTGEN_STATE_DIR;
     else process.env.BESTGEN_STATE_DIR = previous;
     await rm(directory, { recursive: true, force: true });

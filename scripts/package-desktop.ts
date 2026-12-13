@@ -41,6 +41,7 @@ const env: NodeJS.ProcessEnv = {
 const workspaces = [
   "apps/server",
   "apps/studio",
+  "packages/child-env",
   "packages/hyperframes",
   "packages/logging",
   "packages/workerdeck",

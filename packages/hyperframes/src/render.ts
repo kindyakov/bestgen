@@ -1,3 +1,4 @@
+import { childEnvironment } from "@bestgen/child-env";
 import { execFile } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,12 +13,12 @@ const log = logger("hyperframes");
 
 export async function resolveRenderBrowser() {
   const env = {
-    ...process.env,
+    ...childEnvironment(),
     HYPERFRAMES_NO_TELEMETRY: "1",
     DO_NOT_TRACK: "1",
   };
   for (const command of ["path", "ensure", "path"] as const) {
-    const processResult = Bun.spawn([process.execPath, cli, "browser", command], {
+    const processResult = Bun.spawn([process.execPath, "--no-env-file", cli, "browser", command], {
       env,
       stdin: "ignore",
       stdout: "pipe",
@@ -33,12 +34,10 @@ export async function resolveRenderBrowser() {
 export async function renderEnvironment(base = process.env, cwd = process.cwd()) {
   const ffmpegDir = base.BESTGEN_FFMPEG_DIR;
   const env: NodeJS.ProcessEnv = {
-    ...base,
+    ...childEnvironment(base),
     HYPERFRAMES_NO_TELEMETRY: "1",
     DO_NOT_TRACK: "1",
   };
-  delete env.ROUTERAI_API_KEY;
-  delete env.POLZA_API_KEY;
   const exec = promisify(execFile);
   const names = ["ffprobe", "ffmpeg"] as const;
   for (const name of names) {
@@ -56,6 +55,7 @@ export async function renderEnvironment(base = process.env, cwd = process.cwd())
     const { stdout } = await exec(
       process.execPath,
       [
+        "--no-env-file",
         "-e",
         "const {findFfBinary} = await import(process.argv[1]); process.stdout.write(JSON.stringify(process.argv.slice(2).map(name => findFfBinary(name))));",
         resolver,
@@ -97,7 +97,17 @@ export async function renderEnvironment(base = process.env, cwd = process.cwd())
 export async function renderMp4(projectFolder: string, output: string) {
   const env = await renderEnvironment(process.env, projectFolder);
   const child = Bun.spawn(
-    [process.execPath, cli, "render", projectFolder, "--format", "mp4", "--output", output],
+    [
+      process.execPath,
+      "--no-env-file",
+      cli,
+      "render",
+      projectFolder,
+      "--format",
+      "mp4",
+      "--output",
+      output,
+    ],
     {
       cwd: projectFolder,
       stdin: "ignore",

@@ -1,11 +1,15 @@
+import { isTurnReceiptPath } from "../agent-turns/turn-receipt";
+import { pendingNarrationPath } from "../narration/persistence/pending";
+import { isRecoverableProjectPath, recoverProjectFiles } from "./file-transaction";
+import { narrationTurnPaths } from "../narration/persistence/editable-state";
 import { createHash } from "node:crypto";
 import { lstat, readFile, realpath, readdir, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, parse } from "node:path";
+import { basename, isAbsolute, join, parse } from "node:path";
 import { isInstallerFolder } from "../../infrastructure/desktop-paths";
 import userFiles from "../../infrastructure/user-files.json";
 import { publishComposition, type CompositionSave } from "../compositions/composition-revisions";
 import { briefFiles } from "../video-brief/brief.service";
-import { isArchivedProjectFolder } from "./project-files";
+import { isArchivedProjectFolder, parentProjectFolder } from "./project-files";
 import { renderProjectTemplate, type ProjectTemplateId } from "./project-templates";
 import { type ProjectTemplateConfig, TemplateInputError } from "./project-templates/fields";
 import type { ProjectFormat } from "./starter-composition";
@@ -55,12 +59,9 @@ export function describeVariant(projectId: string, folder: string, name: string)
 }
 
 export function projectVariant(folder: string) {
-  const variants = dirname(folder);
-  const storage = dirname(variants);
-  if (basename(variants) !== "variants" || basename(storage) !== userFiles.variants)
-    return undefined;
-  const projectFolder = dirname(storage);
-  return { name: basename(folder), projectFolder, projectName: basename(projectFolder) };
+  const projectFolder = parentProjectFolder(folder);
+  if (projectFolder)
+    return { name: basename(folder), projectFolder, projectName: basename(projectFolder) };
 }
 
 export class ProjectError extends Error {
@@ -79,6 +80,17 @@ export function openSavedProject(
   finishedAt = performance.now(),
 ) {
   return openProject(folder, { save: { source, startedAt, finishedAt } });
+}
+
+export function recoverSavedProjectFiles(folder: string) {
+  return recoverProjectFiles(
+    folder,
+    (path) =>
+      isRecoverableProjectPath(path) ||
+      narrationTurnPaths.includes(path) ||
+      isTurnReceiptPath(path) ||
+      path === pendingNarrationPath,
+  );
 }
 
 export async function openProject(
@@ -114,6 +126,7 @@ export async function openProject(
   if (parse(root).root === root) {
     throw new ProjectError(400, "Выберите папку проекта внутри диска.");
   }
+  await recoverSavedProjectFiles(root);
   const index = join(root, "index.html");
   if (!refreshOnly && (await readdir(root)).length === 0) {
     try {

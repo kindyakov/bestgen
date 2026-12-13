@@ -6,7 +6,7 @@ import { registerBriefRoutes } from "./features/video-brief/brief.routes";
 import { registerCanvasRoutes } from "./features/compositions/canvas.routes";
 import { registerTimelineRoutes } from "./features/compositions/timeline.routes";
 import { registerMotionRoutes } from "./features/compositions/motion/routes";
-import { registerNarrationRoutes } from "./features/narration/narration.routes";
+import { registerNarrationRoutes } from "./features/narration/transport/routes";
 import { registerLibraryRoutes } from "./features/library/library.routes";
 import { registerChatRoutes } from "./features/agent-turns/chat.routes";
 import { registerDesktopUpdateRoutes } from "./features/desktop/desktop-update.routes";

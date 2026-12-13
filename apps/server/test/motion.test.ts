@@ -92,10 +92,13 @@ test("motion preview is isolated and saving refuses a stale revision", async () 
     const preview = await api.request(previewUrl.replace("/api/bestgen", ""));
     expect((await preview.text()).includes("data-bgm-transition")).toBe(true);
     expect(await readFile(path, "utf8")).toBe(source);
+    expect((await readdir(folder)).sort()).toEqual(files);
     const committed = await request(endpoint, input);
     expect(committed.status).toBe(200);
     expect(await readFile(path, "utf8")).toContain("diagonal-wipe");
-    expect((await readdir(folder)).sort()).toEqual(files);
+    const lockFile = ".bestgen-file-transaction.lock";
+    expect((await readdir(folder)).sort()).toEqual([...files, lockFile].sort());
+    expect((await committed.json()).files).not.toContain(lockFile);
     expect((await request(endpoint, input)).status).toBe(409);
   } finally {
     await rm(folder, { recursive: true, force: true });

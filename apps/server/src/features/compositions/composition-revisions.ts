@@ -16,6 +16,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { bundleToSingleHtml, seekReadyScript } from "@bestgen/hyperframes/compiler";
 import { logger } from "@bestgen/logging";
 import { isProjectInput } from "../projects/project-files";
+import { fileDigest } from "../../infrastructure/digests";
 
 type CompositionRevision = {
   folder: string;
@@ -64,6 +65,12 @@ function canvasPreviewHtml(source: string, html: string) {
   return html.replace(/<head\b[^>]*>/i, "$&<script>window.__HF_RENDER_CAPTURE_MODE=true;</script>");
 }
 
+async function copyAndHashInput(source: string, destination: string) {
+  await copyFile(source, destination);
+  // Hash the private snapshot so its revision always describes the copied bytes.
+  return fileDigest(destination, 1024 * 1024);
+}
+
 async function copyInputs(
   root: string,
   snapshot: string,
@@ -94,11 +101,15 @@ async function copyInputs(
           digest = cached;
           unchanged.push(path);
         } else {
-          const bytes = override ? Buffer.from(draftHtml) : await readFile(source);
-          digest = { stamp, hash: createHash("sha256").update(bytes).digest("hex") };
           const expected = join(snapshot, path);
           await mkdir(dirname(expected), { recursive: true });
-          await writeFile(expected, bytes);
+          if (override) {
+            const bytes = Buffer.from(draftHtml);
+            digest = { stamp, hash: createHash("sha256").update(bytes).digest("hex") };
+            await writeFile(expected, bytes);
+          } else {
+            digest = { stamp, hash: await copyAndHashInput(source, expected) };
+          }
         }
         digests.set(path, digest);
         hash.update(JSON.stringify([path, digest.hash]));

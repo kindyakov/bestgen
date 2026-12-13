@@ -1,3 +1,4 @@
+import { childEnvironment, narrationEnvironment } from "@bestgen/child-env";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -45,6 +46,14 @@ process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
 
 try {
+  let credentials = {};
+  if (desktop && process.argv.includes("--narration-env-stdin")) {
+    try {
+      credentials = narrationEnvironment(JSON.parse(await Bun.stdin.text()));
+    } catch {
+      throw new Error("Не удалось получить параметры подключения озвучки.");
+    }
+  }
   const apiArgs = ["apps/server/dist/index.js"];
   if (await Bun.file(join(root, "apps/server/.env.local")).exists()) {
     apiArgs.unshift("--env-file=apps/server/.env.local");
@@ -54,6 +63,7 @@ try {
       cwd: root,
       env: {
         ...process.env,
+        ...credentials,
         ...(desktop && {
           BESTGEN_WORKERDECK_PORT: desktopPorts.workerDeck,
           BESTGEN_USE_INSTALLED_AGENTS: "1",
@@ -71,10 +81,20 @@ try {
     : "next";
   children.push(
     Bun.spawn(
-      [process.execPath, "--bun", next, "start", "--hostname", "127.0.0.1", "--port", studioPort],
+      [
+        process.execPath,
+        "--no-env-file",
+        "--bun",
+        next,
+        "start",
+        "--hostname",
+        "127.0.0.1",
+        "--port",
+        studioPort,
+      ],
       {
         cwd: studioFolder,
-        env: { ...process.env, BESTGEN_API_PORT: apiPort },
+        env: { ...childEnvironment(), BESTGEN_API_PORT: apiPort },
         stdout: "inherit",
         stderr: "inherit",
         windowsHide: desktop,
@@ -131,8 +151,13 @@ async function checkPreview() {
   try {
     if (desktop) {
       const bun = Bun.spawnSync(
-        [process.execPath, "-e", 'process.stdout.write(Bun.which("bun.exe") ?? "")'],
-        { cwd: folder, env: { ...process.env } },
+        [
+          process.execPath,
+          "--no-env-file",
+          "-e",
+          'process.stdout.write(Bun.which("bun.exe") ?? "")',
+        ],
+        { cwd: folder, env: childEnvironment() },
       );
       if (
         bun.exitCode !== 0 ||
@@ -189,16 +214,10 @@ async function checkPreview() {
 async function importSmokeNarration(folder: string, projectId: string) {
   const recording = join(folder, "smoke-voice.wav");
   const ffmpeg = join(process.env.BESTGEN_FFMPEG_DIR ?? "", "ffmpeg.exe");
-  const generated = Bun.spawnSync([
-    ffmpeg,
-    "-v",
-    "error",
-    "-f",
-    "lavfi",
-    "-i",
-    "sine=frequency=440:duration=1",
-    recording,
-  ]);
+  const generated = Bun.spawnSync(
+    [ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", recording],
+    { env: childEnvironment() },
+  );
   if (generated.exitCode !== 0) throw new Error(generated.stderr.toString());
   const form = new FormData();
   form.set("file", Bun.file(recording), "smoke-voice.wav");
@@ -240,18 +259,21 @@ async function checkExport(folder: string, projectId: string, revision: string) 
       const output = join(folder, "smoke-export.mp4");
       await Bun.write(output, file);
       const ffprobe = join(process.env.BESTGEN_FFMPEG_DIR ?? "", "ffprobe.exe");
-      const audio = Bun.spawnSync([
-        ffprobe,
-        "-v",
-        "error",
-        "-select_streams",
-        "a:0",
-        "-show_entries",
-        "stream=codec_type",
-        "-of",
-        "csv=p=0",
-        output,
-      ]);
+      const audio = Bun.spawnSync(
+        [
+          ffprobe,
+          "-v",
+          "error",
+          "-select_streams",
+          "a:0",
+          "-show_entries",
+          "stream=codec_type",
+          "-of",
+          "csv=p=0",
+          output,
+        ],
+        { env: childEnvironment() },
+      );
       if (audio.exitCode !== 0 || audio.stdout.toString().trim() !== "audio") {
         throw new Error("Экспортированный MP4 не содержит звуковой дорожки.");
       }

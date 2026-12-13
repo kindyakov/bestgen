@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { narrationCues, withNarration } from "@bestgen/hyperframes/editing";
-import { resolveSpeechCues, speechWords } from "../src/features/narration/speech-timing";
-import { synthesizeSpeech } from "../src/features/narration/narration.service";
+import { narrationCueEvents, withNarration } from "@bestgen/hyperframes/editing";
+import { resolveSpeechCues, speechWords } from "../src/features/narration/timing/cues";
+import { synthesizeSpeech } from "../src/features/narration/providers/synthesis";
 import { fixtureMp3, withSpeechSettings } from "./speech-fixture";
 
 test("RouterAI receives a WAV and returns word timestamps through the transcription endpoint", async () => {
@@ -44,15 +44,27 @@ test("a timed cut uses the context of the spoken phrase and closes the preceding
     { word: "Зеленый", start: 2.7, end: 3.1 },
     { word: "шар.", start: 3.1, end: 3.4 },
   ];
-  const cues = narrationCues(source);
+  const cues = narrationCueEvents(source);
   const starts = resolveSpeechCues(cues, words, 6);
   expect(starts.get("зелёный шар")).toBe(2.7);
   const updated = withNarration(source, "speech.wav", 6, { cueStarts: starts });
   expect(updated).toContain('data-start="0" data-duration="2.7" data-track-index="1"');
   expect(updated).toContain('data-start="2.7" data-duration="3.3" data-track-index="1"');
   expect(updated).toContain('data-start="0" data-duration="6" data-track-index="2"');
-  expect(() => resolveSpeechCues(["зелёный"], words, 6)).toThrow("повторяется");
-  expect(() => resolveSpeechCues(["красный"], words, 6)).toThrow("не найдена");
+  expect(() => resolveSpeechCues([{ phrase: "зелёный", event: "Шар" }], words, 6)).toThrow(
+    "повторяется",
+  );
+  expect(() => resolveSpeechCues([{ phrase: "красный", event: "Шар" }], words, 6)).toThrow(
+    "не найдена",
+  );
+  expect(
+    resolveSpeechCues(
+      [{ phrase: "Kubernetes", event: "Kubernetes" }],
+      [{ word: "Кубернетес", start: 2, end: 3 }],
+      6,
+      new Map([["Kubernetes", "Кубернетес"]]),
+    ).get("Kubernetes"),
+  ).toBe(2);
 });
 
 test("PolzaAI uses the selected provider for both speech and timestamps", async () => {

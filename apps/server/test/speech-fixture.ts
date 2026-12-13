@@ -4,8 +4,7 @@ import { join } from "node:path";
 import {
   type NarrationSettingsInput,
   saveNarrationSettings,
-} from "../src/features/narration/speech-provider";
-
+} from "../src/features/narration/providers/settings/studio";
 export function fixtureMp3(frames = 8) {
   const bytes = new Uint8Array(417 * frames);
   for (let frame = 0; frame < frames; frame++) {
@@ -22,7 +21,7 @@ export async function withSpeechSettings(
   const directory = await mkdtemp(join(tmpdir(), "bestgen-speech-test-"));
   process.env.BESTGEN_STATE_DIR = directory;
   try {
-    saveNarrationSettings(settings);
+    await saveNarrationSettings(settings);
     await run();
   } finally {
     if (previous === undefined) delete process.env.BESTGEN_STATE_DIR;
