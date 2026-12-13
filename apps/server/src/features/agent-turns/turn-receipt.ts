@@ -33,17 +33,28 @@ export function isTurnReceiptPath(path: string) {
   return turnIdentity.shape.engine.options.some((engine) => path === receiptPath(engine));
 }
 
-export async function readTurnReceipt(
-  folder: string,
-  engine: TurnIdentity["engine"],
-  { withinProjectMutation = false }: { withinProjectMutation?: boolean } = {},
-) {
-  if (!withinProjectMutation) await waitForProjectFiles(folder);
+async function loadTurnReceipt(folder: string, engine: TurnIdentity["engine"]) {
   const saved = await readProjectBytes(folder, receiptPath(engine));
   if (!saved) return undefined;
   const [header, files] = saved.toString("utf8").split("\n", 2);
   const turn = turnIdentity.shape.id.nullable().parse(JSON.parse(header!));
   return turn ? { turn, files: recoverableTurnFiles.parse(JSON.parse(files!)) } : null;
+}
+
+export async function readTurnReceipt(folder: string, engine: TurnIdentity["engine"]) {
+  await waitForProjectFiles(folder);
+  return loadTurnReceipt(folder, engine);
+}
+
+export async function readUndoCompositions(folder: string, withinProjectMutation: boolean) {
+  if (!withinProjectMutation) await waitForProjectFiles(folder);
+  const receipts = await Promise.all(
+    turnIdentity.shape.engine.options.map((engine) => loadTurnReceipt(folder, engine)),
+  );
+  return receipts.flatMap((receipt) => {
+    const before = receipt?.files.find(({ path }) => path === "index.html")?.before;
+    return before ? [Buffer.from(before, "base64").toString("utf8")] : [];
+  });
 }
 
 export async function readTurnId(folder: string, engine: TurnIdentity["engine"]) {

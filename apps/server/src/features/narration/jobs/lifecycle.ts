@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { withProjectFileMutation } from "../../projects/file-transaction";
-import { readTurnReceipt, turnIdentity } from "../../agent-turns/turn-receipt";
+import { readUndoCompositions } from "../../agent-turns/turn-receipt";
 import { loadPendingNarration } from "../persistence/pending";
 import {
   assembleNarrationFragments,
@@ -68,15 +68,8 @@ async function protectedNarrationJobs(
   withinProjectMutation = false,
 ) {
   const protectedJobs = new Map<string, string>();
-  const receipts = await Promise.all(
-    turnIdentity.shape.engine.options.map((engine) =>
-      readTurnReceipt(folder, engine, { withinProjectMutation }),
-    ),
-  );
-  for (const receipt of receipts) {
-    const index = receipt?.files.find(({ path }) => path === "index.html");
-    const id =
-      index?.before && compositionJob(Buffer.from(index.before, "base64").toString("utf8"));
+  for (const before of await readUndoCompositions(folder, withinProjectMutation)) {
+    const id = compositionJob(before);
     if (id) protectedJobs.set(id, "Эта сборка нужна для отмены правки агента.");
   }
   const pending = await loadPendingNarration(folder, source);
@@ -204,7 +197,8 @@ export async function resumeNarrationJob(folder: string, id: string, decision: J
     if (allowPauseRecognition && !job.pauseIssue?.canRecognize)
       throw new Error("Для этой сборки распознавание слов недоступно.");
     if (job.fit || job.pauseIssue) {
-      if (approvedSpeed === undefined && !allowPauseRecognition) {
+      const retryPause = allowPauseRecognition !== undefined && job.pauseIssue?.canRecognize;
+      if (approvedSpeed === undefined && !retryPause) {
         lock.unlock();
         return jobView(job);
       }
