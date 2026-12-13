@@ -1,6 +1,7 @@
 import { lstat, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { copyProjectFile } from "../../projects/project-files";
+import { removeAssemblyScratch } from "../audio/assembly";
 import { copyVariantNarration } from "../providers/settings/variant";
 import { copyReadyNarrationTakes } from "./takes";
 import {
@@ -55,8 +56,9 @@ export async function clearCompletedNarrationIntermediates() {
     if (!lock) continue;
     try {
       for (const job of await savedJobs(folder)) {
-        if (job.status !== "completed" || !job.assembled) continue;
         const directory = jobLocation(folder, job.id);
+        await removeAssemblyScratch(directory);
+        if (job.status !== "completed" || !job.assembled) continue;
         const path = join(directory, job.assembled.file);
         const published = await publishedAudio(folder, job);
         const duplicate = await lstat(path, { throwIfNoEntry: false });

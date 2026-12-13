@@ -1,9 +1,24 @@
 import { childEnvironment } from "@bestgen/child-env";
-import { mkdir, mkdtemp, open, rename, rm, stat, type FileHandle } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, rename, rm, stat, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import type { AssemblyTiming } from "../timing/assembly";
 import { NarrationFragmentError } from "../providers/request-error";
 import type { FragmentAudio } from "../persistence/takes";
+
+const scratchPrefix = "assembly-";
+
+export async function removeAssemblyScratch(jobDirectory: string) {
+  const entries = await readdir(jobDirectory, { withFileTypes: true });
+  for (const entry of entries) {
+    if (
+      entry.isDirectory() &&
+      entry.name.startsWith(scratchPrefix) &&
+      /^[a-z0-9]{6}$/i.test(entry.name.slice(scratchPrefix.length))
+    ) {
+      await rm(join(jobDirectory, entry.name), { recursive: true, force: true });
+    }
+  }
+}
 const sampleRate = 24_000;
 const byteRate = sampleRate * 2;
 const headerSize = 44;
@@ -353,7 +368,7 @@ export async function assembleFragmentAudio({
   let scratch: string | undefined;
   try {
     await mkdir(jobDirectory, { recursive: true });
-    scratch = await mkdtemp(join(jobDirectory, "assembly-"));
+    scratch = await mkdtemp(join(jobDirectory, scratchPrefix));
     const fragments: Fragment[] = [];
     let speech = 0;
     let silence = 0;

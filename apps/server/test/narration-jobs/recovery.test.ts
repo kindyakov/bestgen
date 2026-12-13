@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { api } from "../../src/api";
 import { createNarration } from "../../src/features/narration/jobs/lifecycle";
@@ -104,6 +104,12 @@ test("shares the editor and chat assembly lock and preserves results after the t
       expect(start.status).toBe(200);
       const { id } = await start.json();
       await started.promise;
+      const scratch = await mkdtemp(join(folder, ".bestgen-narration", "jobs", id, "assembly-"));
+      const scratchAudio = join(scratch, "assembly.wav");
+      const scratchBytes = await Bun.write(scratchAudio, new Uint8Array(64_000));
+      const storage = "/narration/settings/storage";
+      expect((await api.request(storage, { method: "DELETE" })).status).toBe(200);
+      expect(await Bun.file(scratchAudio).exists()).toBeTrue();
       const duplicate = await post(path, {});
       expect(duplicate.status).toBe(200);
       expect(await duplicate.json()).toMatchObject({ id });
@@ -128,11 +134,13 @@ test("shares the editor and chat assembly lock and preserves results after the t
       expect(await Bun.file(join(folder, "narration.md")).text()).toBe(
         "Исправленный текст диктора.",
       );
-      const storage = "/narration/settings/storage";
       const before = await (await api.request(storage)).json();
       const clean = await api.request(storage, { method: "DELETE" });
       expect(clean.status).toBe(200);
-      expect((await clean.json()).intermediateBytes).toBeLessThan(before.intermediateBytes);
+      expect((await clean.json()).intermediateBytes).toBeLessThanOrEqual(
+        before.intermediateBytes - scratchBytes,
+      );
+      expect(await Bun.file(scratchAudio).exists()).toBeFalse();
       const retained = await api.request(`${path}/${id}/audio`);
       expect(new Uint8Array(await retained.arrayBuffer())).toEqual(wav);
       expect(transport).toHaveBeenCalledTimes(1);
