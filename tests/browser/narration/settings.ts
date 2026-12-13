@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { NarrationPage } from "./fixture";
-import { silentMp3 } from "../silent-mp3";
+import { silentMp3 } from "../fixtures/silent-mp3";
 export async function checkNarrationKey({ page, open, act, approve }: NarrationPage) {
   await open("");
   await page.waitForSelector('input[type="password"]');

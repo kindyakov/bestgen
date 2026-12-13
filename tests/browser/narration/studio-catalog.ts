@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 
-import type { ElementHandle, HTTPRequest, Page } from "puppeteer-core";
+import type { ElementHandle, HTTPRequest } from "puppeteer-core";
 import { api } from "../../../apps/server/src/api";
-import { silentMp3 } from "../silent-mp3";
+import { silentMp3 } from "../fixtures/silent-mp3";
+import { loader } from "../fixtures/selectors";
+import type { Studio } from "../fixtures/studio";
+
 export async function narrationResponse(request: HTTPRequest, path: string) {
   if (path === "/narration/settings/storage")
     return Response.json({ samplesBytes: 0, intermediateBytes: 0 });
@@ -113,95 +116,98 @@ export async function narrationResponse(request: HTTPRequest, path: string) {
     });
   }
 }
-export async function checkStudioCatalog(page: Page, origin: string, loader: string) {
-  await page.goto(origin, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector(loader, { hidden: true });
-  await page.locator('button[aria-label="Настройки"]').click();
-  const voice = 'input[placeholder="Выберите или введите голос"]';
-  const option = '[role="option"]';
-  const model = 'input[placeholder="По умолчанию"]';
-  const trigger = 'button[aria-label="Показать подсказки голосов"]';
-  const valueOf = (selector: string) =>
-    page.$eval(selector, (element) => (element as HTMLInputElement).value);
+export async function checkStudioCatalog({ check, origin }: Studio) {
+  await check(
+    "Narration suggests voices by model and plays a sample of the selected voice",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(loader, { hidden: true });
+      await page.locator('button[aria-label="Настройки"]').click();
+      const voice = 'input[placeholder="Выберите или введите голос"]';
+      const option = '[role="option"]';
+      const model = 'input[placeholder="По умолчанию"]';
+      const trigger = 'button[aria-label="Показать подсказки голосов"]';
+      const valueOf = (selector: string) =>
+        page.$eval(selector, (element) => (element as HTMLInputElement).value);
 
-  await page.waitForSelector(model);
-  assert.equal(await valueOf(model), "legacy/model");
-  const manualVoice = 'input[placeholder="Идентификатор голоса"]';
-  assert.equal(await valueOf(manualVoice), "old-voice");
-  await page.waitForSelector("text/Встроенный каталог");
-  await page.locator('button[aria-label="Показать подсказки моделей"]').click();
-  await page.waitForSelector(option, { visible: true });
-  assert.deepEqual(await page.$$eval(option, (items) => items.map((item) => item.textContent)), [
-    "x-ai/grok-voice-tts-1.0",
-  ]);
-  await page.keyboard.press("Escape");
-  await page.waitForSelector(option, { hidden: true });
-  await page.locator("text/Обновить каталог").click();
-  await page.waitForSelector("::-p-text(Каталог обновлён)");
-  assert.equal(await valueOf(model), "legacy/model");
-  assert.equal(await valueOf(manualVoice), "old-voice");
-  await page.locator("text/Выбрать x-ai/grok-voice-tts-1.0").click();
-  assert.equal(await valueOf(model), "x-ai/grok-voice-tts-1.0");
-  await page.locator(trigger).click();
-  await page.waitForSelector(option, { visible: true });
-  assert.deepEqual(await page.$$eval(option, (items) => items.map((item) => item.textContent)), [
-    "eve",
-    "ara",
-    "rex",
-    "sal",
-    "leo",
-  ]);
-  await page.keyboard.press("Escape");
-  await page.waitForSelector(option, { hidden: true });
-  await page.locator(model).fill("qwen/qwen-audio-3.1-tts-flash");
-  await page.locator(voice).fill("veter");
-  const russianVoice = "qwen-audio-3.1-tts-flash-veter_ru";
-  const selected = await page.waitForFunction(
-    (selector, value) =>
-      [...document.querySelectorAll(selector)].find(
-        (item) => item.textContent === value && item.getClientRects().length,
-      ),
-    {},
-    option,
-    russianVoice,
+      await page.waitForSelector(model);
+      assert.equal(await valueOf(model), "legacy/model");
+      const manualVoice = 'input[placeholder="Идентификатор голоса"]';
+      assert.equal(await valueOf(manualVoice), "old-voice");
+      await page.waitForSelector("text/Встроенный каталог");
+      await page.locator('button[aria-label="Показать подсказки моделей"]').click();
+      await page.waitForSelector(option, { visible: true });
+      assert.deepEqual(
+        await page.$$eval(option, (items) => items.map((item) => item.textContent)),
+        ["x-ai/grok-voice-tts-1.0"],
+      );
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(option, { hidden: true });
+      await page.locator("text/Обновить каталог").click();
+      await page.waitForSelector("::-p-text(Каталог обновлён)");
+      assert.equal(await valueOf(model), "legacy/model");
+      assert.equal(await valueOf(manualVoice), "old-voice");
+      await page.locator("text/Выбрать x-ai/grok-voice-tts-1.0").click();
+      assert.equal(await valueOf(model), "x-ai/grok-voice-tts-1.0");
+      await page.locator(trigger).click();
+      await page.waitForSelector(option, { visible: true });
+      assert.deepEqual(
+        await page.$$eval(option, (items) => items.map((item) => item.textContent)),
+        ["eve", "ara", "rex", "sal", "leo"],
+      );
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(option, { hidden: true });
+      await page.locator(model).fill("qwen/qwen-audio-3.1-tts-flash");
+      await page.locator(voice).fill("veter");
+      const russianVoice = "qwen-audio-3.1-tts-flash-veter_ru";
+      const selected = await page.waitForFunction(
+        (selector, value) =>
+          [...document.querySelectorAll(selector)].find(
+            (item) => item.textContent === value && item.getClientRects().length,
+          ),
+        {},
+        option,
+        russianVoice,
+      );
+      const suggestion = selected.asElement() as ElementHandle<HTMLElement> | null;
+      assert.ok(suggestion);
+      await suggestion.click();
+      assert.equal(await valueOf(voice), russianVoice);
+
+      const listen = 'button[aria-label="Послушать выбранный голос"]';
+      const listenLabelFits = () =>
+        page.$eval(listen, (button) => {
+          const buttonBounds = button.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          const contentBounds = range.getBoundingClientRect();
+          return contentBounds.left > buttonBounds.left && contentBounds.right < buttonBounds.right;
+        });
+      assert.equal(await listenLabelFits(), true);
+      await page.locator(listen).click();
+      const sample = 'audio[aria-label="Пример выбранного голоса"]';
+      const samplePlayer = await page.waitForSelector(sample, { visible: true });
+      assert.ok(samplePlayer);
+      await page.waitForFunction(
+        (selector) => (document.querySelector<HTMLAudioElement>(selector)?.currentTime ?? 0) > 0.1,
+        {},
+        sample,
+      );
+
+      await page.locator(model).fill("qwen/qwen-audio-3.1-tts-next");
+      await page.waitForSelector(sample, { hidden: true });
+      assert.equal(await samplePlayer.evaluate((player) => player.paused), true);
+      await page.waitForSelector(trigger, { hidden: true });
+      await page.locator(manualVoice).fill("custom-voice");
+      assert.equal(await valueOf(manualVoice), "custom-voice");
+      await page.setViewport({ width: 445, height: 630 });
+      assert.equal(await listenLabelFits(), true, "Listen label overflows in the narrow drawer");
+      await page.locator('[aria-label="Провайдер озвучки"]').click();
+      await page.locator("text/PolzaAI").click();
+      await page.waitForSelector(voice);
+      assert.equal(await valueOf(voice), "missing");
+      await page.locator("text/Выбрать alloy").click();
+      assert.equal(await valueOf(voice), "alloy");
+    },
   );
-  const suggestion = selected.asElement() as ElementHandle<HTMLElement> | null;
-  assert.ok(suggestion);
-  await suggestion.click();
-  assert.equal(await valueOf(voice), russianVoice);
-
-  const listen = 'button[aria-label="Послушать выбранный голос"]';
-  const listenLabelFits = () =>
-    page.$eval(listen, (button) => {
-      const buttonBounds = button.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(button);
-      const contentBounds = range.getBoundingClientRect();
-      return contentBounds.left > buttonBounds.left && contentBounds.right < buttonBounds.right;
-    });
-  assert.equal(await listenLabelFits(), true);
-  await page.locator(listen).click();
-  const sample = 'audio[aria-label="Пример выбранного голоса"]';
-  const samplePlayer = await page.waitForSelector(sample, { visible: true });
-  assert.ok(samplePlayer);
-  await page.waitForFunction(
-    (selector) => (document.querySelector<HTMLAudioElement>(selector)?.currentTime ?? 0) > 0.1,
-    {},
-    sample,
-  );
-
-  await page.locator(model).fill("qwen/qwen-audio-3.1-tts-next");
-  await page.waitForSelector(sample, { hidden: true });
-  assert.equal(await samplePlayer.evaluate((player) => player.paused), true);
-  await page.waitForSelector(trigger, { hidden: true });
-  await page.locator(manualVoice).fill("custom-voice");
-  assert.equal(await valueOf(manualVoice), "custom-voice");
-  await page.setViewport({ width: 445, height: 630 });
-  assert.equal(await listenLabelFits(), true, "Listen label overflows in the narrow drawer");
-  await page.locator('[aria-label="Провайдер озвучки"]').click();
-  await page.locator("text/PolzaAI").click();
-  await page.waitForSelector(voice);
-  assert.equal(await valueOf(voice), "missing");
-  await page.locator("text/Выбрать alloy").click();
-  assert.equal(await valueOf(voice), "alloy");
 }

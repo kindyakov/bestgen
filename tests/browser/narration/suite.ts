@@ -1,6 +1,6 @@
 import type { Browser } from "puppeteer-core";
 import { narrationPage } from "./fixture";
-import { agentScript } from "../agent-script";
+import { agentScript } from "../fixtures/agent-script";
 import { checkFragments } from "./fragments";
 import { checkAssembly } from "./assembly";
 import {
