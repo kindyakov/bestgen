@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { api } from "../src/api";
@@ -41,6 +41,24 @@ async function downloadExport(projectId: string, revision: string) {
     await Bun.sleep(125);
   }
   throw new Error("Экспорт остался незавершённым.");
+}
+
+async function expectAudioVideo(directory: string, name: string, bytes: Uint8Array) {
+  const ffprobe = join(ffmpegDirectory!, process.platform === "win32" ? "ffprobe.exe" : "ffprobe");
+  const exportedPath = join(directory, name + ".mp4");
+  await Bun.write(exportedPath, bytes);
+  const probe = Bun.spawnSync([
+    ffprobe,
+    "-v",
+    "error",
+    "-show_entries",
+    "stream=codec_type",
+    "-of",
+    "csv=p=0",
+    exportedPath,
+  ]);
+  expect(probe.exitCode).toBe(0);
+  expect(probe.stdout.toString().trim().split(/\r?\n/).toSorted()).toEqual(["audio", "video"]);
 }
 
 for (const [provider, endpoint] of [
@@ -120,30 +138,12 @@ for (const [provider, endpoint] of [
         const renewedExport = await downloadExport(renewed.projectId, renewed.revision);
         expect(transport).toHaveBeenCalledTimes(1);
 
-        const ffprobe = join(
-          ffmpegDirectory!,
-          process.platform === "win32" ? "ffprobe.exe" : "ffprobe",
-        );
         for (const [name, bytes] of [
           ["old", oldExport],
           ["renewed", renewedExport],
         ] as const) {
           expect(Buffer.from(bytes).includes(accessKey)).toBe(false);
-          const exportedPath = join(directory, `${name}.mp4`);
-          await Bun.write(exportedPath, bytes);
-          const probe = Bun.spawnSync([
-            ffprobe,
-            "-v",
-            "error",
-            "-show_entries",
-            "stream=codec_type",
-            "-of",
-            "csv=p=0",
-            exportedPath,
-          ]);
-          expect(probe.exitCode).toBe(0);
-          expect(probe.stdout.toString()).toContain("audio");
-          expect(probe.stdout.toString()).toContain("video");
+          await expectAudioVideo(directory, name, bytes);
         }
         expect(await Bun.file(join(projectFolder, "index.html")).text()).not.toContain(accessKey);
       } finally {
@@ -159,3 +159,62 @@ for (const [provider, endpoint] of [
     { timeout: 120_000 },
   );
 }
+
+test.skipIf(!ffmpegDirectory || !renderBrowser)(
+  "a manually imported WAV survives transfer to a fresh Studio and exports without a provider",
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bestgen-narration-import-"));
+    const previousDirectory = process.env.BESTGEN_STATE_DIR;
+    const projectFolder = join(directory, "project");
+    const transferred = join(directory, "transferred");
+    const wave = tone(440);
+    const transport = spyOn(globalThis, "fetch").mockRejectedValue(
+      new Error("Narration import and export should work offline"),
+    );
+    process.env.BESTGEN_STATE_DIR = join(directory, "state");
+    try {
+      await Bun.write(
+        join(projectFolder, "index.html"),
+        '<!doctype html><html><head><meta charset="utf-8"></head><body><main id="root" data-composition-id="main" data-start="0" data-duration="0.5" data-width="320" data-height="180" style="background:#246"></main></body></html>',
+      );
+      const opened = await post("/projects/open", { folder: projectFolder });
+      expect(opened.status).toBe(200);
+      const { projectId } = await opened.json();
+      const form = new FormData();
+      form.set("file", new File([wave], "recording.wav", { type: "audio/wav" }));
+      const imported = await api.request("/projects/" + projectId + "/narration/import", {
+        method: "POST",
+        body: form,
+      });
+      expect(imported.status).toBe(200);
+      const { files } = (await imported.json()) as { files: string[] };
+      const recording = files.find(
+        (file) => file.startsWith("assets/narration/") && file.endsWith(".wav"),
+      );
+      expect(recording).toBeDefined();
+
+      await cp(projectFolder, transferred, { recursive: true });
+      process.env.BESTGEN_STATE_DIR = join(directory, "fresh-state");
+      const reopened = await post("/projects/open", { folder: transferred });
+      expect(reopened.status).toBe(200);
+      const copy = await reopened.json();
+      const settings = await api.request("/projects/" + copy.projectId + "/narration/settings");
+      expect(settings.status).toBe(200);
+      const { recording: metadata } = await settings.json();
+      expect(metadata).toEqual({ duration: 0.5, settingsChanged: false });
+      expect(await Bun.file(join(transferred, recording!)).bytes()).toEqual(wave);
+      await expectAudioVideo(
+        directory,
+        "imported",
+        await downloadExport(copy.projectId, copy.revision),
+      );
+      expect(transport).not.toHaveBeenCalled();
+    } finally {
+      transport.mockRestore();
+      if (previousDirectory === undefined) delete process.env.BESTGEN_STATE_DIR;
+      else process.env.BESTGEN_STATE_DIR = previousDirectory;
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+  { timeout: 120_000 },
+);

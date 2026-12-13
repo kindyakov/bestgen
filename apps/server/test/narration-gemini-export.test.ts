@@ -173,14 +173,12 @@ test.skipIf(!ffmpegDirectory || !renderBrowser)(
       expect(scenes[1]?.startTime).toBeCloseTo(1.45, 2);
       expect(scenes[2]?.startTime).toBeCloseTo(3.6, 2);
       expect((scenes[1]?.startTime ?? 0) + (scenes[1]?.duration ?? 0)).toBeCloseTo(3.6, 2);
-      const started = await post("/exports", {
-        projectId: project.projectId,
-        revision: narrated.revision,
-      });
+      const request = { projectId: project.projectId, revision: narrated.revision };
+      const started = await post("/exports", request);
       expect(started.status).toBe(202);
       const { id } = await started.json();
       const deadline = Date.now() + 60_000;
-      let bytes: Uint8Array | undefined;
+      let bytes: Uint8Array<ArrayBuffer> | undefined;
       while (Date.now() < deadline) {
         const status = await (await api.request(`/exports/${id}`)).json();
         if (status.status === "failed") throw new Error(status.message);
@@ -193,10 +191,18 @@ test.skipIf(!ffmpegDirectory || !renderBrowser)(
         }
         await Bun.sleep(125);
       }
-      expect(bytes).toBeDefined();
-      expect(Buffer.from(bytes!).includes(key)).toBe(false);
+      if (!bytes) throw new Error("Экспорт остался незавершённым.");
+      expect(Buffer.from(bytes).includes(key)).toBe(false);
+
+      const repeated = await post("/exports", request);
+      expect(repeated.status).toBe(202);
+      expect(await repeated.json()).toMatchObject({ id, status: "ready" });
+      const redownload = await api.request(`/exports/${id}/download`);
+      expect(redownload.status).toBe(200);
+      expect(new Uint8Array(await redownload.arrayBuffer())).toEqual(bytes);
+
       const path = join(directory, "export.mp4");
-      await Bun.write(path, bytes!);
+      await Bun.write(path, bytes);
       const probe = Bun.spawnSync([
         join(ffmpegDirectory!, process.platform === "win32" ? "ffprobe.exe" : "ffprobe"),
         "-v",

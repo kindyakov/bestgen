@@ -6,6 +6,13 @@ import userFiles from "../src/infrastructure/user-files.json";
 
 const ffmpeg = process.env.BESTGEN_FFMPEG_DIR;
 const browser = process.env.HYPERFRAMES_BROWSER_PATH;
+const hourMp4 = process.env.BESTGEN_TEST_HOUR_MP4 === "1";
+const hourMp4Timeout = 20 * 60_000;
+if (hourMp4 && (!ffmpeg || !browser)) {
+  throw new Error(
+    "Set BESTGEN_FFMPEG_DIR and HYPERFRAMES_BROWSER_PATH for the hour-long MP4 test.",
+  );
+}
 
 const runInFreshStudio = `
 import { join } from "node:path";
@@ -60,13 +67,25 @@ async function json(path, input) {
   return payload;
 }
 
-async function waitFor(read, done) {
-  for (let attempt = 0; attempt < 400; attempt++) {
+async function waitFor(read, done, timeout = 50_000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
     const value = await read();
     if (done(value)) return value;
     await Bun.sleep(125);
   }
   throw new Error("Timed out waiting for Studio.");
+}
+
+async function exportMp4(published, filename, timeout) {
+  const { id } = await json("/exports", { projectId: published.projectId, revision: published.revision });
+  await waitFor(async () => json("/exports/" + id), (state) => {
+    if (state.status === "failed") throw new Error(state.message);
+    return state.status === "ready";
+  }, timeout);
+  const download = await api.request("/exports/" + id + "/download");
+  if (!download.ok) throw new Error("MP4 download failed: " + download.status);
+  await Bun.write(join(folder, filename), download);
 }
 
 const project = await json("/projects/open", { folder });
@@ -86,6 +105,8 @@ if (stage === "hour-generate") {
   const download = await api.request(path + "/" + job.id + "/audio");
   if (!download.ok) throw new Error("WAV download failed: " + download.status);
   const bytes = await Bun.write(join(folder, "lecture.wav"), download);
+  const exportTimeout = Number(process.env.BESTGEN_TEST_HOUR_TIMEOUT);
+  if (exportTimeout) await exportMp4(project, "lecture.mp4", exportTimeout);
   await Bun.write(report, JSON.stringify({ calls, job, bytes, recording: settings.recording }));
 } else if (stage === "first") {
   const planned = await json(path + "/plan", {});
@@ -99,14 +120,7 @@ if (stage === "hour-generate") {
   const job = await waitFor(async () => (await json(path)).jobs.find(job => job.id === before.id),
     (job) => job?.status === "completed");
   const published = await json("/projects/open", { folder });
-  const { id } = await json("/exports", { projectId: project.projectId, revision: published.revision });
-  await waitFor(async () => json("/exports/" + id), (state) => {
-    if (state.status === "failed") throw new Error(state.message);
-    return state.status === "ready";
-  });
-  const download = await api.request("/exports/" + id + "/download");
-  if (!download.ok) throw new Error("MP4 download failed: " + download.status);
-  await Bun.write(join(folder, "output.mp4"), download);
+  await exportMp4(published, "output.mp4");
   await Bun.write(report, JSON.stringify({ calls, before, job }));
 }
 `;
@@ -119,16 +133,17 @@ async function freshStudio(
 ) {
   const report = join(directory, stage + ".json");
   const processResult = Bun.spawn(
-    [process.execPath, "-e", runInFreshStudio, stage, folder, report],
+    [process.execPath, "--no-env-file", "-e", runInFreshStudio, stage, folder, report],
     {
       env: {
         ...process.env,
         BESTGEN_STATE_DIR: state,
+        BESTGEN_TEST_HOUR_TIMEOUT: hourMp4 ? String(hourMp4Timeout) : "",
         GEMINI_API_KEY: "fixture-narration-job-export",
       },
       stdout: "pipe",
       stderr: "pipe",
-      timeout: 65_000,
+      timeout: stage === "hour-reopen" && hourMp4 ? hourMp4Timeout + 15_000 : 65_000,
     },
   );
   const [exit, stdout, stderr] = await Promise.all([
@@ -214,7 +229,7 @@ test.skipIf(!ffmpeg)(
       );
       await Bun.write(
         join(folder, "index.html"),
-        '<!doctype html><html><body><main id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="320" data-height="180"></main></body></html>',
+        '<!doctype html><html><body><main id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="160" data-height="90" data-fps="1" data-no-timeline style="background:#246"></main></body></html>',
       );
       await Bun.write(
         join(folder, "narration.md"),
@@ -255,9 +270,31 @@ test.skipIf(!ffmpeg)(
         streams: [{ codec_name: "pcm_s16le", sample_rate: "24000", channels: 1 }],
         format: { duration: "3600.000000" },
       });
+      if (hourMp4) {
+        const exported = Bun.spawnSync([
+          join(ffmpeg!, process.platform === "win32" ? "ffprobe.exe" : "ffprobe"),
+          "-v",
+          "error",
+          "-show_entries",
+          "stream=codec_type,duration,avg_frame_rate",
+          "-of",
+          "json",
+          join(folder, "lecture.mp4"),
+        ]);
+        expect(exported.exitCode).toBe(0);
+        const streams = JSON.parse(exported.stdout.toString()).streams;
+        expect(streams).toEqual([
+          expect.objectContaining({
+            codec_type: "video",
+            duration: "3600.000000",
+            avg_frame_rate: "1/1",
+          }),
+          expect.objectContaining({ codec_type: "audio", duration: "3600.000000" }),
+        ]);
+      }
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
   },
-  { timeout: 135_000 },
+  { timeout: hourMp4 ? hourMp4Timeout + 150_000 : 135_000 },
 );
