@@ -1,5 +1,7 @@
 "use client";
 
+import { createTabsController } from "@ui-sdk/react/tabs";
+import { useState } from "react";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { AudioLines, FileText, Palette, X } from "lucide-react";
 import { NarrationControls } from "@/features/narration/narration-controls";
@@ -25,6 +27,7 @@ export function ProjectDocumentDialogs({
   onClose: () => void;
   onUpdated: (project: OpenProject) => void;
 }) {
+  const [narrationTabs] = useState(() => createTabsController());
   return projectDocuments.map(({ field, label, icon: Icon }) => {
     const visible = opened === field;
     return (
@@ -45,6 +48,7 @@ export function ProjectDocumentDialogs({
             </DialogClose>
           </header>
           <BriefPanel
+            controller={field === "narration" ? narrationTabs : undefined}
             projectId={project.projectId}
             field={field}
             revision={project.revision}
@@ -53,6 +57,10 @@ export function ProjectDocumentDialogs({
           {field === "narration" && (
             <div className="border-t border-edge p-4">
               <NarrationControls
+                editText={() => {
+                  narrationTabs.select("edit");
+                  narrationTabs.focus();
+                }}
                 key={project.projectId}
                 visible={visible}
                 project={project}

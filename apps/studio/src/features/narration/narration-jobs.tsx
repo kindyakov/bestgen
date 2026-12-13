@@ -99,19 +99,29 @@ export function useNarrationJobs(path: string, name: string, visible: boolean) {
   };
 }
 
+export type ResumeOptions =
+  paths["/projects/{id}/narration/jobs/{job}/{action}"]["post"]["requestBody"]["content"]["application/json"];
 export function JobPanel({
+  editText,
+  changeDuration,
   job,
   path,
   disabled,
   prepare,
   run,
 }: {
+  editText: () => void;
+  changeDuration: () => void;
   job: Job;
   path: string;
   disabled: boolean;
   prepare: () => void;
-  run: (action: "apply" | "cancel" | "resume" | "delete", allowUncertain?: boolean) => void;
+  run: (action: "apply" | "cancel" | "resume" | "delete", options?: ResumeOptions) => void;
 }) {
+  const [prompt, setPrompt] = useState(false);
+  const [declined, setDeclined] = useState(false);
+  const { fit, pauseIssue } = job;
+  const decision = job.status === "failed" && (fit || pauseIssue);
   const [deleting, setDeleting] = useState(false);
   const active = running(job);
   const stage = active && job.cancelling ? "Останавливаем озвучку" : stages[job.status];
@@ -167,11 +177,50 @@ export function JobPanel({
           Возможно повторное списание. Проверьте расходы у провайдера перед повтором запроса.
         </p>
       )}
-      {(job.status === "failed" || job.status === "cancelled") && (
+      {!decision && (job.status === "failed" || job.status === "cancelled") && (
         <p className="text-subtle">
           При продолжении используем текст и настройки на момент запуска. Синтез недостающих
           фрагментов может быть платным.
         </p>
+      )}
+      {decision && (
+        <>
+          <p>
+            Запись сохранена целиком.{" "}
+            {fit &&
+              "Увеличьте хронометраж, измените текст во вкладке «Редактирование» или попросите агента в чате сократить текст диктора до " +
+                fit.targetDuration +
+                " с."}
+          </p>
+          {prompt && fit && (
+            <div className="grid gap-1">
+              <p className="text-subtle">
+                Скопируйте запрос и отправьте его в чате этого варианта.
+              </p>
+              <p className="select-all rounded-md bg-canvas p-3">
+                Сократи текст диктора до {fit.targetDuration} с. Сохрани ключевые мысли и точные
+                паузы. Не запускай синтез.
+              </p>
+            </div>
+          )}
+          {!declined && fit && (
+            <p className="text-subtle">
+              Чтобы уложиться в {fit.targetDuration} с, нужна скорость{" "}
+              <strong className="text-ink">
+                {fit.requiredSpeed.toLocaleString("ru-RU", { maximumFractionDigits: 3 })}×
+              </strong>
+              . При ускорении выше {fit.limit.toLocaleString("ru-RU")}× качество речи может
+              ухудшиться. Разрешение действует только для этой сборки.
+            </p>
+          )}
+          {!declined && pauseIssue && (
+            <p className="text-subtle">
+              {pauseIssue.message !== job.message && pauseIssue.message}{" "}
+              {pauseIssue.canRecognize &&
+                "Распознавание может быть платным. Для определения границ слов отправим запись провайдеру."}
+            </p>
+          )}
+        </>
       )}
       {!active && job.hasAudio && (
         <audio
@@ -221,10 +270,57 @@ export function JobPanel({
               <ActionButton
                 disabled={disabled}
                 data-agent-confirm="Возможно повторное списание"
-                onClick={() => run("resume", true)}
+                onClick={() => run("resume", { allowUncertain: true })}
               >
                 Повторить с риском списания
               </ActionButton>
+            ) : decision ? (
+              <>
+                {fit && (
+                  <>
+                    <ActionButton disabled={disabled} onClick={changeDuration}>
+                      Изменить хронометраж
+                    </ActionButton>
+                    <ActionButton disabled={disabled} onClick={editText}>
+                      Редактировать текст
+                    </ActionButton>
+                    <ActionButton
+                      disabled={disabled}
+                      aria-expanded={prompt}
+                      onClick={() => setPrompt(!prompt)}
+                    >
+                      Сократить с агентом
+                    </ActionButton>
+                  </>
+                )}
+                {declined ? (
+                  <ActionButton onClick={() => setDeclined(false)}>Показать варианты</ActionButton>
+                ) : (
+                  <>
+                    {fit && (
+                      <ActionButton
+                        disabled={disabled}
+                        data-agent-confirm="Ускорение может ухудшить качество"
+                        onClick={() => run("resume", { approvedSpeed: fit.requiredSpeed })}
+                      >
+                        Ускорить эту сборку
+                      </ActionButton>
+                    )}
+                    {pauseIssue?.canRecognize && (
+                      <ActionButton
+                        disabled={disabled}
+                        data-agent-confirm="Распознавание может быть платным"
+                        onClick={() => run("resume", { allowPauseRecognition: true })}
+                      >
+                        Распознать для паузы
+                      </ActionButton>
+                    )}
+                    <ActionButton disabled={disabled} onClick={() => setDeclined(true)}>
+                      Оставить запись
+                    </ActionButton>
+                  </>
+                )}
+              </>
             ) : (
               <ActionButton
                 disabled={disabled}
