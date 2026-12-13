@@ -261,7 +261,10 @@ async function resolvePendingWords(
 export async function retryNarrationTiming(
   folder: string,
   signal?: AbortSignal,
-  words?: (pending: PendingNarration) => Promise<TimedWord[] | undefined>,
+  options?: {
+    words: (pending: PendingNarration) => Promise<TimedWord[] | undefined>;
+    verify: (pending: PendingNarration) => Promise<void>;
+  },
 ) {
   const { unlock } = requireNarrationLock(folder);
   try {
@@ -273,12 +276,13 @@ export async function retryNarrationTiming(
         "Композиция изменилась после синтеза. Сохранённая запись доступна для прослушивания.",
       );
     await ensureNarrationInputs(folder, source, pending.textVersion);
+    await options?.verify(pending);
     const path = await savedNarrationPath(folder, pending.file);
     if (`assets/narration/${await fileDigest(path)}.wav` !== pending.file)
       throw new Error("Сохранённый WAV изменился после синтеза.");
     await syncPendingNarration(folder, pending.draft?.source ?? source, pending, {
       signal,
-      words: words && (() => words(pending)),
+      words: options && (() => options.words(pending)),
       allowRecognition: true,
       publish: async (updated) => {
         await ensureNarrationInputs(folder, source, pending.textVersion);
