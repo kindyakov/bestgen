@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { renameFile } from "../../infrastructure/rename-file";
 import type { NarrationFragment, NarrationFragmentPlan } from "./narration-fragment-plan";
 import type { SpeechAudio } from "./speech-adapters";
 
@@ -109,7 +110,7 @@ class FragmentAttempt {
       const partial = path + ".part";
       if (this.record.state === "ready" || !(await exact(partial))) return;
       if (!recover) return { path: partial, extension, duration, size };
-      await rename(partial, path);
+      await renameFile(partial, path);
       await flushDirectory(this.directory);
     }
     if (recover && this.record.state !== "ready") await this.update("ready");
@@ -120,7 +121,7 @@ class FragmentAttempt {
     const next = { ...this.record, state, audio };
     const temporary = this.path + ".tmp";
     await durableWrite(temporary, JSON.stringify(next));
-    await rename(temporary, this.path);
+    await renameFile(temporary, this.path);
     await flushDirectory(this.directory);
     this.record = next;
   }
@@ -136,7 +137,7 @@ class FragmentAttempt {
     const path = join(this.directory, `${this.id}.${extension}`);
     const temporary = path + ".part";
     await durableWrite(temporary, bytes);
-    await rename(temporary, path);
+    await renameFile(temporary, path);
     await flushDirectory(this.directory);
     await this.update("ready");
     return { path, extension, duration, size: audio.size };

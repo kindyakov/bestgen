@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { renameFile } from "../../infrastructure/rename-file";
 import userFiles from "../../infrastructure/user-files.json";
 
 const internalPaths = new Set([".git", userFiles.variants, userFiles.library, "node_modules"]);
@@ -101,7 +102,7 @@ async function replaceProjectFile(
     await mkdir(dirname(path), { recursive: true });
     await writeTemporary(temporary);
     if (expected !== undefined && (await readFile(path, "utf8")) !== expected) return false;
-    await rename(temporary, path);
+    await renameFile(temporary, path);
     return true;
   } finally {
     updates.delete(path);

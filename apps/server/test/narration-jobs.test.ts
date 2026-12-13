@@ -34,14 +34,14 @@ function post(path: string, input: object) {
 }
 
 async function waitForJob(path: string, id: string, expected: string) {
-  let status: string | undefined;
+  let state: { status: string; message?: string } | undefined;
   for (let attempt = 0; attempt < 100; attempt++) {
     const { jobs } = await (await api.request(path)).json();
-    status = jobs.find((job: { id: string }) => job.id === id)?.status;
-    if (status === expected) break;
+    state = jobs.find((job: { id: string }) => job.id === id);
+    if (state?.status === expected) break;
     await Bun.sleep(20);
   }
-  expect(status).toBe(expected);
+  expect(state).toMatchObject({ status: expected });
 }
 
 async function withNarrationFixture(
@@ -247,7 +247,9 @@ test("reassembles a saved take with an exact internal pause after explicit recog
       expect(await Bun.file(join(folder, "index.html")).text()).toBe(previous);
       expect(requests).toHaveLength(1);
       const approved = await post(`${path}/${pending.id}/resume`, { allowPauseRecognition: true });
-      expect({ status: approved.status, ...(await approved.json()) }).toMatchObject({ status: "queued" });
+      expect({ status: approved.status, ...(await approved.json()) }).toMatchObject({
+        status: "queued",
+      });
       await waitForJob(path, pending.id, "completed");
       const audio = await (await api.request(`${path}/${pending.id}/audio`)).arrayBuffer();
       expect(audio.byteLength).toBe(120_044);

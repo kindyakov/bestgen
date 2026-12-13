@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, readFile, rm, writeFile } from "node:fs/promises";
 import { z } from "zod";
+import { renameFile } from "../../infrastructure/rename-file";
 import type { NarrationFragment } from "./narration-fragment-plan";
 import type { FragmentAudio } from "./narration-fragment-store";
 import { narrationRecordingLimit } from "./narration-pending";
@@ -62,7 +63,7 @@ async function takeWords(source: FragmentAudio, recognize?: Recognize) {
     const temporary = `${path}.${randomUUID()}.tmp`;
     try {
       await writeFile(temporary, JSON.stringify(data), { flag: "wx" });
-      await rename(temporary, path);
+      await renameFile(temporary, path);
     } finally {
       await rm(temporary, { force: true });
     }
