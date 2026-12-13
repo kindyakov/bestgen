@@ -16,7 +16,11 @@ import {
   type NarrationPronunciation,
 } from "./narration-fragments";
 import { pronunciationResolver } from "./narration-fragment-plan";
-import { copyReadyNarrationTakes, inspectFragment } from "./narration-fragment-store";
+import {
+  copyReadyNarrationTakes,
+  inspectFragment,
+  type FragmentTakeAudio,
+} from "./narration-fragment-store";
 import { narrationScript, spokenNarrationText } from "./narration-script";
 import { digest } from "./narration-pending";
 import {
@@ -722,7 +726,7 @@ export async function listNarrationFragments(folder: string) {
   const variantId = readNarrationVariantId(folder);
   const catalogue = await takeCatalogue(folder, variantId, plan, previous);
   const store = variantId && fragmentOptions(folder, { id: variantId, variantId, plan });
-  const activeTakes = [];
+  const activeTakes: (FragmentTakeAudio | undefined)[] = [];
   for (const fragment of plan.fragments) {
     activeTakes.push(store ? (await inspectFragment(store, fragment, false)).source : undefined);
   }
