@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { NarrationFragmentError } from "./narration-fragment-error";
 
 type Provider = "routerai" | "polza" | "gemini";
 export type NarrationPronunciation = { word: string; pronunciation: string };
@@ -21,7 +22,7 @@ function digest(...values: unknown[]) {
   return createHash("sha256").update(JSON.stringify(values)).digest("hex");
 }
 
-function pronunciationFor(text: string, rules: readonly NarrationPronunciation[]) {
+function pronunciationResolver(rules: readonly NarrationPronunciation[]) {
   const candidates = new Map(
     rules
       .map(({ word, pronunciation }) => ({
@@ -31,20 +32,22 @@ function pronunciationFor(text: string, rules: readonly NarrationPronunciation[]
       .filter(({ word, pronunciation }) => word && pronunciation)
       .map((rule) => [rule.word.toLowerCase(), rule]),
   );
-  if (!candidates.size) return { synthesisText: text, pronunciation: [] };
+  if (!candidates.size) return (text: string) => ({ synthesisText: text, pronunciation: [] });
   const names = [...candidates.keys()]
     .sort((a, b) => b.length - a.length)
     .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const look = String.raw`[\p{L}\p{M}\p{N}_]`;
   const pattern = new RegExp(`(?<!${look})(?:${names.join("|")})(?!${look})`, "giu");
-  const applied = new Set<NarrationPronunciation>();
-  const synthesisText = text.replace(pattern, (match) => {
-    const rule = candidates.get(match.toLowerCase());
-    if (!rule) return match;
-    applied.add(rule);
-    return rule.pronunciation;
-  });
-  return { synthesisText, pronunciation: [...applied] };
+  return (text: string) => {
+    const applied = new Set<NarrationPronunciation>();
+    const synthesisText = text.replace(pattern, (match) => {
+      const rule = candidates.get(match.toLowerCase());
+      if (!rule) return match;
+      applied.add(rule);
+      return rule.pronunciation;
+    });
+    return { synthesisText, pronunciation: [...applied] };
+  };
 }
 
 function anchoredParagraphs(text: string, previous: NarrationFragmentPlan | undefined) {
@@ -89,14 +92,13 @@ export function planNarrationFragments({
 }): NarrationFragmentPlan {
   const source = text.trim().replace(/\r\n?/g, "\n");
   const settings = { provider, model, voice, ...(instructions && { instructions }) };
-  const effective = pronunciationFor(source, pronunciation);
-  const hash = digest(settings, source, effective.synthesisText);
+  const pronunciationFor = pronunciationResolver(pronunciation);
   // Aim for roughly one minute at 130 words/minute. The character guard also
   // bounds inputs that word segmentation counts poorly, such as code or CJK.
   // DashScope Qwen3 Flash has a stricter 600-character input limit.
-  const characterLimit = /qwen(?:-audio-3\.0|3)-tts-flash/i.test(model) ? 600 : 1_000;
+  const characterLimit = /qwen3-tts-flash/i.test(model) ? 600 : 1_000;
   const fits = (value: string) => {
-    const { synthesisText } = pronunciationFor(value, pronunciation);
+    const { synthesisText } = pronunciationFor(value.trim());
     return synthesisText.length <= characterLimit;
   };
   const target = (value: string) =>
@@ -110,13 +112,13 @@ export function planNarrationFragments({
       for (const { segment } of sentences.segment(paragraph)) {
         const sentence = segment.trim();
         if (!sentence) continue;
-        const next = pending ? pending + " " + sentence : sentence;
+        const next = pending + segment;
         if (pending && !target(next)) {
-          parts.push(pending);
+          parts.push(pending.trim());
           pending = "";
         }
         if (fits(sentence)) {
-          pending += (pending && " ") + sentence;
+          pending += segment;
           continue;
         }
         // Split an oversized sentence at word boundaries, or by code point for
@@ -141,19 +143,28 @@ export function planNarrationFragments({
             pending += point;
           }
         }
+        if (pending) parts.push(pending.trim());
+        pending = "";
       }
-      if (pending) parts.push(pending);
+      if (pending) parts.push(pending.trim());
     }
   }
 
   const occurrences = new Map<string, number>();
   const fragments = parts.map((part) => {
-    const spoken = pronunciationFor(part, pronunciation);
+    const spoken = pronunciationFor(part);
+    if (spoken.synthesisText.length > characterLimit)
+      throw new NarrationFragmentError(
+        "text",
+        "Произношение слова превышает предел длины фрагмента. Сократите правило в словаре.",
+      );
     const fingerprint = digest(settings, spoken.synthesisText);
     const occurrence = occurrences.get(fingerprint) ?? 0;
     occurrences.set(fingerprint, occurrence + 1);
     const id = digest(fingerprint, occurrence);
     return { id, takeKey: forceNew ? digest(id, forceNew) : id, text: part, ...spoken };
   });
-  return { ...settings, hash, fragments };
+  const applied = fragments.flatMap((fragment) => fragment.pronunciation);
+  const effective = pronunciationResolver(applied)(source);
+  return { ...settings, hash: digest(settings, source, effective.synthesisText), fragments };
 }

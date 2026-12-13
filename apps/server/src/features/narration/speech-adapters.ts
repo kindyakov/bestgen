@@ -7,6 +7,11 @@ import {
   geminiTranscribe,
   listGeminiSpeechModels,
 } from "./gemini-speech";
+import {
+  speechRejection,
+  speechRejectionReason,
+  unknownSpeechOutcome,
+} from "./narration-fragment-error";
 import { wrapNarrationPcm } from "./narration-wave";
 import {
   builtInSpeechModels,
@@ -141,7 +146,7 @@ function aggregator({
         90_000,
       ).catch(() => {
         log.warn({ provider: name }, "speech.request_failed");
-        throw new Error(`Не удалось получить запись от ${name}.`);
+        throw unknownSpeechOutcome(name);
       });
       const fields = {
         provider: name,
@@ -150,11 +155,12 @@ function aggregator({
       };
       if (!response.ok) {
         log.warn(fields, "speech.rejected");
-        throw new Error(`Провайдер озвучки вернул HTTP ${response.status}.`);
+        const detail = await response.text().catch(() => "");
+        throw speechRejection(response, name, speechRejectionReason(detail));
       }
       const bytes = new Uint8Array(
         await response.arrayBuffer().catch(() => {
-          throw new Error(`Не удалось прочитать запись от ${name}.`);
+          throw unknownSpeechOutcome(name);
         }),
       );
       if (!bytes.length) throw new Error("Провайдер вернул пустую запись.");

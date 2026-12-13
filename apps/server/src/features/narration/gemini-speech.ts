@@ -1,5 +1,11 @@
 import { speechAudioInfo } from "@bestgen/hyperframes/media";
 import { z } from "zod";
+import {
+  NarrationFragmentError,
+  speechRejection,
+  speechRejectionReason,
+  unknownSpeechOutcome,
+} from "./narration-fragment-error";
 import { wrapNarrationPcm } from "./narration-wave";
 import type { SpeechAudio, SpeechInput, SpeechTransport } from "./speech-adapters";
 import { geminiSpeechModels, type LiveSpeechCatalog } from "./speech-catalog";
@@ -51,7 +57,7 @@ function jsonBody(value: object): RequestInit {
 
 function googleModelName(model: string) {
   if (!modelName.safeParse(model).success)
-    throw new Error("Укажите идентификатор модели Google Gemini.");
+    throw new NarrationFragmentError("model", "Укажите идентификатор модели Google Gemini.");
   return model.replace(/^models\//, "");
 }
 
@@ -62,6 +68,7 @@ async function geminiRequest(
   init: RequestInit = {},
 ) {
   const timeout = AbortSignal.timeout(90_000);
+  const synthesis = action === "Синтез речи";
   const headers = new Headers(init.headers);
   headers.set("x-goog-api-key", token);
   const response = await fetcher(
@@ -72,6 +79,7 @@ async function geminiRequest(
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     }),
   ).catch(() => {
+    if (synthesis) throw unknownSpeechOutcome("Google Gemini");
     throw new Error(`Не удалось связаться с Google Gemini: ${action}.`);
   });
   if (!response.ok) {
@@ -79,13 +87,22 @@ async function geminiRequest(
       .object({
         error: z.object({
           status: z.string().optional(),
-          details: z.array(z.object({ reason: z.string().optional() })).optional(),
+          message: z.string().optional(),
+          details: z.array(z.unknown()).optional(),
         }),
       })
       .safeParse(await response.json().catch(() => undefined));
-    const invalidKey = error.data?.error.details?.some(
-      ({ reason }) => reason === "API_KEY_INVALID",
-    );
+    const metadata = error.data?.error;
+    const reason = speechRejectionReason(JSON.stringify(metadata ?? {}));
+    if (synthesis) {
+      const retryInfo =
+        metadata?.details?.flatMap((detail) => {
+          const result = z.object({ retryDelay: seconds }).safeParse(detail);
+          return result.success ? [result.data.retryDelay * 1000] : [];
+        }) ?? [];
+      throw speechRejection(response, "Google Gemini", reason, Math.max(0, ...retryInfo));
+    }
+    const invalidKey = reason === "access";
     const message =
       invalidKey || response.status === 401 || response.status === 403
         ? "Google Gemini отклонил API-ключ или доступ к сервису."
@@ -193,7 +210,25 @@ export async function geminiSpeech({
         },
       }),
     );
-    const parsed = preview.safeParse(await response.json().catch(() => undefined));
+    const output = await response.json().catch(() => undefined);
+    const refusal = z
+      .object({
+        promptFeedback: z.object({ blockReason: z.string() }).optional(),
+        candidates: z.array(z.object({ finishReason: z.string().optional() })).optional(),
+      })
+      .safeParse(output).data;
+    if (
+      refusal?.promptFeedback?.blockReason ||
+      refusal?.candidates?.some(({ finishReason }) =>
+        ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"].includes(finishReason ?? ""),
+      )
+    ) {
+      throw new NarrationFragmentError(
+        "text",
+        "Google Gemini отклонил текст. Проверьте текст и инструкцию диктору.",
+      );
+    }
+    const parsed = preview.safeParse(output);
     const part = parsed.data?.candidates[0]?.content.parts.find(
       ({ inlineData }) => inlineData,
     )?.inlineData;

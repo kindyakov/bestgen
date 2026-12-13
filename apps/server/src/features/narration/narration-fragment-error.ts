@@ -19,6 +19,24 @@ export function unknownSpeechOutcome(provider?: string) {
   );
 }
 
+export function speechRejectionReason(value: string) {
+  if (
+    /api[_ -]?key[_ -]?(?:invalid|expired)|invalid[_ -]?api[_ -]?key|permission_denied/i.test(value)
+  )
+    return "access";
+  if (
+    /insufficient[_ -]?(?:balance|funds|credits)|payment_required|billing_not_enabled|out_of_credits/i.test(
+      value,
+    )
+  )
+    return "funds";
+  if (/per[_ -]?day|daily[_ -]?quota|quota[_ -]?exceeded|limit[_ -]?per[_ -]?day/i.test(value))
+    return "quota";
+  if (/model[_ -]?(?:not_found|unavailable|not_supported)|unsupported_model/i.test(value))
+    return "model";
+  if (/safety|content[_ -]?policy|blocked[_ -]?text|prohibited_content/i.test(value)) return "text";
+}
+
 export function speechRejection(
   response: Response,
   provider: string,
