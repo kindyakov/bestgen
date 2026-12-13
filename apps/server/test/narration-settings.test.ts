@@ -3,12 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { api } from "../src/api";
-import {
-  checkNarrationSettings,
-  synthesizeSpeech,
-} from "../src/features/narration/narration.service";
-import { wrapNarrationPcm } from "../src/features/narration/narration-wave";
-import { speechWords } from "../src/features/narration/speech-timing";
+import { checkNarrationSettings } from "../src/features/narration/providers/check";
+import { synthesizeSpeech } from "../src/features/narration/providers/synthesis";
+import { wrapNarrationPcm } from "../src/features/narration/audio/wave";
+import { speechWords } from "../src/features/narration/timing/cues";
 import { fixtureMp3 } from "./speech-fixture";
 
 let isolatedState: string;

@@ -5,12 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { childEnvironment } from "@bestgen/child-env";
 import { startAgentVoice } from "../src/features/agent-turns/agent-voice";
-import {
-  checkNarrationSettings,
-  createVoiceClips,
-} from "../src/features/narration/narration.service";
-import { wrapNarrationPcm } from "../src/features/narration/narration-wave";
-
+import { checkNarrationSettings } from "../src/features/narration/providers/check";
+import { createVoiceClips } from "../src/features/narration/takes/voices";
+import { wrapNarrationPcm } from "../src/features/narration/audio/wave";
 const api = "https://generativelanguage.googleapis.com/v1beta";
 const draft = {
   provider: "gemini",

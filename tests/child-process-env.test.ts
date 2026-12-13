@@ -3,8 +3,8 @@ import { copyFile, cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { audioDuration } from "../apps/server/src/features/narration/narration.service";
-import { prepareNarrationWave } from "../apps/server/src/features/narration/narration-wave";
+import { audioDuration } from "../apps/server/src/features/narration/audio/duration";
+import { prepareNarrationWave } from "../apps/server/src/features/narration/audio/wave";
 import { renderEnvironment } from "../packages/hyperframes/src/render";
 
 let directory: string;

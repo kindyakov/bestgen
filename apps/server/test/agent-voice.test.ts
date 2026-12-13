@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { api } from "../src/api";
 import { startAgentVoice } from "../src/features/agent-turns/agent-voice";
-import { createVoiceClips } from "../src/features/narration/narration.service";
-import { saveNarrationSettings } from "../src/features/narration/speech-provider";
+import { createVoiceClips } from "../src/features/narration/takes/voices";
+import { saveNarrationSettings } from "../src/features/narration/providers/settings";
 import { fixtureMp3 } from "./speech-fixture";
 
 test.each([

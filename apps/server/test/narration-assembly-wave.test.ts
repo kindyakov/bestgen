@@ -2,9 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assembleFragmentAudio } from "../src/features/narration/narration-fragment-wave";
-import { wrapNarrationPcm } from "../src/features/narration/narration-wave";
-
+import { assembleFragmentAudio } from "../src/features/narration/audio/assembly";
+import { wrapNarrationPcm } from "../src/features/narration/audio/wave";
 const sampleRate = 24_000;
 
 async function fixture(

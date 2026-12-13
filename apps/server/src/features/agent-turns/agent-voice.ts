@@ -2,7 +2,7 @@ import { lstat, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { errorKind, logger } from "@bestgen/logging";
 import { z } from "zod";
-import { createVoiceClips } from "../narration/narration.service";
+import { createVoiceClips } from "../narration/takes/voices";
 import {
   agentNarration,
   narrationCommands,

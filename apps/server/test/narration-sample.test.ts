@@ -3,8 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { api } from "../src/api";
-import { wrapNarrationPcm } from "../src/features/narration/narration-wave";
-
+import { wrapNarrationPcm } from "../src/features/narration/audio/wave";
 test.each([
   {
     provider: "gemini",

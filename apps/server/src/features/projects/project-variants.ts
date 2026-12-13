@@ -4,8 +4,8 @@ import { basename, dirname, join } from "node:path";
 import { compositionSize } from "@bestgen/hyperframes/editing";
 import userFiles from "../../infrastructure/user-files.json";
 import { compositionSnapshot } from "../compositions/composition-revisions";
-import { copyVariantNarration } from "../narration/variant-narration";
-import { copyNarrationHistory } from "../narration/narration-jobs";
+import { copyVariantNarration } from "../narration/providers/variant";
+import { copyNarrationHistory } from "../narration/persistence/history";
 import {
   archiveProjectFolder,
   isProjectInput,

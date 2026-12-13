@@ -2,13 +2,12 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createVoiceDialogue } from "../src/features/narration/narration.service";
+import { createVoiceDialogue } from "../src/features/narration/takes/voices";
 import {
   copyVariantNarration,
   saveVariantNarration,
-} from "../src/features/narration/variant-narration";
-import { writePronunciationDictionary } from "../src/features/narration/narration-storage";
-
+} from "../src/features/narration/providers/variant";
+import { writePronunciationDictionary } from "../src/features/narration/persistence/pronunciation";
 const dialogue = {
   id: "interview",
   speakers: [

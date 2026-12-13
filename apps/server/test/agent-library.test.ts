@@ -9,7 +9,8 @@ import {
   createCollection,
   putMaterial,
 } from "../src/features/library/library.service";
-import { createNarration, synthesizeSpeech } from "../src/features/narration/narration.service";
+import { createNarration } from "../src/features/narration/jobs/lifecycle";
+import { synthesizeSpeech } from "../src/features/narration/providers/synthesis";
 import { fixtureMp3, withSpeechSettings } from "./speech-fixture";
 
 test("assistant streaming retains text only and drops replayed deltas", () => {

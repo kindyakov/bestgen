@@ -3,9 +3,8 @@ import { expect, mock, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { planNarrationFragments } from "../src/features/narration/narration-fragment-plan";
-import { wrapNarrationPcm } from "../src/features/narration/narration-wave";
-
+import { planNarrationFragments } from "../src/features/narration/fragments/plan";
+import { wrapNarrationPcm } from "../src/features/narration/audio/wave";
 const voice = { provider: "gemini", model: "gemini-2.5-pro-preview-tts", voice: "Kore" } as const;
 const crashPhase = process.env.BESTGEN_TEST_FRAGMENT_CRASH_PHASE;
 const wav = (seconds: number) => ({
@@ -73,7 +72,7 @@ if (crashPhase) {
       },
     }));
     const directory = process.env.BESTGEN_TEST_FRAGMENT_DIRECTORY!;
-    const { runNarrationFragments } = await import("../src/features/narration/narration-fragments");
+    const { runNarrationFragments } = await import("../src/features/narration/fragments/synthesis");
     const hourly = crashPhase === "hour";
     const job = {
       ...(hourly ? hourlyOptions(directory) : options(directory)),
@@ -96,7 +95,7 @@ if (crashPhase) {
       await fixture(async (directory) => {
         await terminateJob(directory, phase);
         const { runNarrationFragments, inspectNarrationFragments } =
-          await import("../src/features/narration/narration-fragments");
+          await import("../src/features/narration/fragments/synthesis");
         const job = {
           ...options(directory),
           synthesize: async () => {
@@ -128,7 +127,7 @@ if (crashPhase) {
   test("an hour of saved fragments can be rebuilt after a local assembly failure", async () => {
     await fixture(async (directory) => {
       const { runNarrationFragments, inspectNarrationFragments } =
-        await import("../src/features/narration/narration-fragments");
+        await import("../src/features/narration/fragments/synthesis");
       await terminateJob(directory, "hour");
       const job = hourlyOptions(directory);
       expect(await inspectNarrationFragments(job)).toMatchObject({
@@ -158,8 +157,8 @@ if (crashPhase) {
   test("a request rejected for rate limiting is retried at most twice", async () => {
     await fixture(async (directory) => {
       const { runNarrationFragments, inspectNarrationFragments } =
-        await import("../src/features/narration/narration-fragments");
-      const { speechAdapters } = await import("../src/features/narration/speech-adapters");
+        await import("../src/features/narration/fragments/synthesis");
+      const { speechAdapters } = await import("../src/features/narration/providers/adapters");
       const plan = planNarrationFragments({ ...voice, provider: "routerai", text: "Проверка." });
       const sent: number[] = [];
       const job = {
@@ -191,7 +190,7 @@ if (crashPhase) {
   test("jobs share two provider slots and collect out-of-order results in text order", async () => {
     await fixture(async (directory) => {
       const { runNarrationFragments } =
-        await import("../src/features/narration/narration-fragments");
+        await import("../src/features/narration/fragments/synthesis");
       let active = 0;
       let peak = 0;
       const text = Array.from(
@@ -226,7 +225,7 @@ if (crashPhase) {
   test("ordinary synthesis reuses a saved explicit take while a new take still synthesizes", async () => {
     await fixture(async (directory) => {
       const { runNarrationFragments } =
-        await import("../src/features/narration/narration-fragments");
+        await import("../src/features/narration/fragments/synthesis");
       const text = "Первый текст диктора.";
       const job = options(directory, text);
       let requests = 0;
@@ -251,7 +250,7 @@ if (crashPhase) {
   test("cancelling stops queued requests and keeps paid responses that still arrive", async () => {
     await fixture(async (directory) => {
       const { runNarrationFragments, inspectNarrationFragments } =
-        await import("../src/features/narration/narration-fragments");
+        await import("../src/features/narration/fragments/synthesis");
       const text = Array.from(
         { length: 3 },
         (_, i) => `Часть ${i + 1}. ` + "Текст для записи. ".repeat(24),

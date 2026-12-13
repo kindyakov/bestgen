@@ -1,36 +1,29 @@
 import { z } from "zod";
-import { voiceDialogueInput } from "../narration/narration-dialogue-plan";
-import {
-  chooseNarrationTake,
-  createDraftNarrationTake,
-  createNarration,
-  listNarrationFragments,
-  listNarrationJobs,
-  narrationJobInput,
-  planNarrationJob,
-} from "../narration/narration-jobs";
-import {
-  createVoiceDialogue,
-  pendingNarration,
-  transcribeNarration,
-} from "../narration/narration.service";
+import { voiceDialogueInput } from "../narration/fragments/dialogue";
+import { chooseNarrationTake, listNarrationFragments } from "../narration/takes/selection";
+import { createDraftNarrationTake } from "../narration/takes/rerecord";
+import { createNarration, listNarrationJobs } from "../narration/jobs/lifecycle";
+import { narrationJobInput } from "../narration/jobs/contract";
+import { planNarrationJob } from "../narration/jobs/input";
+import { createVoiceDialogue } from "../narration/takes/voices";
+import { pendingNarration, transcribeNarration } from "../narration/recording/transcription";
 import {
   narrationPronunciation,
   pronunciationDictionary,
   readPronunciationDictionary,
   writePronunciationDictionary,
-} from "../narration/narration-storage";
+} from "../narration/persistence/pronunciation";
 import {
   narrationFragmentId,
   narrationFragmentSelection,
   narrationTakeInput,
-} from "../narration/narration-takes";
-import { narrationSettings } from "../narration/speech-provider";
+} from "../narration/takes/catalogue";
+import { narrationSettings } from "../narration/providers/settings";
 import {
   saveVariantNarration,
   variantNarration,
   variantNarrationUpdate,
-} from "../narration/variant-narration";
+} from "../narration/providers/variant";
 import type { TurnFile } from "./turn-files";
 
 export type AgentNarrationDraft = {

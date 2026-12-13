@@ -11,7 +11,7 @@ const runInFreshStudio = `
 import { join } from "node:path";
 import { api } from ${JSON.stringify(new URL("../src/api.ts", import.meta.url).href)};
 import { wrapNarrationPcm } from ${JSON.stringify(
-  new URL("../src/features/narration/narration-wave.ts", import.meta.url).href,
+  new URL("../src/features/narration/audio/wave.ts", import.meta.url).href,
 )};
 
 const [stage, folder, report] = Bun.argv.slice(1);

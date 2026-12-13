@@ -12,7 +12,7 @@ import {
 import {
   saveNarrationSettings,
   speechProvider,
-} from "../../apps/server/src/features/narration/speech-provider";
+} from "../../apps/server/src/features/narration/providers/settings";
 import { persistChat, readChat } from "../../apps/server/src/features/agent-turns/chat.service";
 import { stateDirectory } from "../../packages/workerdeck/src/gateway";
 

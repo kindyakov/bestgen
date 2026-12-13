@@ -1,0 +1,69 @@
+import { lstat, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { copyProjectFile } from "../../projects/project-files";
+import { copyReadyNarrationTakes } from "./takes";
+import {
+  readNarrationVariantId,
+  registeredNarrationRoots,
+  requireNarrationLock,
+  trackNarrationStorage,
+  tryNarrationLock,
+} from "./variant";
+import { copyNarrationSelections } from "../takes/catalogue";
+import { inProgress } from "./job-record";
+import { jobLocation, saveJob, savedJobs, publishedAudio, findAssembledAudio } from "./jobs";
+
+export async function copyNarrationHistory(source: string, destination: string) {
+  if (!readNarrationVariantId(source)) return;
+  const original = requireNarrationLock(source);
+  try {
+    const duplicate = requireNarrationLock(destination);
+    try {
+      await copyReadyNarrationTakes(original, duplicate);
+      await copyNarrationSelections(source, destination);
+      for (const job of await savedJobs(source)) {
+        if (job.kind === "clip" || !job.assembled || inProgress.has(job.status)) continue;
+        const audio = await findAssembledAudio(source, job);
+        if (!audio) continue;
+        if (
+          !(await publishedAudio(source, job)) &&
+          !(await copyProjectFile(
+            destination,
+            `.bestgen-narration/jobs/${job.id}/${job.assembled.file}`,
+            audio.path,
+          ))
+        )
+          throw new Error("Не удалось скопировать дорожку озвучки варианта.");
+        await saveJob(destination, { ...job, variantId: duplicate.variantId });
+      }
+      trackNarrationStorage(duplicate);
+    } finally {
+      duplicate.unlock();
+    }
+  } finally {
+    original.unlock();
+  }
+}
+
+export async function clearCompletedNarrationIntermediates() {
+  for (const root of registeredNarrationRoots()) {
+    if (!(await lstat(root, { throwIfNoEntry: false }))?.isDirectory()) continue;
+    const folder = dirname(root);
+    const lock = tryNarrationLock(folder);
+    if (!lock) continue;
+    try {
+      for (const job of await savedJobs(folder)) {
+        if (job.status !== "completed" || !job.assembled) continue;
+        const directory = jobLocation(folder, job.id);
+        const path = join(directory, job.assembled.file);
+        const published = await publishedAudio(folder, job);
+        const duplicate = await lstat(path, { throwIfNoEntry: false });
+        if (published && duplicate?.isFile() && duplicate.size === (await lstat(published)).size)
+          await rm(path, { force: true });
+        await rm(join(directory, "preview.wav"), { force: true });
+      }
+    } finally {
+      lock.unlock();
+    }
+  }
+}

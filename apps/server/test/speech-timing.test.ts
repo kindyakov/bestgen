@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { narrationCueEvents, withNarration } from "@bestgen/hyperframes/editing";
-import { resolveSpeechCues, speechWords } from "../src/features/narration/speech-timing";
-import { synthesizeSpeech } from "../src/features/narration/narration.service";
+import { resolveSpeechCues, speechWords } from "../src/features/narration/timing/cues";
+import { synthesizeSpeech } from "../src/features/narration/providers/synthesis";
 import { fixtureMp3, withSpeechSettings } from "./speech-fixture";
 
 test("RouterAI receives a WAV and returns word timestamps through the transcription endpoint", async () => {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { narrationTrack, parseEditableTimeline } from "@bestgen/hyperframes/editing";
 import { api } from "../src/api";
-import { wrapNarrationPcm } from "../src/features/narration/narration-wave";
+import { wrapNarrationPcm } from "../src/features/narration/audio/wave";
 import userFiles from "../src/infrastructure/user-files.json";
 
 const ffmpegDirectory = process.env.BESTGEN_FFMPEG_DIR;

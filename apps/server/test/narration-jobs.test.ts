@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { api } from "../src/api";
 import { readBriefField } from "../src/features/video-brief/brief.service";
-import { createNarration, createVoiceClips } from "../src/features/narration/narration.service";
-import { wrapNarrationPcm } from "../src/features/narration/narration-wave";
+import { createNarration } from "../src/features/narration/jobs/lifecycle";
+import { createVoiceClips } from "../src/features/narration/takes/voices";
+import { wrapNarrationPcm } from "../src/features/narration/audio/wave";
 import userFiles from "../src/infrastructure/user-files.json";
 
 const wav = wrapNarrationPcm(new Uint8Array(48_000)).bytes;

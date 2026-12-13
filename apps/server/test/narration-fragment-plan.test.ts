@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
-import { planNarrationFragments } from "../src/features/narration/narration-fragment-plan";
-
+import { planNarrationFragments } from "../src/features/narration/fragments/plan";
 const voice = { provider: "gemini", model: "gemini-2.5-pro-preview-tts", voice: "Kore" } as const;
 
 test("short narration is a single fragment and unused pronunciation rules leave it reusable", () => {
