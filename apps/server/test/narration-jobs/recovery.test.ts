@@ -237,3 +237,86 @@ test("deleting a variant waits for its paid narration job to release the variant
     transport.mockRestore();
   }
 });
+
+test("ready audio can play before synthesis ends and holds off cleanup and archive", async () => {
+  const second = Promise.withResolvers<Response>();
+  const pausePreview = Promise.withResolvers<void>();
+  const previewStarted = Promise.withResolvers<string>();
+  const otherSampleRate = wav.slice();
+  const header = new DataView(otherSampleRate.buffer);
+  header.setUint32(24, 16_000, true);
+  header.setUint32(28, 32_000, true);
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        const requestText = await new Request(input, init).text();
+        return requestText.includes("First fragment")
+          ? speechResponse(otherSampleRate)
+          : second.promise;
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  const transcoder = spyOn(Bun, "spawn").mockImplementation(((argv: string[]) => ({
+    exited: (async () => {
+      const pcm = argv.at(-1)!;
+      await Bun.write(pcm, new Uint8Array(72_000));
+      previewStarted.resolve(pcm);
+      await pausePreview.promise;
+      return 0;
+    })(),
+  })) as typeof Bun.spawn);
+  try {
+    await withNarrationFixture(async ({ path }) => {
+      const projectPath = path.replace(/\/narration\/jobs$/, "");
+      const created = await post(`${projectPath}/variants`, { mode: "duplicate", name: "Preview" });
+      expect(created.status).toBe(200);
+      const { projectId, folder } = await created.json();
+      await Bun.write(join(folder, "narration.md"), "First fragment. [pause:0.1] Second fragment.");
+      const jobsPath = `/projects/${projectId}/narration/jobs`;
+      const start = await post(jobsPath, {});
+      expect(start.status).toBe(200);
+      const { id } = await start.json();
+      const readJobs = async () => (await (await api.request(jobsPath)).json()).jobs;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if ((await readJobs())[0]?.readyFragments === 1) break;
+        await Bun.sleep(20);
+      }
+      expect((await readJobs())[0]).toMatchObject({ status: "synthesizing", readyFragments: 1 });
+      const remove = () => api.request(`/projects/${projectId}/variant`, { method: "DELETE" });
+      const playing = Promise.resolve(api.request(`${jobsPath}/${id}/audio`));
+      const pcm = await Promise.race([
+        previewStarted.promise,
+        playing.then(() => {
+          throw new Error("Preview finished before opening the transcoder.");
+        }),
+      ]);
+      second.resolve(new Response("Fixture rejected the second take.", { status: 422 }));
+      await waitForJob(jobsPath, id, "failed");
+      try {
+        const cleaned = await api.request("/narration/settings/storage", { method: "DELETE" });
+        expect(cleaned.status).toBe(200);
+        const scratchSurvived = await Bun.file(pcm).exists();
+        const removal = await remove();
+        pausePreview.resolve();
+        const audio = await playing;
+        const streaming = await remove();
+        const bytes = await audio.arrayBuffer();
+        expect(scratchSurvived).toBeTrue();
+        expect(removal.status).toBe(409);
+        expect(streaming.status).toBe(409);
+        expect(audio.status).toBe(200);
+        expect(bytes.byteLength).toBe(72_044);
+        expect((await remove()).status).toBe(200);
+      } finally {
+        pausePreview.resolve();
+        await playing.catch(() => undefined);
+      }
+    });
+  } finally {
+    second.resolve(Response.error());
+    pausePreview.resolve();
+    transcoder.mockRestore();
+    transport.mockRestore();
+  }
+}, 10_000);

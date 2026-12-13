@@ -45,10 +45,45 @@ export function projectOperation<T>(
   });
 }
 
-export function audioResponse(file: Bun.BunFile, header?: string) {
+function audioBody(file: Blob, release?: () => void) {
+  if (!release) return file;
+  const reader = file.stream().getReader();
+  function finish() {
+    const cleanup = release;
+    release = undefined;
+    cleanup?.();
+  }
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await reader.read();
+        if (next.done) {
+          finish();
+          controller.close();
+        } else {
+          controller.enqueue(next.value);
+        }
+      } catch (error) {
+        finish();
+        controller.error(error);
+      }
+    },
+    async cancel(reason) {
+      try {
+        await reader.cancel(reason);
+      } finally {
+        finish();
+      }
+    },
+  });
+}
+
+export function audioResponse(file: Bun.BunFile, header?: string, release?: () => void) {
   const headers = { "Accept-Ranges": "bytes", "Content-Type": file.type || "audio/wav" };
   if (!header)
-    return new Response(file, { headers: { ...headers, "Content-Length": String(file.size) } });
+    return new Response(audioBody(file, release), {
+      headers: { ...headers, "Content-Length": String(file.size) },
+    });
   const range = /^bytes=(\d*)-(\d*)$/.exec(header);
   const from = range?.[1];
   const to = range?.[2];
@@ -59,12 +94,14 @@ export function audioResponse(file: Bun.BunFile, header?: string) {
     end < start ||
     !Number.isSafeInteger(start) ||
     !Number.isSafeInteger(end)
-  )
+  ) {
+    release?.();
     return new Response(null, {
       status: 416,
       headers: { "Content-Range": `bytes */${file.size}` },
     });
-  return new Response(file.slice(start, end + 1), {
+  }
+  return new Response(audioBody(file.slice(start, end + 1), release), {
     status: 206,
     headers: {
       ...headers,

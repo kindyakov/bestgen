@@ -63,37 +63,60 @@ function beginImmediate(path: string) {
   lock.close();
 }
 
-function archiveGuardPath(folder: string) {
+function variantLockPath(folder: string, operation: "assembly" | "preview") {
   if (parentProjectFolder(folder))
-    return join(dirname(folder), `.bestgen-assembly-${basename(folder)}.lock`);
+    return join(dirname(folder), `.bestgen-${operation}-${basename(folder)}.lock`);
+}
+
+export function tryNarrationPreviewLock(folder: string) {
+  if (
+    isArchivedProjectFolder(folder) ||
+    !lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()
+  )
+    return;
+  const external = variantLockPath(folder, "preview");
+  const state = external ? undefined : narrationState(folder, false);
+  const path = external ?? (state && join(state.root, "preview.lock"));
+  const lock = path && beginImmediate(path);
+  if (lock) return () => lock.close();
 }
 
 export function tryNarrationArchiveLock(folder: string) {
-  const path = archiveGuardPath(folder);
+  const path = variantLockPath(folder, "assembly");
   if (!path) throw new Error("Архивировать можно только вариант проекта.");
   const guard = beginImmediate(path);
   if (!guard) return;
+  let releasePreview: (() => void) | undefined;
+  const unlock = () => {
+    releasePreview?.();
+    guard.close();
+  };
   try {
+    releasePreview = tryNarrationPreviewLock(folder);
+    if (!releasePreview) {
+      unlock();
+      return;
+    }
     const state = narrationState(folder, false);
     const lockPath = state && join(state.root, "assembly.lock");
     if (lockPath && lstatSync(lockPath, { throwIfNoEntry: false })) {
       const current = beginImmediate(lockPath);
       if (!current) {
-        guard.close();
+        unlock();
         return;
       }
       current.close();
     }
     // Keep the guard outside the variant so rename can proceed on Windows.
-    return () => guard.close();
+    return unlock;
   } catch (error) {
-    guard.close();
+    unlock();
     throw error;
   }
 }
 
 export function tryNarrationLock(folder: string) {
-  const path = archiveGuardPath(folder);
+  const path = variantLockPath(folder, "assembly");
   const guard = path && beginImmediate(path);
   if (path && !guard) return;
   let lock: Database | undefined;

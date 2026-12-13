@@ -5,7 +5,12 @@ import {
   type NarrationFragmentProgress,
 } from "../fragments/synthesis";
 import { readComposition, type NarrationDraft } from "../recording/publication";
-import { requireNarrationLock, tryNarrationLock, type NarrationLock } from "../persistence/variant";
+import {
+  requireNarrationLock,
+  tryNarrationLock,
+  tryNarrationPreviewLock,
+  type NarrationLock,
+} from "../persistence/variant";
 import { inProgress, type StoredJob } from "../persistence/job-record";
 import type { AssemblyDecision, JobDecision, NarrationJob, JobInput } from "./contract";
 import { activeJob } from "./active";
@@ -215,27 +220,38 @@ export async function applyNarrationJob(folder: string, id: string) {
 
 export async function deleteNarrationJob(folder: string, id: string) {
   const lock = requireNarrationLock(folder);
+  let releasePreview: (() => void) | undefined;
   try {
     await requireJob(folder, id);
+    releasePreview = tryNarrationPreviewLock(folder);
+    if (!releasePreview) throw new Error("Сначала завершите прослушивание озвучки.");
     await rm(jobLocation(folder, id), { recursive: true, force: true });
     return { deleted: true as const };
   } finally {
+    releasePreview?.();
     lock.unlock();
   }
 }
 
 export async function narrationJobAudio(folder: string, id: string, signal: AbortSignal) {
   const job = await requireJob(folder, id);
-  const options = fragmentOptions(folder, job);
   const assembled = await findAssembledAudio(folder, job);
-  if (assembled) return Bun.file(assembled.path);
-  if (!(await inspectNarrationFragments(options)).ready)
-    throw new Error("Готовых фрагментов пока нет.");
-  const { path } = await assembleNarrationFragments({
-    ...options,
-    readyOnly: true,
-    requestedDuration: job.assembled ? job.requestedDuration : undefined,
-    signal,
-  });
-  return Bun.file(path);
+  if (assembled) return { file: Bun.file(assembled.path) };
+  const release = tryNarrationPreviewLock(folder);
+  if (!release) throw new Error("Подождите завершения текущего прослушивания озвучки.");
+  try {
+    const options = fragmentOptions(folder, await requireJob(folder, id));
+    if (!(await inspectNarrationFragments(options)).ready)
+      throw new Error("Готовых фрагментов пока нет.");
+    const { path } = await assembleNarrationFragments({
+      ...options,
+      readyOnly: true,
+      requestedDuration: job.assembled ? job.requestedDuration : undefined,
+      signal,
+    });
+    return { file: Bun.file(path), release };
+  } catch (error) {
+    release();
+    throw error;
+  }
 }

@@ -118,12 +118,10 @@ export function registerNarrationJobRoutes(api: OpenAPIHono) {
     }),
     (c) => {
       const { id, job } = c.req.valid("param");
-      return projectOperation(c, id, async (folder) =>
-        audioResponse(
-          await narrationJobAudio(folder, job, c.req.raw.signal),
-          c.req.header("Range"),
-        ),
-      );
+      return projectOperation(c, id, async (folder) => {
+        const { file, release } = await narrationJobAudio(folder, job, c.req.raw.signal);
+        return audioResponse(file, c.req.header("Range"), release);
+      });
     },
   );
 }

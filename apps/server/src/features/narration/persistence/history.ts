@@ -10,6 +10,7 @@ import {
   requireNarrationLock,
   trackNarrationStorage,
   tryNarrationLock,
+  tryNarrationPreviewLock,
 } from "./variant";
 import { copyNarrationSelections } from "../takes/catalogue";
 import { inProgress } from "./job-record";
@@ -54,19 +55,23 @@ export async function clearCompletedNarrationIntermediates() {
     const folder = dirname(root);
     const lock = tryNarrationLock(folder);
     if (!lock) continue;
+    let releasePreview: (() => void) | undefined;
     try {
+      releasePreview = tryNarrationPreviewLock(folder);
+      if (!releasePreview) continue;
       for (const job of await savedJobs(folder)) {
         const directory = jobLocation(folder, job.id);
         await removeAssemblyScratch(directory);
+        await rm(join(directory, "preview.wav"), { force: true });
         if (job.status !== "completed" || !job.assembled) continue;
         const path = join(directory, job.assembled.file);
         const published = await publishedAudio(folder, job);
         const duplicate = await lstat(path, { throwIfNoEntry: false });
         if (published && duplicate?.isFile() && duplicate.size === (await lstat(published)).size)
           await rm(path, { force: true });
-        await rm(join(directory, "preview.wav"), { force: true });
       }
     } finally {
+      releasePreview?.();
       lock.unlock();
     }
   }
