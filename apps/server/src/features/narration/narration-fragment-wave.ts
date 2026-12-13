@@ -1,7 +1,6 @@
 import { childEnvironment } from "@bestgen/child-env";
-import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, rename, rm, stat, type FileHandle } from "node:fs/promises";
+import { mkdir, mkdtemp, open, rename, rm, stat, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { NarrationFragmentError } from "./narration-fragment-error";
 import type { FragmentAudio } from "./narration-fragment-store";
@@ -10,11 +9,28 @@ const sampleRate = 24_000;
 const byteRate = sampleRate * 2;
 const headerSize = 44;
 const blockSize = 48_000;
+const automaticSpeedLimit = 1.15;
 
 export type FragmentPause = { at: number; duration: number; resumeAt?: number };
 type AssemblySource = FragmentAudio & { pauses?: FragmentPause[] };
 type PcmFile = { path: string; offset: number; samples: number };
 type AudioRange = { start: number; end: number; pause: number };
+type Fragment = { pcm: PcmFile; ranges: AudioRange[] };
+type AssemblyTiming = {
+  sourceIndex: number;
+  start: number;
+  end: number;
+  outputStart: number;
+  outputEnd: number;
+};
+type DurationFit = { requiredSpeed: number; limit: number; targetDuration: number };
+type AssemblyResult = {
+  path: string;
+  duration: number;
+  source?: FragmentAudio;
+  fit?: DurationFit;
+  timing?: AssemblyTiming[];
+};
 
 function waveHeader(bytes: number) {
   if (bytes > 0xffffffff - 36) throw new Error("Запись превышает предел формата WAV.");
@@ -49,14 +65,14 @@ async function nativePcm(source: FragmentAudio) {
   }
 }
 
-function ffmpeg(options: string[], stdout: "pipe" | "ignore", signal?: AbortSignal) {
+function ffmpeg(options: string[], signal?: AbortSignal) {
   const binary = process.env.BESTGEN_FFMPEG_DIR
     ? join(process.env.BESTGEN_FFMPEG_DIR, process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg")
     : "ffmpeg";
-  return Bun.spawn([binary, "-nostdin", "-v", "error", ...options], {
+  return Bun.spawn([binary, "-nostdin", "-v", "error", "-y", ...options], {
     env: childEnvironment(),
     stdin: "ignore",
-    stdout,
+    stdout: "ignore",
     stderr: "ignore",
     signal,
   });
@@ -67,7 +83,6 @@ async function preparePcm(source: FragmentAudio, scratch: string, signal?: Abort
   if (direct) return direct;
   const child = ffmpeg(
     ["-i", source.path, "-ac", "1", "-ar", String(sampleRate), "-f", "s16le", scratch],
-    "ignore",
     signal,
   );
   if ((await child.exited) !== 0) throw new Error("FFmpeg не смог прочитать фрагмент озвучки.");
@@ -104,58 +119,126 @@ async function writeSilence(file: FileHandle, samples: number, signal?: AbortSig
   }
 }
 
-async function writeWave(path: string, sources: AssemblySource[], signal?: AbortSignal) {
-  const file = await open(path, "wx");
-  let samples = 0;
-  try {
-    await file.writeFile(waveHeader(0));
-    for (const source of sources) {
-      const scratch = path + ".pcm";
-      try {
-        const pcm = await preparePcm(source, scratch, signal);
-        for (const range of speechRanges(source, pcm)) {
-          if (range.start < range.end) {
-            const stream = createReadStream(pcm.path, {
-              start: pcm.offset + range.start * 2,
-              end: pcm.offset + range.end * 2 - 1,
-              highWaterMark: blockSize,
-              signal,
-            });
-            for await (const chunk of stream) await file.writeFile(chunk);
-          }
-          await writeSilence(file, range.pause, signal);
-          samples += range.end - range.start + range.pause;
-        }
-      } finally {
-        await rm(scratch, { force: true }).catch(() => undefined);
-      }
-    }
-    const { bytesWritten } = await file.write(waveHeader(samples * 2), 0, headerSize, 0);
-    if (bytesWritten !== headerSize) throw new Error("Не удалось записать заголовок WAV.");
-    await file.sync();
-    return samples / sampleRate;
-  } finally {
-    await file.close();
-  }
+async function copyPcm(file: FileHandle, pcm: PcmFile, start: number, end: number, signal?: AbortSignal) {
+  if (start === end) return;
+  const stream = createReadStream(pcm.path, {
+    start: pcm.offset + start * 2,
+    end: pcm.offset + end * 2 - 1,
+    highWaterMark: blockSize,
+    signal,
+  });
+  for await (const chunk of stream) await file.writeFile(chunk);
 }
 
-async function fitWave(
+async function isSilentAfter(path: string, start: number, end: number, signal?: AbortSignal) {
+  if (start >= end) return true;
+  const stream = createReadStream(path, {
+    start: start * 2,
+    end: end * 2 - 1,
+    highWaterMark: blockSize,
+    signal,
+  });
+  for await (const chunk of stream) {
+    if (chunk.some((value: number) => value !== 0)) return false;
+  }
+  return true;
+}
+
+async function stretch(
   input: string,
   output: string,
-  duration: number,
+  speed: number,
   target: number,
   signal?: AbortSignal,
 ) {
-  const steps = Math.max(0, Math.ceil(Math.log2(duration / target)));
-  const speed = (duration / target) ** (1 / Math.max(steps, 1));
-  const filters = Array.from({ length: steps }, () => `atempo=${speed}`);
-  const result = ffmpeg(
-    ["-i", input, "-af", [...filters, "apad"].join(","), "-t", String(target), "-f", "wav", output],
-    "ignore",
-    signal,
-  );
-  if ((await result.exited) !== 0)
-    throw new Error("FFmpeg не смог подогнать длительность озвучки.");
+  let tempo = speed;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    // Give the filter room to finish the last syllable. Only verified trailing
+    // zeros may be removed when matching the sample count.
+    const tail = Math.max(1920, Math.ceil(tempo * 960));
+    const stages = Math.max(1, Math.ceil(Math.log2(tempo)));
+    const factor = tempo ** (1 / stages);
+    const filters = [`apad=pad_len=${tail}`, ...Array(stages).fill(`atempo=${factor}`)];
+    const result = ffmpeg(
+      ["-f", "s16le", "-ar", String(sampleRate), "-ac", "1", "-i", input,
+        "-af", filters.join(","), "-f", "s16le", output],
+      signal,
+    );
+    if ((await result.exited) !== 0)
+      throw new Error("FFmpeg не смог изменить скорость озвучки.");
+    const samples = (await stat(output)).size / 2;
+    if (await isSilentAfter(output, target, samples, signal)) return Math.min(samples, target);
+    // atempo does not promise a sample-exact length. Correct its timing while
+    // keeping the source and using pitch-preserving tempo in every pass.
+    const inputSamples = (await stat(input)).size / 2;
+    tempo *= 1 + Math.max(24, samples - target - tail / tempo) / target;
+    if (tempo > inputSamples) break;
+  }
+  throw new Error("Не удалось подогнать длительность озвучки без обрезки речи.");
+}
+
+async function writeWave(
+  path: string,
+  scratch: string,
+  fragments: Fragment[],
+  speed: number,
+  target: number,
+  signal?: AbortSignal,
+) {
+  const file = await open(path, "wx");
+  const timing: AssemblyTiming[] = [];
+  let written = 0;
+  let speech = 0;
+  let renderedSpeech = 0;
+  try {
+    await file.writeFile(waveHeader(0));
+    for (const [sourceIndex, { pcm, ranges }] of fragments.entries()) {
+      for (const range of ranges) {
+        signal?.throwIfAborted();
+        if (range.start < range.end) {
+          speech += range.end - range.start;
+          const next = Math.round(speech / speed);
+          const expected = next - renderedSpeech;
+          if (speed === 1) {
+            await copyPcm(file, pcm, range.start, range.end, signal);
+          } else {
+            const inputPath = join(scratch, "tempo-in.pcm");
+            const outputPath = join(scratch, "tempo-out.pcm");
+            const input = await open(inputPath, "w");
+            try {
+              await copyPcm(input, pcm, range.start, range.end, signal);
+            } finally {
+              await input.close();
+            }
+            if (!expected) throw new Error("Требуемая длительность слишком мала для записи.");
+            const samples = await stretch(inputPath, outputPath, speed, expected, signal);
+            await copyPcm(file, { path: outputPath, offset: 0, samples }, 0, samples, signal);
+            await writeSilence(file, expected - samples, signal);
+          }
+          timing.push({
+            sourceIndex,
+            start: range.start / sampleRate,
+            end: range.end / sampleRate,
+            outputStart: written / sampleRate,
+            outputEnd: (written + expected) / sampleRate,
+          });
+          written += expected;
+          renderedSpeech = next;
+        }
+        await writeSilence(file, range.pause, signal);
+        written += range.pause;
+      }
+    }
+    const padding = Math.max(0, target - written);
+    await writeSilence(file, padding, signal);
+    written += padding;
+    const { bytesWritten } = await file.write(waveHeader(written * 2), 0, headerSize, 0);
+    if (bytesWritten !== headerSize) throw new Error("Не удалось записать заголовок WAV.");
+    await file.sync();
+    return { duration: written / sampleRate, timing };
+  } finally {
+    await file.close();
+  }
 }
 
 export async function assembleFragmentAudio({
@@ -164,6 +247,8 @@ export async function assembleFragmentAudio({
   readyOnly,
   sourceOnly,
   requestedDuration,
+  speed = 1,
+  approvedSpeed,
   signal,
 }: {
   jobDirectory: string;
@@ -171,28 +256,55 @@ export async function assembleFragmentAudio({
   readyOnly?: boolean;
   sourceOnly?: boolean;
   requestedDuration?: number;
+  speed?: number;
+  approvedSpeed?: number;
   signal?: AbortSignal;
-}) {
+}): Promise<AssemblyResult> {
   if (!sources.length) throw new NarrationFragmentError("local", "Нет готовых фрагментов озвучки.");
+  if (!Number.isFinite(speed) || speed < 0.75 || speed > 1.5)
+    throw new NarrationFragmentError("local", "Скорость речи должна быть в диапазоне 0,75–1,5×.");
   const source = sources.length === 1 ? sources[0] : undefined;
-  if (sourceOnly && source) return { ...source, source };
+  if (sourceOnly && source && !source.pauses?.length && speed === 1) return { ...source, source };
   signal?.throwIfAborted();
   const path = join(jobDirectory, readyOnly ? "preview.wav" : "assembly.wav");
-  const temporary = `${path}.${randomUUID()}.tmp`;
-  const fitted = temporary + ".fitted";
+  let scratch: string | undefined;
   try {
     await mkdir(jobDirectory, { recursive: true });
-    let duration = await writeWave(temporary, sources, signal);
-    signal?.throwIfAborted();
-    if (requestedDuration !== undefined && requestedDuration !== duration) {
-      await fitWave(temporary, fitted, duration, requestedDuration, signal);
+    scratch = await mkdtemp(join(jobDirectory, "assembly-"));
+    const fragments: Fragment[] = [];
+    let speech = 0;
+    let silence = 0;
+    for (const [index, audio] of sources.entries()) {
       signal?.throwIfAborted();
-      await rename(fitted, path);
-      duration = requestedDuration;
-    } else {
-      await rename(temporary, path);
+      const pcm = await preparePcm(audio, join(scratch, `${index}.pcm`), signal);
+      const ranges = speechRanges(audio, pcm);
+      fragments.push({ pcm, ranges });
+      for (const { start, end, pause } of ranges) {
+        speech += end - start;
+        silence += pause;
+      }
     }
-    return { path, duration, ...(source && { source }) };
+    let target = 0;
+    let fit: DurationFit | undefined;
+    if (requestedDuration !== undefined) {
+      target = Math.round(requestedDuration * sampleRate);
+      if (target <= silence) throw new Error("Точные паузы занимают всю заданную длительность.");
+      const requiredSpeed = speech / (target - silence);
+      if (requiredSpeed > speed) {
+        if (requiredSpeed <= automaticSpeedLimit || requiredSpeed === approvedSpeed) {
+          speed = requiredSpeed;
+        } else {
+          fit = { requiredSpeed, limit: automaticSpeedLimit, targetDuration: requestedDuration };
+          target = 0;
+        }
+      }
+    }
+    waveHeader((Math.max(target, Math.round(speech / speed) + silence)) * 2);
+    const temporary = join(scratch, "assembly.wav");
+    const result = await writeWave(temporary, scratch, fragments, speed, target, signal);
+    signal?.throwIfAborted();
+    await rename(temporary, path);
+    return { path, ...result, source, fit };
   } catch (error) {
     signal?.throwIfAborted();
     throw new NarrationFragmentError(
@@ -200,7 +312,6 @@ export async function assembleFragmentAudio({
       `Не удалось собрать озвучку из сохранённых фрагментов. Проверьте место на диске и FFmpeg, затем продолжите сборку. ${error instanceof Error && !("code" in error) ? error.message : ""}`.trim(),
     );
   } finally {
-    await rm(temporary, { force: true }).catch(() => undefined);
-    await rm(fitted, { force: true }).catch(() => undefined);
+    if (scratch) await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
   }
 }
