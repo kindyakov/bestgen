@@ -110,6 +110,35 @@ test("voice samples and recording recognition share the provider's two request s
   }
 });
 
+test("removing a pause from an existing clip keeps both recorded fragments", async () => {
+  const provider = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => speechResponse(), { preconnect: fetch.preconnect }),
+  );
+  try {
+    await withNarrationFixture(async ({ folder, workspace }) => {
+      const makeClip = (text: string) =>
+        createVoiceClips(
+          workspace,
+          [{ id: "opening", text }],
+          new AbortController().signal,
+          fetch,
+          folder,
+        );
+      const [original] = await makeClip("First sentence. [pause:1.5] Second sentence.");
+      expect("duration" in original! && original.duration).toBeCloseTo(3.5, 2);
+      expect(provider).toHaveBeenCalledTimes(2);
+      const [edited] = await makeClip("First sentence. Second sentence.");
+      expect("duration" in edited! && edited.duration).toBeCloseTo(2, 2);
+      expect(provider).toHaveBeenCalledTimes(2);
+      const [moved] = await makeClip("[pause:0.5] First sentence. Second sentence.");
+      expect("duration" in moved! && moved.duration).toBeCloseTo(2.5, 2);
+      expect(provider).toHaveBeenCalledTimes(2);
+    });
+  } finally {
+    provider.mockRestore();
+  }
+});
+
 test("checks only with consent and reuses timestamped recognition for discrepancies", async () => {
   const transport = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(

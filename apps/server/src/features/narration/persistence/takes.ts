@@ -37,6 +37,7 @@ const fragmentSnapshot = z.object({
   text: z.string(),
   synthesisText: z.string(),
   dialogue: narrationDialogueSnapshot.optional(),
+  planningText: z.string().optional(),
 });
 type Snapshot = z.infer<typeof voiceSnapshot>;
 
@@ -51,6 +52,7 @@ export type FragmentTakeAudio = FragmentAudio & { take: NarrationTakeReference }
 export type SavedNarrationTake = Snapshot &
   z.infer<typeof fragmentSnapshot> & {
     reference: NarrationTakeReference;
+    takeKey: string;
     createdAt: string;
     audio: FragmentTakeAudio;
   };
@@ -226,6 +228,7 @@ export async function savedNarrationTakes(store: FragmentStore): Promise<SavedNa
       ...voiceSnapshot.parse(record.voice),
       ...fragmentSnapshot.parse(record.input),
       reference: audio.take,
+      takeKey: record.takeKey,
       createdAt: new Date(record.startedAt).toISOString(),
       audio,
     });
