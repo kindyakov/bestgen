@@ -9,14 +9,17 @@ import {
 } from "@ui-sdk/react/accordion";
 import { Input } from "@ui-sdk/react/input";
 import { AudioLines, ChevronDown, Mic, Upload } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useEffectEvent } from "react";
 import { apiRequest } from "@/shared/api/request";
 import type { paths } from "@/shared/api/schema.generated";
 import { projectFileUrl, type OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { FileDropField } from "@/shared/ui/file-drop-field";
 
+import { JobPanel, running, useNarrationJobs } from "./narration-jobs";
 import { VariantVoicePanel, useVariantVoice } from "./variant-voice";
+type Plan =
+  paths["/projects/{id}/narration/jobs/plan"]["post"]["responses"][200]["content"]["application/json"];
 type Transcript =
   paths["/projects/{id}/narration/transcribe"]["post"]["responses"][200]["content"]["application/json"];
 type Recording =
@@ -28,12 +31,15 @@ export function NarrationControls({
   onUpdated,
 }: {
   visible: boolean;
-  project: Pick<OpenProject, "projectId" | "revision" | "previewUrl">;
-  onUpdated: (project: OpenProject) => void;
+  project: Pick<OpenProject, "projectId" | "revision" | "previewUrl"> &
+    Partial<Pick<OpenProject, "name" | "variant">>;
+  onUpdated: (project: Pick<OpenProject, "projectId">) => void;
 }) {
   const [file, setFile] = useState<File>();
   const [duration, setDuration] = useState("");
   const [pending, setPending] = useState("");
+  const [plan, setPlan] = useState<Plan>();
+  const [force, setForce] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -52,7 +58,23 @@ export function NarrationControls({
   const [loadError, setLoadError] = useState("");
   const path = "/projects/" + project.projectId + "/narration";
   const speaker = useVariantVoice(path, visible, project.revision);
+  const jobs = useNarrationJobs(
+    path + "/jobs",
+    project.variant
+      ? project.variant.projectName + " · " + project.variant.name
+      : (project.name ?? "Озвучка"),
+    visible,
+  );
+  const published = useEffectEvent(() => {
+    onUpdated(project);
+    setRefresh((n) => n + 1);
+    setRecognized(undefined);
+  });
+  useEffect(() => {
+    if (jobs.published) published();
+  }, [jobs.published]);
   const unfinished = recording?.pending;
+  const cannotStart = Boolean(pending) || speaker.saving || speaker.dirty || jobs.active;
 
   useEffect(() => {
     if (!visible) {
@@ -94,7 +116,69 @@ export function NarrationControls({
     }
   }
 
-  async function run(operation: "import" | "synthesize" | "retry-timing") {
+  useEffect(() => setPlan(undefined), [visible, project.revision, duration, speaker.voice]);
+  async function prepare(newTake = false) {
+    setError("");
+    setMessage("");
+    if (cannotStart) return;
+    setPending("Считаем фрагменты…");
+    setForce(newTake);
+    setPlan(undefined);
+    try {
+      setPlan(
+        await apiRequest<Plan>(path + "/jobs/plan", "POST", {
+          force: newTake,
+          ...(duration && { duration: Number(duration) }),
+        }),
+      );
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось подготовить озвучку.");
+    } finally {
+      setPending("");
+    }
+  }
+
+  async function start() {
+    if (!plan || cannotStart) return;
+    setPending("Запускаем озвучку…");
+    setPlan(undefined);
+    try {
+      await jobs.submit("", {
+        force,
+        fingerprint: plan.fingerprint,
+        ...(duration && { duration: Number(duration) }),
+      });
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Не удалось запустить озвучку.");
+      void jobs.reload();
+    } finally {
+      setPending("");
+      setRefresh((count) => count + 1);
+    }
+  }
+
+  async function changeJob(
+    id: string,
+    action: "cancel" | "resume" | "apply" | "delete",
+    allowUncertain = false,
+  ) {
+    setError("");
+    setMessage("");
+    setPlan(undefined);
+    setPending("Обновляем сборку…");
+    try {
+      if (action === "delete") await jobs.remove(id);
+      else
+        await jobs.submit("/" + id + "/" + action, action === "resume" ? { allowUncertain } : {});
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Сбой озвучки.");
+    } finally {
+      setPending("");
+      setRefresh((count) => count + 1);
+    }
+  }
+
+  async function run(operation: "import" | "retry-timing") {
     setPending(
       operation === "retry-timing"
         ? "Синхронизируем сохранённую запись…"
@@ -161,23 +245,91 @@ export function NarrationControls({
                   min="1"
                   max="7200"
                   step="0.01"
+                  disabled={Boolean(pending)}
                   value={duration}
                   onValueChange={setDuration}
                   placeholder="По записи"
                   className="min-h-9 w-28 rounded-md border border-edge bg-canvas px-2.5 text-sm text-ink"
                 />
               </label>
-              <ActionButton disabled={!file || Boolean(pending)} onClick={() => run("import")}>
+              <ActionButton
+                disabled={!file || Boolean(pending) || jobs.active}
+                onClick={() => run("import")}
+              >
                 <Upload aria-hidden="true" className="size-4" /> Импортировать
               </ActionButton>
-              <ActionButton
-                disabled={Boolean(pending) || speaker.saving || speaker.dirty}
-                onClick={() => run("synthesize")}
-              >
+              <ActionButton disabled={cannotStart} onClick={() => prepare()}>
                 <Mic aria-hidden="true" className="size-4" />{" "}
                 {speaker.voice?.recording ? "Переозвучить текст" : "Озвучить текст"}
               </ActionButton>
+              {speaker.voice?.recording && (
+                <ActionButton disabled={cannotStart} onClick={() => prepare(true)}>
+                  Сгенерировать заново
+                </ActionButton>
+              )}
             </div>
+            {jobs.error && (
+              <div className="sm:col-span-2">
+                <p role="alert" className="text-danger">
+                  {jobs.error}
+                </p>
+                <ActionButton onClick={jobs.reload}>Обновить список сборок</ActionButton>
+              </div>
+            )}
+            {plan && (
+              <div className="grid gap-2 sm:col-span-2 border-t border-edge pt-3 text-sm">
+                <p className="font-semibold">
+                  {force ? "Новый дубль" : "Озвучка"} по сохранённому тексту · {plan.characters}{" "}
+                  знаков
+                </p>
+                <p>
+                  Готово {plan.readyFragments} из {plan.totalFragments} · новых {plan.newFragments}
+                </p>
+                {plan.newFragments > 0 && (
+                  <p className="text-subtle">
+                    Синтез новых фрагментов расходует квоту провайдера и может быть платным.
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <ActionButton
+                    intent="primary"
+                    data-agent-confirm={plan.newFragments ? "Возможна оплата синтеза" : undefined}
+                    disabled={cannotStart}
+                    onClick={start}
+                  >
+                    Запустить озвучку
+                  </ActionButton>
+                  <ActionButton onClick={() => setPlan(undefined)}>Отмена</ActionButton>
+                </div>
+              </div>
+            )}
+            {jobs.jobs?.map((job) => {
+              const panel = (
+                <JobPanel
+                  key={job.id}
+                  job={job}
+                  path={path + "/jobs"}
+                  disabled={
+                    (job.status === "stale" && Boolean(speaker.dirty || speaker.saving)) ||
+                    Boolean(pending) ||
+                    Boolean(jobs.active && !running(job))
+                  }
+                  run={(action, allow) => changeJob(job.id, action, allow)}
+                  prepare={() => prepare()}
+                />
+              );
+              return job.status === "completed" ? (
+                <details key={job.id} className="sm:col-span-2 text-sm">
+                  <summary className="cursor-pointer">
+                    Готовая запись · {job.duration.toFixed(1)} с ·{" "}
+                    {new Date(job.createdAt).toLocaleString("ru-RU")}
+                  </summary>
+                  {panel}
+                </details>
+              ) : (
+                panel
+              );
+            })}
             {loadError && (
               <div className="sm:col-span-2 text-sm text-danger">
                 <p role="alert">{loadError}</p>
@@ -203,7 +355,7 @@ export function NarrationControls({
                 />
                 <ActionButton
                   className="justify-self-start"
-                  disabled={Boolean(pending)}
+                  disabled={Boolean(pending) || jobs.active}
                   onClick={() => run("retry-timing")}
                 >
                   Повторить синхронизацию

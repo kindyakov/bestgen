@@ -127,6 +127,10 @@ async function fixtureResponse(
       body: form,
     });
   }
+  if (path === "/narration/settings/storage")
+    return Response.json({ samplesBytes: 0, intermediateBytes: 0 });
+  if (request.method() === "GET" && path.endsWith("/narration/jobs"))
+    return Response.json({ jobs: [] });
   if (request.method() === "GET" && path.endsWith("/narration/pending"))
     return Response.json({ pending: null, canTranscribe: false });
   if (
@@ -441,6 +445,14 @@ export async function checkGemini(browser: Browser) {
     await page.waitForSelector("text/Синтез речи не проверялся");
     assert.equal(await page.$("audio"), null);
     assert.deepEqual(await press("Сохранить настройки"), { ok: true, requests: [values, values] });
+    await page.waitForSelector("text/Образцы голосов · 2 МиБ");
+    assert.equal((await press("Очистить временные файлы")).ok, false);
+    await page.evaluate(() => {
+      document.body.dataset.approved = "yes";
+    });
+    assert.equal((await press("Очистить временные файлы")).ok, true);
+    await page.waitForSelector("text/Образцы голосов · 0 Б");
+    await page.waitForSelector("text/Промежуточные записи · 5 МиБ");
     await page.goto("about:blank");
     await page.setContent('<body data-controls="true"><div id="app"></div></body>');
     await page.addScriptTag({ content, type: "module" });
@@ -449,13 +461,23 @@ export async function checkGemini(browser: Browser) {
       url: "/api/bestgen/projects/variant/narration/" + operation,
       method: "POST",
     });
-    assert.deepEqual(await press("Озвучить текст"), { ok: true, requests: [posted("synthesize")] });
+    assert.deepEqual(await press("Озвучить текст"), { ok: true, requests: [posted("jobs/plan")] });
+    await page.waitForSelector("text/1200 знаков");
+    await page.waitForSelector("text/Готово 1 из 3 · новых 2");
+    assert.equal((await press("Запустить озвучку")).ok, false);
+    await page.evaluate(() => {
+      document.body.dataset.approved = "yes";
+    });
+    assert.deepEqual(await press("Запустить озвучку"), {
+      ok: true,
+      requests: [posted("jobs/plan"), posted("jobs")],
+    });
     await page.waitForSelector("text/Синхронизация не завершена.");
     await page.waitForSelector("text/Не удалось получить метки.");
     assert.ok(await page.$('audio[src$="assets/pending.wav"]'));
     assert.deepEqual(await press("Повторить синхронизацию"), {
       ok: true,
-      requests: [posted("synthesize"), posted("retry-timing")],
+      requests: [posted("jobs/plan"), posted("jobs"), posted("retry-timing")],
     });
     await page.waitForSelector('body[data-updated="variant"]');
     await page.waitForSelector('audio[src$="assets/pending.wav"]', { hidden: true });
@@ -463,8 +485,62 @@ export async function checkGemini(browser: Browser) {
     await page.waitForSelector("text/Привет!");
     assert.equal(await page.$("text/0.14"), null);
     const words = await press("Получить границы слов");
-    assert.deepEqual(words.requests.slice(2), [{ mode: "text" }, { mode: "words" }]);
+    assert.deepEqual(words.requests.slice(3), [{ mode: "text" }, { mode: "words" }]);
     await page.waitForSelector("text/0.14 – 1.75 с");
+    await page.goto("about:blank");
+    await page.setContent(
+      '<body data-controls="true" data-job="uncertain"><div id="app"></div></body>',
+    );
+    await page.addScriptTag({ content, type: "module" });
+    await page.waitForSelector("text/Возможно повторное списание");
+    assert.ok(await page.$('audio[src*="/jobs/first/audio"]'));
+    assert.equal((await press("Повторить с риском списания")).ok, false);
+    await page.evaluate(() => {
+      document.body.dataset.approved = "yes";
+    });
+    assert.deepEqual((await press("Повторить с риском списания")).requests, [
+      { allowUncertain: true },
+    ]);
+    await page.waitForSelector('[role="progressbar"]');
+    await page.waitForSelector("text/Готово 1 из 3");
+    await press("Остановить озвучку");
+    await page.waitForSelector("text/Озвучка остановлена");
+    assert.deepEqual((await press("Продолжить")).requests.at(-1), { allowUncertain: false });
+    await page.evaluate(() => {
+      document.body.dataset.job = "stale";
+    });
+    await page.waitForSelector("text/Озвучить изменения");
+    await press("Применить запись");
+    await page.waitForSelector('body[data-updated="variant"]');
+    await page.click("summary");
+    await press("Удалить сборку");
+    await page.waitForSelector("text/Подтвердить удаление сборки");
+    await press("Оставить");
+    assert.ok(await page.$("summary"));
+    await press("Удалить сборку");
+    await page.waitForSelector("text/Подтвердить удаление сборки");
+    await press("Подтвердить удаление сборки");
+    await page.waitForSelector("summary", { hidden: true });
+    await page.goto("about:blank");
+    await page.setContent(
+      '<body data-controls="true" data-start="yes" data-approved="yes"><div id="app"></div></body>',
+    );
+    await page.addScriptTag({ content, type: "module" });
+    await page.waitForSelector("text/Озвучить текст");
+    await press("Озвучить текст");
+    await page.waitForSelector("text/Запустить озвучку");
+    await press("Запустить озвучку");
+    await page.waitForSelector('[role="progressbar"][data-indeterminate]');
+    await page.evaluate(() => Reflect.get(window, "openOtherProject")());
+    await page.waitForSelector("text/Второй проект");
+    await page.evaluate(() => {
+      document.body.dataset.job = "completed";
+    });
+    await page.waitForSelector("text/Озвучка готова");
+    assert.equal(await page.$("body[data-updated]"), null);
+    process.stdout.write(
+      "PASS Narration recovery, consent, cancellation, progress and stale recording\n",
+    );
     process.stdout.write(
       "PASS Gemini checks API access, recovers saved WAV and transcribes only on request\n",
     );
