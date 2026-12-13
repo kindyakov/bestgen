@@ -5688,6 +5688,23 @@ export interface components {
       settingsMatch: boolean;
       /** @enum {string} */
       extension: "wav" | "mp3";
+      dialogue?: {
+        speakers: [
+          {
+            id: string;
+            voice: string;
+          },
+          {
+            id: string;
+            voice: string;
+          },
+        ];
+        lines: {
+          speaker: string;
+          text: string;
+          instructions?: string;
+        }[];
+      };
     };
     NarrationJob: {
       /** Format: uuid */

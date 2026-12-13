@@ -8,7 +8,13 @@ import {
   trackNarrationStorage,
   type NarrationLock,
 } from "../persistence/variant";
-import { requireFragment, requireTake, takeCatalogue, type narrationTakeInput } from "./catalogue";
+import {
+  matchingTakeText,
+  requireFragment,
+  requireTake,
+  takeCatalogue,
+  type narrationTakeInput,
+} from "./catalogue";
 import { speechModelFor, speechProvider } from "../providers/settings/studio";
 import { ensureSynthesisAvailable } from "../providers/synthesis";
 import type { StoredJob } from "../persistence/job-record";
@@ -43,17 +49,27 @@ async function prepareNarrationTake(
     : input.selection;
   const settings = original ? await speechProvider(selection.provider, selection) : input.settings;
   const capabilities = speechModelFor(settings)?.capabilities;
-  const planned = original
-    ? planNarrationFragments({
-        ...selection,
-        instructionField: original.instructionField,
-        audioTags: capabilities?.audioTags,
-        maxTextLength: capabilities?.maxTextLength,
-        pronunciation: input.pronunciation,
-        text: fragment.text,
-      })
-    : input.plan;
-  if (original && planned.fragments.length !== 1)
+  const dialogue = original?.dialogue;
+  if (dialogue && !matchingTakeText(original, fragment))
+    throw new Error("Дубль диалога содержит другой текст или произношение.");
+  const planned =
+    original && !dialogue
+      ? planNarrationFragments({
+          ...selection,
+          instructionField: original.instructionField,
+          audioTags: capabilities?.audioTags,
+          maxTextLength: capabilities?.maxTextLength,
+          pronunciation: input.pronunciation,
+          text: fragment.text,
+        })
+      : dialogue
+        ? {
+            ...selection,
+            hash: original.reference.fragmentId,
+            fragments: [{ ...fragment, dialogue }],
+          }
+        : input.plan;
+  if (original && !dialogue && planned.fragments.length !== 1)
     throw new Error("Текст фрагмента превышает предел выбранной модели.");
   const target = original ? planned.fragments[0]! : fragment;
   const matchesOriginal = original?.synthesisText === target.synthesisText;

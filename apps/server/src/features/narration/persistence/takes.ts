@@ -260,7 +260,6 @@ export async function readSelectedNarrationTake(
   selectedTake: NarrationTakeReference,
   synthesisText: string | undefined,
   recover: boolean,
-  singleVoiceOnly = false,
 ) {
   const directory = fragmentDirectory(store, selectedTake.fragmentId);
   const saved = (await lstat(directory, { throwIfNoEntry: false }))?.isDirectory()
@@ -272,8 +271,6 @@ export async function readSelectedNarrationTake(
       fragmentSnapshot.parse(saved.record.input).synthesisText !== synthesisText)
   )
     throw new Error("Выбранный дубль этого фрагмента недоступен.");
-  if (singleVoiceOnly && fragmentSnapshot.parse(saved.record.input).dialogue)
-    throw new Error("Дубль диалога нельзя выбрать для фрагмента с одним диктором.");
   const source = await saved.attempt.result(recover);
   if (!source) throw new Error("Выбранный дубль этого фрагмента недоступен.");
   return source;

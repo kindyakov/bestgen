@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeProjectFile } from "../../projects/project-files";
+import { narrationDialogueSnapshot } from "../fragments/dialogue-contract";
 import type { NarrationFragment, NarrationFragmentPlan } from "../fragments/plan";
 import { savedNarrationTakes, type SavedNarrationTake } from "../persistence/takes";
 import { narrationId, narrationState } from "../persistence/variant";
@@ -24,6 +25,7 @@ export const narrationTakeOutput = narrationSelection
     compatible: z.boolean(),
     settingsMatch: z.boolean(),
     extension: z.enum(["wav", "mp3"]),
+    dialogue: narrationDialogueSnapshot.optional(),
   })
   .openapi("NarrationTake");
 export const narrationFragmentsOutput = z
@@ -107,7 +109,7 @@ export async function takeCatalogue(
 ) {
   if (!variantId) return plan.fragments.map(() => []);
   const store = { ...narrationState(folder, false)!, variantId };
-  const takes = (await savedNarrationTakes(store)).filter(({ dialogue }) => !dialogue);
+  const takes = await savedNarrationTakes(store);
   const currentCounts = new Map<string, number>();
   const byId = new Map(previous?.fragments.map((fragment) => [fragment.id, fragment]));
   const byText = new Map<string, NarrationFragment[]>();
@@ -157,7 +159,8 @@ export function takeView(
   fragment: NarrationFragment,
   plan: NarrationFragmentPlan,
 ) {
-  const { reference, provider, model, voice, instructions, text, createdAt, audio } = take;
+  const { reference, provider, model, voice, instructions, text, createdAt, audio, dialogue } =
+    take;
   return {
     id: reference.id,
     provider,
@@ -168,8 +171,10 @@ export function takeView(
     createdAt,
     duration: audio.duration,
     extension: audio.extension,
-    compatible: take.synthesisText === fragment.synthesisText,
+    dialogue,
+    compatible: matchingTakeText(take, fragment),
     settingsMatch:
+      !dialogue &&
       plan.provider === provider &&
       plan.model === model &&
       plan.voice === voice &&
@@ -177,12 +182,19 @@ export function takeView(
   };
 }
 
+export function matchingTakeText(take: SavedNarrationTake, fragment: NarrationFragment) {
+  return (
+    take.synthesisText === fragment.synthesisText &&
+    (!take.dialogue || take.text === originalText(fragment))
+  );
+}
+
 export async function selectNarrationTake(
   folder: string,
   fragment: NarrationFragment,
   take: SavedNarrationTake,
 ) {
-  if (take.synthesisText !== fragment.synthesisText)
+  if (!matchingTakeText(take, fragment))
     throw new Error("Дубль содержит другой текст или произношение.");
   const selections = await loadSelections(folder);
   selections[fragment.id] = take.reference;

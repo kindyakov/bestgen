@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { childEnvironment } from "@bestgen/child-env";
 import { api } from "../src/api";
-import { post, withNarrationFixture } from "./narration-jobs/fixture";
+import { post, waitForJob, withNarrationFixture } from "./narration-jobs/fixture";
 import { listNarrationJobs, resumeNarrationJob } from "../src/features/narration/jobs/lifecycle";
 import { createVoiceDialogue } from "../src/features/narration/takes/voices";
 import {
@@ -24,27 +24,51 @@ const dialogue = {
   ],
 };
 
-test("a paid dialogue cannot be mistaken for a single-voice take with the same text", async () => {
-  const provider = spyOn(globalThis, "fetch").mockImplementation(transport(async () => audio()));
+test("the editor re-records a saved dialogue with its original speakers and delivery", async () => {
+  const requests: unknown[] = [];
+  const provider = spyOn(globalThis, "fetch").mockImplementation(
+    transport(async (request) => {
+      requests.push(await request.json());
+      return audio();
+    }),
+  );
   try {
     await withNarrationFixture(async ({ folder, workspace, path }) => {
       const input = {
         ...dialogue,
-        lines: [{ speaker: "host", text: "Раз." }, { speaker: "guest", text: "Два." }],
+        lines: [
+          { speaker: "host", text: "Раз." },
+          { speaker: "guest", text: "Два.", instructions: "Чётко и уверенно" },
+        ],
       };
       const result = await createVoiceDialogue(
-        workspace, input, new AbortController().signal, fetch, folder,
+        workspace,
+        input,
+        new AbortController().signal,
+        fetch,
+        folder,
       );
       await Bun.write(join(folder, "narration.md"), "Раз.\nДва.");
       const fragmentsPath = path.replace(/jobs$/, "fragments");
-      const { fragments: [fragment] } = await (await api.request(fragmentsPath)).json();
-      expect(fragment.takes).toEqual([]);
+      const {
+        fragments: [fragment],
+      } = await (await api.request(fragmentsPath)).json();
+      expect(fragment.takes).toMatchObject([
+        {
+          id: result.take.id,
+          dialogue: { speakers: input.speakers, lines: input.lines },
+          compatible: true,
+          settingsMatch: false,
+        },
+      ]);
       const repeat = await post(`${fragmentsPath}/${fragment.id}/takes`, {
         mode: "new",
         originalTake: result.take.id,
       });
-      expect(repeat.status).toBe(422);
-      expect(provider).toHaveBeenCalledTimes(1);
+      expect(repeat.status).toBe(200);
+      await waitForJob(path, (await repeat.json()).id, "completed");
+      expect(provider).toHaveBeenCalledTimes(2);
+      expect(requests[1]).toEqual(requests[0]);
     });
   } finally {
     provider.mockRestore();
