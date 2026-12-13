@@ -6,6 +6,8 @@ import { NarrationSettings } from "@/features/narration/narration-settings";
 const agent = createAgent({
   allow: (step) => !step.confirm || document.body.dataset.approved === "yes",
 });
+let custom = false;
+const samples = new Set<string>();
 const requests: object[] = [];
 Object.assign(window, {
   fetch: async (url: string, init: RequestInit) => {
@@ -13,6 +15,26 @@ Object.assign(window, {
       requests.push({ url, method: init.method });
       document.body.dataset.failed = "yes";
       return Response.json({ message: "Синхронизация не завершена." }, { status: 422 });
+    }
+    if (url.endsWith("/variant/narration/settings")) {
+      if (init.method === "PUT") {
+        const body = JSON.parse(String(init.body));
+        custom = body.mode === "custom";
+        requests.push(body);
+      }
+      return Response.json({
+        mode: custom ? "custom" : "inherit",
+        effective: {
+          provider: "gemini",
+          model: "gemini-3.8-flash-tts",
+          voice: "Kore",
+          instructions: "Бодро",
+          hasKey: true,
+        },
+        recording: document.body.dataset.recording
+          ? { voice: "Puck", duration: 2.5, settingsChanged: true }
+          : undefined,
+      });
     }
     if (url.endsWith("/pending"))
       return Response.json({
@@ -35,6 +57,23 @@ Object.assign(window, {
         words: body.mode === "words" ? [{ word: "Привет", start: 0.14, end: 1.75 }] : undefined,
       });
     }
+    if (url.endsWith("/sample")) {
+      const body = JSON.parse(String(init.body));
+      requests.push(body);
+      const { allowSynthesis, ...params } = body;
+      const key = JSON.stringify(params);
+      const cached = samples.has(key);
+      if (!cached && !allowSynthesis)
+        return Response.json({ ...params, status: "confirmation-required" });
+      samples.add(key);
+      return Response.json({
+        ...params,
+        status: "ready",
+        cached,
+        audioMime: "audio/mpeg",
+        audioBase64: document.body.dataset.sample,
+      });
+    }
     if (url.endsWith("/check")) {
       requests.push(JSON.parse(String(init.body)));
       return Response.json({ verification: "connection" });
@@ -54,11 +93,16 @@ Object.assign(window, {
             {
               id: "gemini-3.8-flash-tts",
               label: "Gemini 3.8 Flash TTS",
-              voices: [{ id: "Kore", label: "Kore" }],
+              capabilities: { instructions: true, audioTags: true },
+              voices: [
+                { id: "Kore", label: "Kore", description: "Решительный" },
+                { id: "Aoede", label: "Aoede", description: "Лёгкий" },
+              ],
             },
             {
               id: "gemini-3.8-flash-lite-tts",
               label: "Gemini 3.8 Flash-Lite TTS",
+              capabilities: { instructions: true },
               voices: [{ id: "Puck", label: "Puck" }],
             },
           ],
