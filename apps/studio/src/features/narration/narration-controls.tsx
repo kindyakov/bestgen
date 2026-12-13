@@ -16,6 +16,7 @@ import { projectFileUrl, type OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { FileDropField } from "@/shared/ui/file-drop-field";
 
+import { VariantVoicePanel, useVariantVoice } from "./variant-voice";
 type Transcript =
   paths["/projects/{id}/narration/transcribe"]["post"]["responses"][200]["content"]["application/json"];
 type Recording =
@@ -50,6 +51,7 @@ export function NarrationControls({
   const [refresh, setRefresh] = useState(0);
   const [loadError, setLoadError] = useState("");
   const path = "/projects/" + project.projectId + "/narration";
+  const speaker = useVariantVoice(path, visible, project.revision);
   const unfinished = recording?.pending;
 
   useEffect(() => {
@@ -127,6 +129,7 @@ export function NarrationControls({
       className="overflow-hidden rounded-xl border border-edge bg-panel"
       aria-label="Подготовка озвучки"
     >
+      <VariantVoicePanel state={speaker} disabled={Boolean(pending)} />
       <Accordion className="block w-full max-w-none" defaultValue={["audio"]}>
         <AccordionItem value="audio">
           <AccordionHeader>
@@ -167,8 +170,12 @@ export function NarrationControls({
               <ActionButton disabled={!file || Boolean(pending)} onClick={() => run("import")}>
                 <Upload aria-hidden="true" className="size-4" /> Импортировать
               </ActionButton>
-              <ActionButton disabled={Boolean(pending)} onClick={() => run("synthesize")}>
-                <Mic aria-hidden="true" className="size-4" /> Озвучить текст
+              <ActionButton
+                disabled={Boolean(pending) || speaker.saving || speaker.dirty}
+                onClick={() => run("synthesize")}
+              >
+                <Mic aria-hidden="true" className="size-4" />{" "}
+                {speaker.voice?.recording ? "Переозвучить текст" : "Озвучить текст"}
               </ActionButton>
             </div>
             {loadError && (

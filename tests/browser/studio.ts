@@ -129,6 +129,21 @@ async function fixtureResponse(
   }
   if (request.method() === "GET" && path.endsWith("/narration/pending"))
     return Response.json({ pending: null, canTranscribe: false });
+  if (
+    /^\/projects\/[a-f0-9]{64}\/narration\/settings$/.test(path) &&
+    /^(GET|PUT)$/.test(request.method())
+  ) {
+    const body = request.method() === "PUT" ? await request.fetchPostData() : undefined;
+    if (body) assert.doesNotMatch(body, /apiKey|token|hasKey/i);
+    return api.request(path, {
+      method: request.method(),
+      headers: {
+        "Content-Type": "application/json",
+        Origin: process.env.BESTGEN_STUDIO_ORIGIN ?? "http://127.0.0.1:3030",
+      },
+      body,
+    });
+  }
   const refreshCatalog = request.method() === "POST" && path === "/narration/settings/catalog";
   if ((request.method() === "GET" && path === "/narration/settings") || refreshCatalog) {
     if (refreshCatalog)
@@ -145,6 +160,21 @@ async function fixtureResponse(
     return Response.json({
       provider: "routerai",
       providers: {
+        gemini: {
+          label: "Google Gemini",
+          keySource: "none",
+          hasKey: false,
+          model: "gemini-3.8-flash-tts",
+          voice: "Kore",
+          defaultModel: "gemini-3.8-flash-tts",
+          catalogStatus: "built-in",
+          models: [
+            {
+              ...model("gemini-3.8-flash-tts", ["Kore"]),
+              capabilities: { instructions: true, audioTags: true },
+            },
+          ],
+        },
         routerai: {
           label: "RouterAI",
           keySource: "local",
@@ -182,15 +212,18 @@ async function fixtureResponse(
       },
     });
   }
-  if (request.method() === "POST" && path === "/narration/settings/check") {
+  if (request.method() === "POST" && path === "/narration/settings/sample") {
     const body = JSON.parse((await request.fetchPostData()) ?? "{}");
     assert.deepEqual(body, {
       provider: "routerai",
       model: "qwen/qwen-audio-3.1-tts-flash",
       voice: "qwen-audio-3.1-tts-flash-veter_ru",
-      includeAudio: true,
+      text: "Сегодня мы отправимся в путешествие и узнаем, как рождается звук.",
     });
     return Response.json({
+      status: "ready",
+      cached: true,
+      audioMime: "audio/mpeg",
       model: body.model,
       voice: body.voice,
       audioBase64: Buffer.from(silentMp3(80)).toString("base64"),
@@ -289,6 +322,87 @@ export async function checkNarrationKey(browser: Browser) {
 }
 
 export async function checkGemini(browser: Browser) {
+  const catalog = await browser.newPage();
+  catalog.setDefaultTimeout(12000);
+  try {
+    await catalog.setContent(
+      `<body data-provider="gemini" data-sample="${Buffer.from(silentMp3(80)).toString("base64")}"><div id="app"></div></body>`,
+    );
+    await catalog.addScriptTag({
+      content: await agentScript("narration-agent.tsx"),
+      type: "module",
+    });
+    const act = (label: string, value?: string) =>
+      catalog.evaluate((name, v) => Reflect.get(window, "actOnNarration")(name, v), label, value);
+    await catalog.waitForSelector('input[type="password"]');
+    await catalog.locator("text/Сравнить голоса").click();
+    assert.ok((await act("Поиск голоса", "лёгкий")).ok);
+    await catalog.waitForSelector('[aria-label="Послушать Kore"]', { hidden: true });
+    assert.ok((await act("Текст образца", "Мой пример")).ok);
+    assert.ok((await act("Инструкция диктору", "Мягко")).ok);
+    const sample = {
+      provider: "gemini",
+      model: "gemini-3.8-flash-tts",
+      voice: "Aoede",
+      instructions: "Мягко",
+      text: "Мой пример",
+    };
+    assert.deepEqual(await act("Послушать Aoede"), { ok: true, requests: [sample] });
+    await catalog.waitForSelector("text/расходует квоту");
+    assert.deepEqual(await act("Создать образец"), { ok: false, requests: [sample] });
+    await catalog.evaluate(() => {
+      document.body.dataset.approved = "yes";
+    });
+    const approved = { ...sample, allowSynthesis: true };
+    assert.deepEqual(await act("Создать образец"), { ok: true, requests: [sample, approved] });
+    await catalog.waitForFunction(() => (document.querySelector("audio")?.currentTime ?? 0) > 0);
+    assert.ok((await act("Поиск голоса", "")).ok);
+    await catalog.locator('[aria-label="Послушать Kore"]').click();
+    await catalog.locator("text/Создать образец").click();
+    await catalog.waitForSelector("text/Образец Kore");
+    assert.deepEqual((await act("Послушать Aoede")).requests, [
+      sample,
+      approved,
+      { ...sample, voice: "Kore" },
+      { ...approved, voice: "Kore" },
+      sample,
+    ]);
+    await catalog.waitForSelector("text/Из кеша");
+    assert.equal(
+      await catalog.$eval(
+        'input[placeholder="Выберите или введите голос"]',
+        (el) => (el as HTMLInputElement).value,
+      ),
+      "Kore",
+    );
+
+    await catalog.goto("about:blank");
+    await catalog.setContent(
+      '<body data-controls="true" data-recording="yes"><div id="app"></div></body>',
+    );
+    await catalog.addScriptTag({
+      content: await agentScript("narration-agent.tsx"),
+      type: "module",
+    });
+    await catalog.waitForSelector("text/Переозвучить текст");
+    await catalog.waitForSelector("text/Запись · Puck · 2.50 с");
+    await catalog.waitForSelector("text/Новый голос · Kore");
+    await catalog.locator("text/Голос диктора").click();
+    assert.deepEqual(await act("Настроить для варианта"), {
+      ok: true,
+      requests: [{ mode: "custom" }],
+    });
+    await catalog.waitForSelector("text/Инструкция диктору");
+    assert.equal(await catalog.$('input[type="password"]'), null);
+    assert.deepEqual(await act("Вернуть настройки студии"), {
+      ok: true,
+      requests: [{ mode: "custom" }, { mode: "inherit" }],
+    });
+    await catalog.waitForSelector("text/Настроить для варианта");
+  } finally {
+    await catalog.close();
+  }
+
   const page = await browser.newPage();
   page.setDefaultTimeout(12000);
   const content = await agentScript("narration-agent.tsx");
@@ -1492,6 +1606,28 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       );
       await page.locator(submit).click();
       await active(sampleVariant);
+      async function openVoice() {
+        await page.locator(`${sidebar} button[aria-label="Файлы проекта"]`).click();
+        await page.locator("text/narration.md").click();
+        await page.locator("text/Голос диктора").click();
+      }
+      async function closeVoice() {
+        await page.locator('[data-open] > header button[aria-label="Закрыть документ"]').click();
+        await page.waitForSelector('[role="dialog"]', { hidden: true });
+        if (await page.$(sidePanel)) await page.keyboard.press("Escape");
+      }
+      async function chooseVoice(value: string) {
+        await page.locator('input[placeholder="Выберите или введите голос"]').fill(value);
+        await page.keyboard.press("Escape");
+        await page.locator("text/Сохранить для варианта").click();
+        await page.waitForSelector(`text/Вариант · ${value} ·`);
+        await closeVoice();
+      }
+      await openVoice();
+      await page.locator("text/Настроить для варианта").click();
+      await page.locator('[aria-label="Провайдер озвучки"]').click();
+      await page.locator("text/PolzaAI").click();
+      await chooseVoice("alloy");
       await page.waitForSelector('[role="dialog"]', { hidden: true });
       await page.locator(variantTrigger).click();
       await clickMenuItem("Дублировать");
@@ -1501,6 +1637,16 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
       await active(sampleCopy);
       await page.waitForSelector('[role="dialog"]', { hidden: true });
 
+      await openVoice();
+      await page.waitForSelector("text/Вариант · alloy ·");
+      await chooseVoice("ash");
+      await page.locator(`header button[title="${sampleVariant}"]`).click();
+      await active(sampleVariant);
+      await openVoice();
+      await page.waitForSelector("text/Вариант · alloy ·");
+      await closeVoice();
+      await page.locator(`header button[title="${sampleCopy}"]`).click();
+      await active(sampleCopy);
       const switching = holdRequest();
       variantGates.open = switching.wait;
       try {
@@ -1528,6 +1674,9 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
         visible: true,
       });
       assert.ok(displayed);
+      await openVoice();
+      await page.waitForSelector("text/Вариант · ash ·");
+      await closeVoice();
       await page.locator(variantTrigger).click();
       await clickMenuItem("Переименовать");
       await page.locator(variantName).fill(renamedCopy);

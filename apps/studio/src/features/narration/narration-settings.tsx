@@ -12,13 +12,15 @@ import {
 } from "@ui-sdk/react/autocomplete";
 import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { ChevronDown, Volume2 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { apiRequest } from "@/shared/api/request";
 import type { paths } from "@/shared/api/schema.generated";
 import { ActionButton } from "@/shared/ui/action-button";
 import { StudioSelect } from "@/shared/ui/studio-select";
 
+import { VoiceSamples } from "./voice-samples";
+import type { VariantVoice } from "./variant-voice";
 const path = "/narration/settings";
 const checkPath = `${path}/check`;
 type Settings = paths[typeof path]["get"]["responses"][200]["content"]["application/json"];
@@ -28,24 +30,33 @@ type Provider = Settings["provider"];
 
 const fieldClass = "min-h-9 w-full rounded-md border border-edge bg-canvas px-2.5 text-sm text-ink";
 
-export function NarrationSettings() {
+type VariantEditor = {
+  effective: VariantVoice["effective"];
+  disabled: boolean;
+  setDirty: (dirty: boolean) => void;
+  save: (change: {
+    mode: "custom";
+    settings: { provider: Provider; model: string; voice: string; instructions?: string };
+  }) => Promise<boolean>;
+};
+export function NarrationSettings({ variant }: { variant?: VariantEditor }) {
   const keyStatusId = useId();
-  const samplePlayer = useRef<HTMLAudioElement>(null);
   const [settings, setSettings] = useState<Settings>();
-  const [provider, setProvider] = useState<Provider>();
-  const [model, setModel] = useState<string>();
-  const [voice, setVoice] = useState<string>();
-  const [instructions, setInstructions] = useState<string>();
+  const [provider, setProvider] = useState<Provider | undefined>(variant?.effective.provider);
+  const [model, setModel] = useState<string | undefined>(variant?.effective.model);
+  const [voice, setVoice] = useState<string | undefined>(variant?.effective.voice);
+  const [instructions, setInstructions] = useState<string | undefined>(
+    variant ? (variant.effective.instructions ?? "") : undefined,
+  );
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [checking, setChecking] = useState<"check" | "listen">();
+  const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<CheckedVoice>();
   const [saved, setSaved] = useState<"settings" | "key" | "removed">();
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const sample = checked?.audioBase64;
 
   useEffect(() => {
     let active = true;
@@ -61,12 +72,6 @@ export function NarrationSettings() {
       active = false;
     };
   }, [attempt]);
-
-  useEffect(() => {
-    if (!sample) return;
-    const player = samplePlayer.current;
-    return () => player?.pause();
-  }, [sample]);
 
   if (!settings)
     return error ? (
@@ -102,6 +107,7 @@ export function NarrationSettings() {
   const modelId = selectedModel.trim();
   const current = configured.models.find(({ id }) => id === (modelId || configured.defaultModel));
   const voiceOptions = current?.voices;
+  const supportsInstructions = current?.capabilities.instructions ?? gemini;
   const replacement = modelId === configured.model ? configured.replacementModel : undefined;
   const replacementVoice =
     modelId === configured.model && selectedVoice === configured.voice
@@ -111,7 +117,7 @@ export function NarrationSettings() {
     selectedVoice.trim() &&
     voiceOptions?.length &&
     !voiceOptions.some(({ id }) => id === selectedVoice.trim());
-  const busy = saving || refreshing || Boolean(checking);
+  const busy = variant?.disabled || saving || refreshing || Boolean(checking);
 
   async function refreshCatalog() {
     if (busy) return;
@@ -139,13 +145,13 @@ export function NarrationSettings() {
       : undefined;
   const newKey = apiKey.trim();
   const hasKey = Boolean(newKey || configured.hasKey);
-  const formValues = {
+  const voiceValues = {
     provider: selectedProvider,
     model: selectedModel,
     voice: selectedVoice,
-    instructions: gemini ? selectedInstructions : undefined,
-    apiKey: newKey || undefined,
+    instructions: supportsInstructions ? selectedInstructions : undefined,
   };
+  const formValues = { ...voiceValues, apiKey: newKey || undefined };
   const keyStatus = newKey
     ? "Новый ключ ещё не сохранён"
     : configured.keySource === "local"
@@ -160,6 +166,10 @@ export function NarrationSettings() {
     setSaved(undefined);
     setError("");
     try {
+      if (variant) {
+        if (await variant.save({ mode: "custom", settings: voiceValues })) setSaved("settings");
+        return;
+      }
       const updated = await apiRequest<Settings>(path, "PUT", {
         ...formValues,
         removeKey: removeKey || undefined,
@@ -180,27 +190,27 @@ export function NarrationSettings() {
     }
   }
 
-  async function check(mode: "check" | "listen") {
+  async function check() {
     if (busy) return;
-    setChecking(mode);
+    setChecking(true);
     setChecked(undefined);
     setError("");
     try {
       setChecked(
         await apiRequest<CheckedVoice>(checkPath, "POST", {
           ...formValues,
-          includeAudio: mode === "listen" || undefined,
         }),
       );
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Сбой проверки озвучки.");
     } finally {
-      setChecking(undefined);
+      setChecking(false);
     }
   }
 
   function changeVoice(value: string) {
     setError("");
+    variant?.setDirty(true);
     setVoice(value);
     setSaved(undefined);
     setChecked(undefined);
@@ -215,7 +225,7 @@ export function NarrationSettings() {
       className="rounded-xl border border-edge bg-canvas/40 p-4"
     >
       <fieldset disabled={busy} className="grid min-w-0 gap-4">
-        <legend className="mb-4 text-base font-semibold">Озвучка</legend>
+        {!variant && <legend className="mb-4 text-base font-semibold">Озвучка</legend>}
         <div className="grid gap-1 text-xs text-subtle">
           <span>Провайдер</span>
           <StudioSelect
@@ -224,6 +234,7 @@ export function NarrationSettings() {
             value={selectedProvider}
             options={providers}
             onChange={(value) => {
+              variant?.setDirty(true);
               setProvider(value);
               setRemoving(false);
               setModel(undefined);
@@ -236,79 +247,81 @@ export function NarrationSettings() {
             }}
           />
         </div>
-        <div className="grid gap-1.5">
-          <label className="grid gap-1 text-xs text-subtle">
-            API-ключ
-            <Input
-              aria-describedby={keyStatusId}
-              className={fieldClass}
-              type="password"
-              autoComplete="off"
-              data-agent-secret
-              maxLength={2048}
-              value={apiKey}
-              placeholder={
-                configured.hasKey ? "Введите новый ключ для замены" : "Введите ключ провайдера"
-              }
-              onValueChange={(value) => {
-                setError("");
-                setApiKey(value);
-                setRemoving(false);
-                setSaved(undefined);
-                setChecked(undefined);
-              }}
-            />
-          </label>
-          <p
-            id={keyStatusId}
-            role="status"
-            className={`flex items-center gap-1.5 text-xs font-medium ${configured.hasKey && !newKey ? "text-success" : "text-subtle"}`}
-          >
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
-            {keyStatus}
-          </p>
-          {gemini && (
-            <p className="text-xs text-subtle">
-              <a
-                className="text-focus underline"
-                href="https://aistudio.google.com/apikey"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Получить ключ в Google AI Studio
-              </a>{" "}
-              или задать GEMINI_API_KEY в окружении. Оставьте поле пустым, чтобы сохранить текущий
-              ключ.
+        {!variant && (
+          <div className="grid gap-1.5">
+            <label className="grid gap-1 text-xs text-subtle">
+              API-ключ
+              <Input
+                aria-describedby={keyStatusId}
+                className={fieldClass}
+                type="password"
+                autoComplete="off"
+                data-agent-secret
+                maxLength={2048}
+                value={apiKey}
+                placeholder={
+                  configured.hasKey ? "Введите новый ключ для замены" : "Введите ключ провайдера"
+                }
+                onValueChange={(value) => {
+                  setError("");
+                  setApiKey(value);
+                  setRemoving(false);
+                  setSaved(undefined);
+                  setChecked(undefined);
+                }}
+              />
+            </label>
+            <p
+              id={keyStatusId}
+              role="status"
+              className={`flex items-center gap-1.5 text-xs font-medium ${configured.hasKey && !newKey ? "text-success" : "text-subtle"}`}
+            >
+              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+              {keyStatus}
             </p>
-          )}
-          {configured.keySource === "local" &&
-            !newKey &&
-            (removing ? (
-              <div className="flex flex-wrap gap-2">
-                <p className="text-xs text-subtle">
-                  Studio удалит локальный ключ {configured.label} и сохранит выбранные настройки.
-                  Если в окружении есть ключ, Studio будет использовать его.
-                </p>
-                <ActionButton
-                  className="text-xs text-danger"
-                  data-agent-confirm="Удаляет ключ и сохраняет настройки озвучки"
-                  onClick={() => save(true)}
+            {gemini && (
+              <p className="text-xs text-subtle">
+                <a
+                  className="text-focus underline"
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noreferrer"
                 >
-                  Подтвердить удаление
+                  Получить ключ в Google AI Studio
+                </a>{" "}
+                или задать GEMINI_API_KEY в окружении. Оставьте поле пустым, чтобы сохранить текущий
+                ключ.
+              </p>
+            )}
+            {configured.keySource === "local" &&
+              !newKey &&
+              (removing ? (
+                <div className="flex flex-wrap gap-2">
+                  <p className="text-xs text-subtle">
+                    Studio удалит локальный ключ {configured.label} и сохранит выбранные настройки.
+                    Если в окружении есть ключ, Studio будет использовать его.
+                  </p>
+                  <ActionButton
+                    className="text-xs text-danger"
+                    data-agent-confirm="Удаляет ключ и сохраняет настройки озвучки"
+                    onClick={() => save(true)}
+                  >
+                    Подтвердить удаление
+                  </ActionButton>
+                  <ActionButton className="text-xs" onClick={() => setRemoving(false)}>
+                    Отмена
+                  </ActionButton>
+                </div>
+              ) : (
+                <ActionButton
+                  className="justify-self-start text-xs"
+                  onClick={() => setRemoving(true)}
+                >
+                  Удалить ключ
                 </ActionButton>
-                <ActionButton className="text-xs" onClick={() => setRemoving(false)}>
-                  Отмена
-                </ActionButton>
-              </div>
-            ) : (
-              <ActionButton
-                className="justify-self-start text-xs"
-                onClick={() => setRemoving(true)}
-              >
-                Удалить ключ
-              </ActionButton>
-            ))}
-        </div>
+              ))}
+          </div>
+        )}
         <div className="grid gap-1.5 text-xs text-subtle">
           <CatalogField
             label="Модель озвучки"
@@ -349,7 +362,7 @@ export function NarrationSettings() {
           </div>
         </div>
         <div className="grid gap-1.5 text-xs text-subtle">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+          <VoiceSamples params={formValues} voices={voiceOptions} onChoose={changeVoice}>
             {voiceOptions?.length ? (
               <CatalogField
                 key={selectedProvider + "/" + modelId}
@@ -372,16 +385,7 @@ export function NarrationSettings() {
                 />
               </label>
             )}
-            <ActionButton
-              aria-label="Послушать выбранный голос"
-              disabled={!hasKey || Boolean(checking)}
-              onClick={() => check("listen")}
-              className="gap-1.5 px-2.5 text-xs"
-            >
-              <Volume2 className="size-4 shrink-0" aria-hidden="true" />
-              <span>{checking === "listen" ? "Готовим…" : "Послушать"}</span>
-            </ActionButton>
-          </div>
+          </VoiceSamples>
           {(replacementVoice || Boolean(missingVoice)) && (
             <div className="grid justify-items-start gap-1">
               <p>
@@ -397,16 +401,7 @@ export function NarrationSettings() {
               )}
             </div>
           )}
-          {sample && (
-            <audio
-              ref={samplePlayer}
-              aria-label="Пример выбранного голоса"
-              className="mt-1 w-full"
-              src={`data:${checked?.audioMime ?? "audio/mpeg"};base64,${sample}`}
-              controls
-              autoPlay
-            />
-          )}
+
           {modelPage && (
             <a
               className="w-fit text-focus underline"
@@ -418,7 +413,7 @@ export function NarrationSettings() {
             </a>
           )}
         </div>
-        {gemini && (
+        {supportsInstructions && (
           <div className="grid gap-1.5 text-xs text-subtle">
             <label className="grid gap-1">
               Инструкция диктору
@@ -430,6 +425,7 @@ export function NarrationSettings() {
                 value={selectedInstructions}
                 onValueChange={(value) => {
                   setError("");
+                  variant?.setDirty(true);
                   setInstructions(value);
                   setSaved(undefined);
                   setChecked(undefined);
@@ -437,24 +433,29 @@ export function NarrationSettings() {
               />
             </label>
             <p>Инструкция задаёт манеру чтения и не входит в текст диктора.</p>
-            <p>
-              Подключение проверяется без синтеза. Прослушивание образца расходует квоту Gemini.
-            </p>
           </div>
+        )}
+        {current?.capabilities.audioTags && (
+          <p className="text-xs text-subtle">
+            В тексте диктора можно указать интонацию или паузу в квадратных скобках, например
+            [pause].
+          </p>
         )}
         <div className="flex flex-wrap items-center gap-3 border-t border-edge pt-4">
           <ActionButton intent="primary" type="submit" disabled={busy || removing}>
-            {saving ? "Сохраняем…" : "Сохранить настройки"}
+            {saving ? "Сохраняем…" : variant ? "Сохранить для варианта" : "Сохранить настройки"}
           </ActionButton>
-          <ActionButton onClick={() => check("check")} disabled={Boolean(checking) || !hasKey}>
-            {gemini
-              ? checking === "check"
-                ? "Проверяем подключение…"
-                : "Проверить подключение"
-              : checking === "check"
-                ? "Проверяем озвучку…"
-                : "Проверить ключ"}
-          </ActionButton>
+          {!variant && (
+            <ActionButton onClick={() => check()} disabled={Boolean(checking) || !hasKey}>
+              {gemini
+                ? checking
+                  ? "Проверяем подключение…"
+                  : "Проверить подключение"
+                : checking
+                  ? "Проверяем озвучку…"
+                  : "Проверить ключ"}
+            </ActionButton>
+          )}
           {saved && (
             <p role="status" className="text-sm text-success">
               {saved === "removed"
@@ -465,7 +466,7 @@ export function NarrationSettings() {
             </p>
           )}
         </div>
-        {checked && !sample && (
+        {checked && (
           <p role="status" className="wrap-anywhere text-sm text-success">
             {checked.verification === "connection" ? (
               "Есть доступ к API Gemini. Синтез речи не проверялся."
