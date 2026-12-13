@@ -1,8 +1,8 @@
 "use client";
-import { RecordingCheck } from "./recording-check";
-import { FragmentList } from "./fragment-list";
-import { Pronunciation } from "./pronunciation";
-
+import { RecordingReview } from "./recording/recording-review";
+import { useNarrationAction } from "./use-narration-action";
+import { FragmentList } from "./assembly/fragment-list";
+import { Pronunciation } from "./settings/pronunciation";
 import {
   Accordion,
   AccordionHeader,
@@ -12,21 +12,16 @@ import {
 } from "@ui-sdk/react/accordion";
 import { Input } from "@ui-sdk/react/input";
 import { AudioLines, ChevronDown, Mic, Upload } from "lucide-react";
-import { useEffect, useRef, useState, useEffectEvent } from "react";
-import { apiRequest } from "@/shared/api/request";
-import type { paths } from "@/shared/api/schema.generated";
-import { projectFileUrl, type OpenProject } from "@/shared/api/projects";
+import { useState } from "react";
+import { type OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { FileDropField } from "@/shared/ui/file-drop-field";
-
-import { JobPanel, type ResumeOptions, running, useNarrationJobs } from "./narration-jobs";
-import { VariantVoicePanel, useVariantVoice } from "./variant-voice";
-type Plan =
-  paths["/projects/{id}/narration/jobs/plan"]["post"]["responses"][200]["content"]["application/json"];
-type Transcript =
-  paths["/projects/{id}/narration/transcribe"]["post"]["responses"][200]["content"]["application/json"];
-type Recording =
-  paths["/projects/{id}/narration/pending"]["get"]["responses"][200]["content"]["application/json"];
+import { useRecording } from "./recording/use-recording";
+import { AssemblyProgress } from "./assembly/assembly-progress";
+import { useAssembly } from "./assembly/use-assembly";
+import { useNarrationJobs } from "./assembly/use-narration-jobs";
+import { VariantVoicePanel } from "./settings/variant-voice";
+import { useVariantVoice } from "./settings/use-variant-voice";
 
 export function NarrationControls({
   showFragments,
@@ -49,36 +44,9 @@ export function NarrationControls({
 }) {
   const [dirty, setDirty] = useState(false);
   const [dictionaryDirty, setDictionaryDirty] = useState(false);
-  const [file, setFile] = useState<File>();
-  const [speed, setSpeed] = useState("1");
-  const invalidSpeed = !(Number(speed) >= 0.75 && Number(speed) <= 1.5);
-  const durationRef = useRef<HTMLInputElement>(null);
-  const [duration, setDuration] = useState("");
-  const [pending, setPending] = useState("");
-  const [plan, setPlan] = useState<Plan>();
-  const [sections, setSections] = useState(["audio"]);
-  const planRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (plan) planRef.current?.scrollIntoView({ block: "nearest" });
-  }, [plan]);
-  const [force, setForce] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
 
   const [target, setTarget] = useState<string>();
-  const [recording, setRecording] = useState<Recording>();
-  const [recognized, setRecognized] = useState<{
-    transcript: Transcript;
-    revision: string;
-    source?: string;
-  }>();
-  const transcript =
-    recognized?.revision === project.revision && recognized.source === recording?.source
-      ? recognized.transcript
-      : undefined;
 
-  const [refresh, setRefresh] = useState(0);
-  const [loadError, setLoadError] = useState("");
   const path = "/projects/" + project.projectId + "/narration";
   const speaker = useVariantVoice(path, visible, project.revision);
   const jobs = useNarrationJobs(
@@ -88,172 +56,43 @@ export function NarrationControls({
       : (project.name ?? "Озвучка"),
     visible,
   );
-  const published = useEffectEvent(() => {
-    onUpdated(project);
-    setRefresh((n) => n + 1);
-    setRecognized(undefined);
+
+  const action = useNarrationAction();
+  const { pending, error, message, setError, setPending } = action;
+  const { file, setFile, review, importFile, refreshRecording } = useRecording({
+    action,
+    path,
+    project,
+    visible,
+    dirty,
+    publishedJob: jobs.published,
+    onUpdated,
   });
-  useEffect(() => {
-    if (jobs.published) published();
-  }, [jobs.published]);
-  const unfinished =
-    recording?.pending?.jobId && jobs.jobs?.some((job) => job.id === recording.pending?.jobId)
-      ? null
-      : recording?.pending;
-  const assembly = { speed: Number(speed), ...(duration && { duration: Number(duration) }) };
-  const cannotStart =
-    dirty ||
-    invalidSpeed ||
-    Boolean(pending) ||
-    speaker.saving ||
-    speaker.dirty ||
-    dictionaryDirty ||
-    jobs.active;
+  const state = useAssembly({
+    path,
+    visible,
+    revision: project.revision,
+    dirty,
+    dictionaryDirty,
+    speaker,
+    jobs,
 
-  useEffect(() => {
-    if (!visible) {
-      setRecording(undefined);
-      return;
-    }
-    let active = true;
-    setLoadError("");
-    void apiRequest<Recording>(path + "/pending").then(
-      (result) => {
-        if (active) setRecording(result);
-      },
-      (problem: Error) => {
-        if (active) {
-          setRecording(undefined);
-          setLoadError(problem.message);
-        }
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [visible, project.revision, path, refresh]);
-
-  useEffect(() => {
-    if (dirty && recognized) setRecognized(undefined);
-  }, [dirty, recognized]);
-
-  async function transcribe(allowRecognition: boolean) {
-    setError("");
-    setMessage("");
-    setPending("Проверяем запись…");
-    try {
-      setRecognized({
-        revision: project.revision,
-        source: recording?.source,
-        transcript: await apiRequest<Transcript>(path + "/transcribe", "POST", {
-          mode: "words",
-          ...(allowRecognition && { allowRecognition }),
-        }),
-      });
-      setRefresh((count) => count + 1);
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Не удалось распознать речь.");
-    } finally {
-      setPending("");
-    }
-  }
-
-  useEffect(
-    () => setPlan(undefined),
-    [visible, project.revision, duration, speed, dirty, dictionaryDirty, speaker.voice],
-  );
-  async function prepare(newTake = false) {
-    setError("");
-    setMessage("");
-    if (cannotStart) return;
-    setSections(["audio"]);
-    setPending("Считаем фрагменты…");
-    setForce(newTake);
-    setPlan(undefined);
-    try {
-      setPlan(
-        await apiRequest<Plan>(path + "/jobs/plan", "POST", {
-          force: newTake,
-          ...assembly,
-        }),
-      );
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Не удалось подготовить озвучку.");
-    } finally {
-      setPending("");
-    }
-  }
-
-  async function start() {
-    if (!plan || cannotStart) return;
-    setPending("Запускаем озвучку…");
-    setPlan(undefined);
-    try {
-      await jobs.submit(path + "/jobs", {
-        force,
-        fingerprint: plan.fingerprint,
-        ...assembly,
-      });
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Не удалось запустить озвучку.");
-      void jobs.reload();
-    } finally {
-      setPending("");
-      setRefresh((count) => count + 1);
-    }
-  }
-
-  async function changeJob(
-    id: string,
-    action: "cancel" | "resume" | "apply" | "delete",
-    options: ResumeOptions = { allowUncertain: false },
-  ) {
-    setError("");
-    setMessage("");
-    setPlan(undefined);
-    setPending("Обновляем сборку…");
-    try {
-      if (action === "delete") await jobs.remove(id);
-      else
-        await jobs.submit(path + "/jobs/" + id + "/" + action, action === "resume" ? options : {});
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Сбой озвучки.");
-    } finally {
-      setPending("");
-      setRefresh((count) => count + 1);
-    }
-  }
-
-  async function run(operation: "import" | "retry-timing") {
-    setPending(
-      operation === "retry-timing"
-        ? "Синхронизируем сохранённую запись…"
-        : "Подготавливаем озвучку…",
-    );
-    setError("");
-    setMessage("");
-    const body = new FormData();
-    if (file) body.set("file", file);
-    const query =
-      duration && operation !== "retry-timing" ? `?duration=${encodeURIComponent(duration)}` : "";
-    try {
-      const result = await apiRequest<OpenProject>(
-        path + "/" + operation + query,
-        "POST",
-        operation === "import" ? body : undefined,
-      );
-      setRecording(undefined);
-      setRecognized(undefined);
-      onUpdated(result);
-      setMessage("Озвучка подключена к композиции.");
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Сбой озвучки.");
-    } finally {
-      setRefresh((count) => count + 1);
-      setPending("");
-    }
-  }
-
+    action,
+    refreshRecording,
+  });
+  const {
+    assembly,
+    speed,
+    setSpeed,
+    duration,
+    durationRef,
+    setDuration,
+    invalidSpeed,
+    cannotStart,
+    sections,
+    setSections,
+    prepare,
+  } = state;
   const documentPanel = renderDocument?.(
     <FragmentList
       target={target}
@@ -267,10 +106,7 @@ export function NarrationControls({
       onPending={setPending}
       assembly={assembly}
       prepare={() => prepare()}
-      onChange={() => {
-        setPlan(undefined);
-        setSections(["audio"]);
-      }}
+      onChange={state.fragmentsChanged}
     />,
     setDirty,
   );
@@ -322,7 +158,7 @@ export function NarrationControls({
               </label>
               <ActionButton
                 disabled={!file || Boolean(pending) || jobs.active}
-                onClick={() => run("import")}
+                onClick={() => importFile(duration)}
               >
                 <Upload aria-hidden="true" className="size-4" /> Импортировать
               </ActionButton>
@@ -362,126 +198,28 @@ export function NarrationControls({
               вставьте <code>[pause:1.5]</code> и сохраните текст. Автоподгонка ускоряет речь до
               1,15×.
             </p>
-            {jobs.error && (
-              <div className="sm:col-span-2">
-                <p role="alert" className="text-danger">
-                  {jobs.error}
-                </p>
-                <ActionButton onClick={jobs.reload}>Обновить список сборок</ActionButton>
-              </div>
-            )}
-            {plan && (
-              <div
-                ref={planRef}
-                className="grid gap-2 sm:col-span-2 border-t border-edge pt-3 text-sm"
-              >
-                <p className="font-semibold">
-                  {force ? "Новый дубль" : "Озвучка"} по сохранённому тексту · {plan.characters}{" "}
-                  знаков
-                </p>
-                <p>
-                  Готово {plan.readyFragments} из {plan.totalFragments} · новых {plan.newFragments}
-                </p>
-                {plan.newFragments > 0 && (
-                  <p className="text-subtle">
-                    Синтез новых фрагментов расходует квоту провайдера и может быть платным.
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  <ActionButton
-                    intent="primary"
-                    data-agent-confirm={plan.newFragments ? "Возможна оплата синтеза" : undefined}
-                    disabled={cannotStart}
-                    onClick={start}
-                  >
-                    Запустить озвучку
-                  </ActionButton>
-                  <ActionButton onClick={() => setPlan(undefined)}>Отмена</ActionButton>
-                </div>
-              </div>
-            )}
-            {jobs.jobs?.map((job) => {
-              const panel = (
-                <JobPanel
-                  key={job.id}
-                  job={job}
-                  path={path + "/jobs"}
-                  disabled={
-                    (job.status === "stale" && Boolean(speaker.dirty || speaker.saving)) ||
-                    Boolean(pending) ||
-                    Boolean(jobs.active && !running(job))
-                  }
-                  showFragments={showFragments}
-                  editText={editText}
-                  changeDuration={() => {
-                    durationRef.current?.focus();
-                    durationRef.current?.select();
-                  }}
-                  run={(action, options) => changeJob(job.id, action, options)}
-                  prepare={() => prepare()}
-                />
-              );
-              return job.status === "completed" ? (
-                <details key={job.id} className="sm:col-span-2 text-sm">
-                  <summary className="cursor-pointer">
-                    {job.fragment ? "Дубль" : job.kind === "clip" ? "Реплика из чата" : "Дорожка"} ·{" "}
-                    {job.duration.toFixed(1)} с · {new Date(job.createdAt).toLocaleString("ru-RU")}
-                  </summary>
-                  {panel}
-                </details>
-              ) : (
-                panel
-              );
-            })}
-            {loadError && (
-              <div className="sm:col-span-2 text-sm text-danger">
-                <p role="alert">{loadError}</p>
-                <ActionButton onClick={() => setRefresh((count) => count + 1)}>
-                  Обновить сведения о записи
-                </ActionButton>
-              </div>
-            )}
-            {unfinished && (
-              <div className="grid gap-2 sm:col-span-2 border-t border-edge pt-3 text-sm">
-                <p className="font-semibold">
-                  WAV сохранён отдельно · {unfinished.duration.toFixed(2)} с
-                </p>
-                <p className="text-subtle">
-                  {unfinished.message} Синхронизацию можно повторить без нового синтеза. Если нет
-                  готовых меток, отправим запись провайдеру. Распознавание может быть платным.
-                </p>
-                <audio
-                  aria-label="Запись без синхронизации"
-                  controls
-                  preload="none"
-                  className="w-full"
-                  src={projectFileUrl(project.previewUrl, unfinished.file)}
-                />
-                <ActionButton
-                  className="justify-self-start"
-                  disabled={Boolean(pending) || jobs.active}
-                  data-agent-confirm="Распознавание может быть платным"
-                  onClick={() => run("retry-timing")}
-                >
-                  Повторить синхронизацию
-                </ActionButton>
-              </div>
-            )}
-            {recording && (recording.hasTranscript || recording.canTranscribe) && (
-              <RecordingCheck
-                key={project.revision + recording.source}
-                recording={recording}
-                previewUrl={project.previewUrl}
-                transcript={transcript}
-                disabled={Boolean(cannotStart)}
-                check={transcribe}
-                rerecord={(fragment) => {
-                  if (!fragment) return prepare(true);
-                  setTarget(fragment);
-                  showFragments();
-                }}
-              />
-            )}
+
+            <AssemblyProgress
+              state={state}
+              path={path}
+              jobs={jobs}
+              speakerBusy={speaker.dirty || speaker.saving}
+              pending={pending}
+              showFragments={showFragments}
+              editText={editText}
+            />
+
+            <RecordingReview
+              review={review}
+              project={project}
+              jobs={jobs}
+              cannotStart={Boolean(cannotStart)}
+              rerecord={(fragment) => {
+                if (!fragment) return prepare(true);
+                setTarget(fragment);
+                showFragments();
+              }}
+            />
           </AccordionPanel>
         </AccordionItem>
       </Accordion>
