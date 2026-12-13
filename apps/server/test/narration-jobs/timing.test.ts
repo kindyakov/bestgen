@@ -11,6 +11,59 @@ import {
   withNarrationFixture,
 } from "./fixture";
 
+test("voice samples and recording recognition share the provider's two request slots", async () => {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let started = 0;
+  let active = 0;
+  let peak = 0;
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const { model } = await new Request(input, init).json();
+      active++;
+      peak = Math.max(peak, active);
+      if (++started === 2) entered.resolve();
+      await release.promise;
+      active--;
+      return model === "gemini-transcribe-1" ? wordsResponse(["First"]) : speechResponse();
+    }, { preconnect: fetch.preconnect }),
+  );
+  try {
+    await withNarrationFixture(async ({ path }) => {
+      const form = new FormData();
+      form.append("file", new File([wrapNarrationPcm(new Uint8Array(48_000)).bytes], "voice.wav"));
+      const imported = await api.request(path.replace(/jobs$/, "import"), {
+        method: "POST",
+        body: form,
+      });
+      expect(imported.status).toBe(200);
+      const sample = (text: string) => post("/narration/settings/sample", {
+        provider: "gemini",
+        model: "gemini-3.8-flash-tts",
+        voice: "Puck",
+        text,
+        allowSynthesis: true,
+      });
+      const samples = [sample("First sample."), sample("Second sample.")];
+      await entered.promise;
+      const recognition = post(path.replace(/jobs$/, "transcribe"), {
+        mode: "text",
+        allowRecognition: true,
+      });
+      await Bun.sleep(100);
+      release.resolve();
+      expect((await Promise.all([...samples, recognition])).map(({ status }) => status)).toEqual([
+        200, 200, 200,
+      ]);
+      expect(started).toBe(3);
+      expect(peak).toBe(2);
+    });
+  } finally {
+    release.resolve();
+    transport.mockRestore();
+  }
+});
+
 test("checks only with consent and reuses timestamped recognition for discrepancies", async () => {
   const transport = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(

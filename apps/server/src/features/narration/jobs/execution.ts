@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { readBriefField } from "../../video-brief/brief.service";
 import { geminiDialogue } from "../providers/adapters/gemini";
 import { NarrationTimingIssue } from "../timing/assembly";
+import { speechWords } from "../timing/cues";
 import {
   assembleNarrationFragments,
   inspectNarrationFragments,
@@ -60,13 +61,7 @@ export async function generateJobAudio(
     recognize:
       allowPauseRecognition && settings?.token
         ? (audio: Uint8Array<ArrayBuffer>, extension: "mp3" | "wav") =>
-            settings.adapter.transcribe({
-              token: settings.token!,
-              audio,
-              extension,
-              fetcher,
-              signal,
-            })
+            speechWords(audio, fetcher, settings, signal, extension)
         : undefined,
     sourceOnly,
   };

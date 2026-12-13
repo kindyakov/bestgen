@@ -1,5 +1,6 @@
 import { speechProviderForSettings, type NarrationSettingsInput } from "./settings/studio";
 import { synthesizeSpeech } from "./synthesis";
+import { scheduleNarrationRequest } from "./queue";
 
 export async function checkNarrationSettings(
   { includeAudio, ...input }: NarrationSettingsInput & { includeAudio?: boolean },
@@ -20,7 +21,9 @@ export async function checkNarrationSettings(
     await adapter.checkConnection(model, { token, fetcher, signal: timeout });
     return { model, voice, verification: "connection" as const };
   }
-  const audio = await synthesizeSpeech("Проверка озвучки.", fetcher, settings, timeout);
+  const audio = await scheduleNarrationRequest(settings.id, timeout, () =>
+    synthesizeSpeech("Проверка озвучки.", fetcher, settings, timeout),
+  );
   const audioMime: "audio/wav" | "audio/mpeg" =
     audio.extension === "wav" ? "audio/wav" : "audio/mpeg";
   return {

@@ -1,5 +1,6 @@
 import type { TimedWord } from "../providers/adapters/contract";
 import { speechProvider } from "../providers/settings/studio";
+import { scheduleNarrationRequest } from "../providers/queue";
 export async function speechWords(
   audio: Uint8Array<ArrayBuffer>,
   fetcher: typeof fetch = fetch,
@@ -7,9 +8,11 @@ export async function speechWords(
   signal?: AbortSignal,
   extension?: "wav" | "mp3",
 ) {
-  const { adapter, token } = settings ?? (await speechProvider());
+  const { id, adapter, token } = settings ?? (await speechProvider());
   if (!token) throw new Error(`Укажите API-ключ ${adapter.name} в настройках озвучки.`);
-  return adapter.transcribe({ token, audio, extension, fetcher, signal });
+  return scheduleNarrationRequest(id, signal, () =>
+    adapter.transcribe({ token, audio, extension, fetcher, signal }),
+  );
 }
 
 export function speechTokens(text: string) {

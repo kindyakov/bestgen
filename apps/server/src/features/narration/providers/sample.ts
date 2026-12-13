@@ -4,6 +4,7 @@ import { z } from "@hono/zod-openapi";
 import { writeProjectFile } from "../../projects/project-files";
 import { digest } from "../persistence/digests";
 import { synthesizeSpeech } from "./synthesis";
+import { scheduleNarrationRequest } from "./queue";
 import {
   narrationSettingsInput,
   settingsDirectory,
@@ -74,11 +75,9 @@ export async function playNarrationSample(
     task = (async () => {
       const cached = await loadSample(directory, file);
       if (cached) return { ...cached, cached: true };
-      const { bytes, extension } = await synthesizeSpeech(
-        text,
-        fetch,
-        settings,
-        AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+      const { bytes, extension } = await scheduleNarrationRequest(settings.id, requestSignal, () =>
+        synthesizeSpeech(text, fetch, settings, requestSignal),
       );
       const audio: SampleAudio = {
         audioBase64: Buffer.from(bytes).toString("base64"),

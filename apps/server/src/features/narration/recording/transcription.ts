@@ -4,6 +4,7 @@ import { publishedNarrationParts, publishedNarrationWords } from "./job-timing";
 import { loadPendingNarration, savedNarrationPath } from "../persistence/pending";
 import { narrationScript, spokenNarrationText } from "../fragments/script";
 import { narrationDiscrepancies } from "../timing/discrepancies";
+import { speechWords } from "../timing/cues";
 import { readSpeechWords, recognizeSpeechWords, storeSpeechWords } from "../timing/word-cache";
 import { speechProvider } from "../providers/settings/studio";
 import { requireNarrationLock } from "../persistence/variant";
@@ -81,16 +82,8 @@ export async function transcribeNarration(
         words = await storeSpeechWords(path, assembled);
       } else {
         if (!allowRecognition) throw new Error("Распознавание записи может расходовать квоту.");
-        const { token, adapter } = settings;
-        if (!token) throw new Error(`Укажите API-ключ ${adapter.name} в настройках озвучки.`);
         words = await recognizeSpeechWords(path, (audio) =>
-          adapter.transcribe({
-            audio,
-            extension: /\.mp3$/i.test(path) ? "mp3" : "wav",
-            token,
-            fetcher: fetch,
-            signal,
-          }),
+          speechWords(audio, fetch, settings, signal, /\.mp3$/i.test(path) ? "mp3" : "wav"),
         );
       }
     }
