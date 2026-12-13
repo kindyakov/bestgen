@@ -2938,6 +2938,7 @@ export interface paths {
         content: {
           "application/json": {
             allowPauseRecognition?: boolean;
+            allowTimingRecognition?: boolean;
             approvedSpeed?: number;
             allowUncertain?: boolean;
           };
@@ -4179,8 +4180,11 @@ export interface paths {
                 file: string;
                 duration: number;
                 message: string;
+                /** Format: uuid */
+                jobId?: string;
               } | null;
               canTranscribe: boolean;
+              hasTranscript: boolean;
               source?: string;
             };
           };
@@ -4251,6 +4255,7 @@ export interface paths {
           "application/json": {
             /** @enum {string} */
             mode: "text" | "words";
+            allowRecognition?: boolean;
           };
         };
       };
@@ -4267,6 +4272,14 @@ export interface paths {
                 word: string;
                 start: number;
                 end: number;
+              }[];
+              discrepancies?: {
+                /** @enum {string} */
+                kind: "missing" | "repeated" | "number";
+                start: number;
+                expected?: string;
+                actual?: string;
+                fragmentId?: string;
               }[];
             };
           };
@@ -5710,10 +5723,15 @@ export interface components {
         message: string;
         canRecognize: boolean;
       };
+      timingIssue?: {
+        message: string;
+        canRecognize: boolean;
+      };
       cancelling?: boolean;
     };
     NarrationJobInput: {
       allowPauseRecognition?: boolean;
+      allowTimingRecognition?: boolean;
       approvedSpeed?: number;
       duration?: number;
       speed?: number;

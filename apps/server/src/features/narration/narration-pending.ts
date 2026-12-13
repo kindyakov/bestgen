@@ -48,11 +48,15 @@ export function digest(data: string | Uint8Array) {
 }
 
 export async function savedNarration(folder: string, file: string) {
+  return readFile(await savedNarrationPath(folder, file));
+}
+
+export async function savedNarrationPath(folder: string, file: string) {
   const path = projectPath(folder, file);
   const resolved = projectPath(await realpath(folder), await realpath(path));
   const info = await lstat(resolved);
   if (!info.isFile() || !info.size) throw new Error("Сохранённая аудиозапись недоступна.");
-  return readFile(resolved);
+  return resolved;
 }
 
 export async function loadPendingNarration(folder: string, source: string) {
