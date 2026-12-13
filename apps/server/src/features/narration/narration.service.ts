@@ -217,7 +217,7 @@ async function narrationForTranscription(folder: string) {
   };
 }
 
-export async function pendingNarration(folder: string) {
+export async function pendingNarration(folder: string, variant = folder) {
   const { pending, source, settings, composition, selectedPending } =
     await narrationForTranscription(folder);
   const path = source && (await savedNarrationPath(folder, source).catch(() => undefined));
@@ -233,7 +233,7 @@ export async function pendingNarration(folder: string) {
     hasTranscript: Boolean(
       path &&
       ((await readSpeechWords(path)) ??
-        (await publishedNarrationWords(folder, composition, false, undefined, selectedPending))),
+        (await publishedNarrationWords(variant, composition, false, undefined, selectedPending))),
     ),
     source,
   };
@@ -244,8 +244,9 @@ export async function transcribeNarration(
   mode: "text" | "words",
   allowRecognition: boolean,
   signal: AbortSignal,
+  variant = folder,
 ) {
-  const { unlock } = requireNarrationLock(folder);
+  const { unlock } = requireNarrationLock(variant);
   try {
     const { source, settings, composition, selectedPending } =
       await narrationForTranscription(folder);
@@ -254,7 +255,7 @@ export async function transcribeNarration(
     let words = await readSpeechWords(path);
     if (!words) {
       const assembled = await publishedNarrationWords(
-        folder,
+        variant,
         composition,
         allowRecognition,
         signal,
@@ -279,7 +280,7 @@ export async function transcribeNarration(
     }
     const text = words.map(({ word }) => word).join(" ");
     if (mode === "text") return { text };
-    const parts = (await publishedNarrationParts(folder, composition)) ?? [
+    const parts = (await publishedNarrationParts(variant, composition)) ?? [
       {
         text: spokenNarrationText(
           narrationScript((await readBriefField(folder, "narration")).text).text,

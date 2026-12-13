@@ -1,7 +1,31 @@
 import { z } from "zod";
-import { listNarrationFragments } from "../narration/narration-jobs";
+import {
+  chooseNarrationTake,
+  createDraftNarrationTake,
+  createNarration,
+  listNarrationFragments,
+  listNarrationJobs,
+  narrationJobInput,
+  planNarrationJob,
+} from "../narration/narration-jobs";
+import { pendingNarration, transcribeNarration } from "../narration/narration.service";
+import {
+  narrationPronunciation,
+  pronunciationDictionary,
+  readPronunciationDictionary,
+  writePronunciationDictionary,
+} from "../narration/narration-storage";
+import {
+  narrationFragmentId,
+  narrationFragmentSelection,
+  narrationTakeInput,
+} from "../narration/narration-takes";
 import { narrationSettings } from "../narration/speech-provider";
-import { variantNarration } from "../narration/variant-narration";
+import {
+  saveVariantNarration,
+  variantNarration,
+  variantNarrationUpdate,
+} from "../narration/variant-narration";
 import type { TurnFile } from "./turn-files";
 
 export type AgentNarrationDraft = {
@@ -11,28 +35,98 @@ export type AgentNarrationDraft = {
   stagedAudio: Set<string>;
 };
 
+const assemblyOptions = narrationJobInput.omit({
+  force: true, fingerprint: true, allowTimingRecognition: true,
+});
+const recognition = z.object({ allowRecognition: z.boolean().optional() });
+
 export const narrationCommands = z.discriminatedUnion("operation", [
-  z.object({ operation: z.literal("settings") }),
-  z.object({ operation: z.literal("variant") }),
-  z.object({ operation: z.literal("fragments") }),
+  z.strictObject({ operation: z.literal("settings") }),
+  z.strictObject({ operation: z.literal("variant"), update: variantNarrationUpdate.optional() }),
+  z.strictObject({ operation: z.literal("recording") }),
+  z.strictObject({ operation: z.literal("fragments") }),
+  z.strictObject({ operation: z.literal("jobs") }),
+  z.strictObject({ operation: z.literal("pronunciation"), entries: pronunciationDictionary.optional() }),
+  narrationTakeInput.safeExtend({ operation: z.literal("take"), fragment: narrationFragmentId }).strict(),
+  narrationFragmentSelection.extend({ operation: z.literal("select"), fragment: narrationFragmentId }).strict(),
+  recognition.extend({ operation: z.literal("check"), mode: z.enum(["text", "words"]).optional() }).strict(),
+  assemblyOptions.extend({ operation: z.literal("plan") }).strict(),
+  assemblyOptions.extend({ operation: z.literal("assemble") }).strict(),
+  assemblyOptions.extend({ operation: z.literal("sync"), ...recognition.shape }).strict(),
+  z.strictObject({ operation: z.literal("export") }),
 ]);
 
+type Command = z.infer<typeof narrationCommands>;
+
 export function narrationInstructions(helper: string) {
-  return `Для работы с озвучкой используй bun "${helper}" --settings, --variant или --fragments.`;
+  return [
+    'Для озвучки по просьбе автора используй bun "' + helper + '" --settings, --variant, --recording, --fragments, --pronunciation или --jobs. Эти команды читают данные независимо.',
+    'Передавай другие операции в JSON-файле командой bun "' + helper + '" "<файл.json>". Поле operation задаёт действие.',
+    'variant с update меняет сохранённые настройки варианта. По умолчанию сохраняй выбор автора. Для отдельных реплик задай model, voice и instructions в {lines:[{id,text,model?,voice?,instructions?}]} только по задаче.',
+    'pronunciation с entries заменяет словарь варианта. Сохрани прежние записи и добавляй правило для нужного слова или уникальной фразы, если оно должно сработать в одном месте.',
+    'take принимает fragment из fragments, mode reuse или new и необязательный originalTake. select принимает fragment и take. Новый дубль создавай только по запросу автора. При неизвестном результате дай автору подтвердить повтор в Studio.',
+    'plan оценивает новые фрагменты. assemble собирает дорожку из готовых дублей с необязательными duration и speed. sync пересчитывает монтаж по data-bestgen-cue. check сверяет готовую речь. Платное распознавание через allowRecognition, распознавание для пауз через allowPauseRecognition и ускорение через approvedSpeed требуют согласия автора.',
+    'Для отдельных аудиоклипов бери возвращённые file и duration: размещай их в index.html как audio с уникальными id, относительным src, числовыми data-start, data-duration и подходящим data-track-index. В ответе дай ссылку на реальный файл с префиксом ./.',
+    'export ставит в очередь MP4 после применения правки. Выбирай операции и порядок по задаче автора.',
+  ].join("\n");
 }
 
 export function agentNarration(workspace: string, variantFolder: string, draft?: AgentNarrationDraft) {
   const inputs = draft ? workspace : variantFolder;
+  let exportRequested = false;
   return {
-    exportRequested: () => false,
-    async execute(input: z.infer<typeof narrationCommands>, _signal: AbortSignal) {
+    exportRequested: () => exportRequested,
+    async execute(input: Command, signal: AbortSignal) {
+      signal.throwIfAborted();
       switch (input.operation) {
         case "settings":
           return { settings: await narrationSettings() };
         case "variant":
-          return { variant: await variantNarration(inputs) };
+          return { variant: input.update
+            ? await saveVariantNarration(inputs, input.update)
+            : await variantNarration(inputs) };
+        case "recording":
+          return pendingNarration(inputs, variantFolder);
         case "fragments":
           return listNarrationFragments(inputs, variantFolder);
+        case "jobs":
+          return listNarrationJobs(variantFolder);
+        case "pronunciation": {
+          const entries = input.entries
+            ? await writePronunciationDictionary(inputs, input.entries)
+            : await readPronunciationDictionary(inputs);
+          return { entries, effective: await narrationPronunciation(inputs) };
+        }
+        case "take":
+          return createDraftNarrationTake(inputs, variantFolder, input.fragment, input, signal);
+        case "select":
+          return chooseNarrationTake(inputs, input.fragment, input.take, variantFolder);
+        case "check":
+          return transcribeNarration(inputs, input.mode ?? "words", input.allowRecognition === true, signal, variantFolder);
+        case "plan":
+          return planNarrationJob(inputs, input, variantFolder);
+        case "assemble":
+        case "sync": {
+          const staging = draft && {
+            variantFolder,
+            originalSource: draft.originalSource,
+            originalTextVersion: draft.originalTextVersion,
+            changes: await draft.changes(),
+            workspaceState: true,
+            onStagedAudio: (file: string) => draft.stagedAudio.add(file),
+          };
+          const file = await createNarration(inputs, input.duration, signal, staging, {
+            readyOnly: true,
+            approvedSpeed: input.approvedSpeed,
+            speed: input.speed,
+            allowPauseRecognition: input.allowPauseRecognition,
+            allowTimingRecognition: input.operation === "sync" && input.allowRecognition === true,
+          });
+          return { file, recording: (await variantNarration(inputs)).recording };
+        }
+        case "export":
+          exportRequested = true;
+          return { requested: true };
       }
     },
   };

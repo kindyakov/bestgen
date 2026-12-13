@@ -324,13 +324,13 @@ function fingerprint(plan: NarrationFragmentPlan, { duration, speed, force }: Jo
   return digest(JSON.stringify([plan.hash, duration, speed, Boolean(force), choices]));
 }
 
-export async function planNarrationJob(folder: string, input: JobInput) {
+export async function planNarrationJob(folder: string, input: JobInput, variant = folder) {
   const id = randomUUID();
-  const { text, plan } = await readInputs(folder, folder, input, id);
-  const variantId = readNarrationVariantId(folder);
+  const { text, plan } = await readInputs(folder, variant, input, id, false, folder);
+  const variantId = readNarrationVariantId(variant);
   const progress =
     variantId &&
-    (await inspectNarrationFragments(fragmentOptions(folder, { id, variantId, plan })));
+    (await inspectNarrationFragments(fragmentOptions(variant, { id, variantId, plan })));
   const readyFragments = (progress && progress.ready) || 0;
   return {
     characters: [...text].length,
@@ -479,7 +479,7 @@ async function prepareJob(
 ) {
   const variant = draft?.variantFolder ?? folder;
   const id = randomUUID();
-  const inputs = await readInputs(folder, variant, input, id);
+  const inputs = await readInputs(folder, variant, input, id, false, draft?.workspaceState ? folder : variant);
   if (input.fingerprint && fingerprint(inputs.plan, input) !== input.fingerprint)
     throw new Error("Параметры озвучки изменились. Обновите оценку перед запуском.");
   const job: StoredJob = {
@@ -506,15 +506,20 @@ async function prepareJob(
   return job;
 }
 
-function verifyAgainstSnapshot(folder: string, job: StoredJob, snapshotFolder = folder) {
+function verifyAgainstSnapshot(
+  folder: string,
+  job: StoredJob,
+  snapshotFolder = folder,
+  settingsFolder = folder,
+) {
   return async () => {
     const { text, version } = await readBriefField(folder, "narration");
     const source = await readComposition(folder);
     if (version !== job.textVersion || digest(source) !== job.sourceDigest)
       throw new StaleNarration();
     const [pronunciation, current] = await Promise.all([
-      narrationPronunciation(folder),
-      variantSpeechProvider(folder),
+      narrationPronunciation(settingsFolder),
+      variantSpeechProvider(settingsFolder),
     ]);
     const snapshotText =
       snapshotFolder === folder ? text : (await readBriefField(snapshotFolder, "narration")).text;
@@ -542,7 +547,7 @@ function verifyAgainstSnapshot(folder: string, job: StoredJob, snapshotFolder = 
     if (job.localOnly && job.assembled) {
       const currentId = compositionJob(source);
       const published = currentId ? await loadJob(folder, currentId) : undefined;
-      const selected = await withSelectedTakes(folder, plan, published?.plan);
+      const selected = await withSelectedTakes(settingsFolder, plan, published?.plan);
       const options = fragmentOptions(folder, job);
       for (const [index, fragment] of selected.fragments.entries()) {
         const { source: take } = await inspectFragment(options, fragment, false);
@@ -635,7 +640,9 @@ async function runJob(
 ) {
   const { job, signal } = active;
   const variant = draft?.variantFolder ?? folder;
-  const ensureFresh = apply ? async () => {} : verifyAgainstSnapshot(variant, job, folder);
+  const ensureFresh = apply
+    ? async () => {}
+    : verifyAgainstSnapshot(variant, job, folder, draft?.workspaceState ? folder : variant);
   try {
     job.timingIssue = undefined;
     let audio: { path: string; duration: number } | undefined = await findAssembledAudio(
@@ -848,10 +855,10 @@ export async function listNarrationFragments(folder: string, variant = folder) {
   return { fragments };
 }
 
-async function fragmentTake(folder: string, fragmentId: string, takeId: string) {
-  const { plan, previous } = await fragmentInputs(folder);
+async function fragmentTake(folder: string, fragmentId: string, takeId: string, variant = folder) {
+  const { plan, previous } = await fragmentInputs(folder, false, variant);
   const { index, fragment } = requireFragment(plan, fragmentId);
-  const catalogue = await takeCatalogue(folder, readNarrationVariantId(folder), plan, previous);
+  const catalogue = await takeCatalogue(variant, readNarrationVariantId(variant), plan, previous);
   return { fragment, take: requireTake(catalogue[index]!, takeId) };
 }
 
@@ -862,96 +869,129 @@ export async function narrationTakeAudio(folder: string, fragmentId: string, tak
   });
 }
 
-export async function chooseNarrationTake(folder: string, fragmentId: string, takeId: string) {
-  const lock = requireNarrationLock(folder);
+export async function chooseNarrationTake(
+  folder: string,
+  fragmentId: string,
+  takeId: string,
+  variant = folder,
+) {
+  const lock = requireNarrationLock(variant);
   try {
-    const { fragment, take } = await fragmentTake(folder, fragmentId, takeId);
+    const { fragment, take } = await fragmentTake(folder, fragmentId, takeId, variant);
     await selectNarrationTake(folder, fragment, take);
-    return await listNarrationFragments(folder);
+    return await listNarrationFragments(folder, variant);
   } finally {
     lock.unlock();
   }
 }
 
-export async function startNarrationTake(
+type TakeInput = z.infer<typeof narrationTakeInput>;
+
+async function prepareNarrationTake(
   folder: string,
+  variant: string,
+  lock: Lock,
   fragmentId: string,
-  { mode, originalTake }: z.infer<typeof narrationTakeInput>,
+  { mode, originalTake }: TakeInput,
 ) {
+  const input = await fragmentInputs(folder, false, variant);
+  const { fragment, index } = requireFragment(input.plan, fragmentId);
+  const id = randomUUID();
+  const catalogue = originalTake
+    ? await takeCatalogue(variant, lock.variantId, input.plan, input.previous)
+    : undefined;
+  const original = originalTake ? requireTake(catalogue![index]!, originalTake) : undefined;
+  const selection = original
+    ? {
+        provider: original.provider,
+        model: original.model,
+        voice: original.voice,
+        instructions: original.instructions,
+      }
+    : input.selection;
+  const settings = original
+    ? await speechProvider(selection.provider, selection)
+    : input.settings;
+  const planned = original
+    ? planNarrationFragments({
+        ...selection,
+        instructionField: original.instructionField,
+        audioTags: speechModelFor(settings)?.capabilities.audioTags,
+        pronunciation: input.pronunciation,
+        text: fragment.text,
+      })
+    : input.plan;
+  if (original && planned.fragments.length !== 1)
+    throw new Error("Текст фрагмента превышает предел выбранной модели.");
+  const target = original ? planned.fragments[0]! : fragment;
+  const matchesOriginal = original?.synthesisText === target.synthesisText;
+  const storeId = matchesOriginal ? original.reference.fragmentId : target.id;
+  const selectedTake =
+    mode === "new" ? undefined : matchesOriginal ? original.reference : target.selectedTake;
+  const plan = {
+    ...planned,
+    fragments: [
+      {
+        ...target,
+        id: storeId,
+        takeKey: mode === "new" ? digest(storeId + id) : target.takeKey,
+        selectedTake,
+        pauses: undefined,
+      },
+    ],
+  };
+  const progress = await inspectNarrationFragments(
+    fragmentOptions(variant, {
+      id,
+      variantId: lock.variantId,
+      plan,
+    }),
+  );
+  if (!progress.ready) ensureSynthesisAvailable(settings);
+  const job: StoredJob = {
+    id,
+    kind: "clip",
+    fragment: fragmentId,
+    variantId: lock.variantId,
+    status: "queued",
+    createdAt: new Date().toISOString(),
+    selection,
+    plan,
+    textVersion: input.version,
+    sourceDigest: digest(input.source),
+  };
+  trackNarrationStorage(lock);
+  await saveJob(variant, job);
+  return job;
+}
+
+export async function startNarrationTake(folder: string, fragmentId: string, input: TakeInput) {
   const lock = requireNarrationLock(folder);
   try {
-    const input = await fragmentInputs(folder);
-    const { fragment, index } = requireFragment(input.plan, fragmentId);
-    const id = randomUUID();
-    const catalogue = originalTake
-      ? await takeCatalogue(folder, lock.variantId, input.plan, input.previous)
-      : undefined;
-    const original = originalTake ? requireTake(catalogue![index]!, originalTake) : undefined;
-    const selection = original
-      ? {
-          provider: original.provider,
-          model: original.model,
-          voice: original.voice,
-          instructions: original.instructions,
-        }
-      : input.selection;
-    const settings = original
-      ? await speechProvider(selection.provider, selection)
-      : input.settings;
-    const planned = original
-      ? planNarrationFragments({
-          ...selection,
-          instructionField: original.instructionField,
-          audioTags: speechModelFor(settings)?.capabilities.audioTags,
-          pronunciation: input.pronunciation,
-          text: fragment.text,
-        })
-      : input.plan;
-    if (original && planned.fragments.length !== 1)
-      throw new Error("Текст фрагмента превышает предел выбранной модели.");
-    const target = original ? planned.fragments[0]! : fragment;
-    const matchesOriginal = original?.synthesisText === target.synthesisText;
-    const storeId = matchesOriginal ? original.reference.fragmentId : target.id;
-    const selectedTake =
-      mode === "new" ? undefined : matchesOriginal ? original.reference : target.selectedTake;
-    const plan = {
-      ...planned,
-      fragments: [
-        {
-          ...target,
-          id: storeId,
-          takeKey: mode === "new" ? digest(storeId + id) : target.takeKey,
-          selectedTake,
-          pauses: undefined,
-        },
-      ],
-    };
-    const progress = await inspectNarrationFragments(
-      fragmentOptions(folder, {
-        id,
-        variantId: lock.variantId,
-        plan,
-      }),
-    );
-    if (!progress.ready) ensureSynthesisAvailable(settings);
-    const job: StoredJob = {
-      id,
-      kind: "clip",
-      fragment: fragmentId,
-      variantId: lock.variantId,
-      status: "queued",
-      createdAt: new Date().toISOString(),
-      selection,
-      plan,
-      textVersion: input.version,
-      sourceDigest: digest(input.source),
-    };
-    trackNarrationStorage(lock);
-    await saveJob(folder, job);
-    return launchJob(folder, job, lock);
+    return launchJob(folder, await prepareNarrationTake(folder, folder, lock, fragmentId, input), lock);
   } catch (error) {
     lock.unlock();
     throw error;
+  }
+}
+
+export async function createDraftNarrationTake(
+  folder: string,
+  variant: string,
+  fragmentId: string,
+  input: TakeInput,
+  signal: AbortSignal,
+) {
+  const lock = requireNarrationLock(variant);
+  try {
+    const job = await prepareNarrationTake(folder, variant, lock, fragmentId, input);
+    await runJob(variant, ownJob(job, signal), false);
+    return {
+      job: jobView(job),
+      take: job.plan.fragments[0]?.selectedTake?.id,
+    };
+  } finally {
+    releaseJob(lock);
   }
 }
 
@@ -960,13 +1000,15 @@ export async function createNarration(
   requestedDuration?: number,
   signal?: AbortSignal,
   draft?: NarrationDraft,
-  assembly: z.infer<typeof assemblyDecision> & { speed?: number } = {},
+  assembly: z.infer<typeof assemblyDecision> & { speed?: number; readyOnly?: boolean } = {},
 ) {
   const variant = draft?.variantFolder ?? folder;
   const lock = tryNarrationLock(variant);
   if (!lock) throw new Error("Озвучка проекта уже создаётся.");
   try {
-    const job = await prepareJob(folder, { duration: requestedDuration, ...assembly }, lock, draft);
+    const job = await prepareJob(
+      folder, { duration: requestedDuration, ...assembly }, lock, draft, assembly.readyOnly,
+    );
     return await runJob(folder, ownJob(job, signal), false, draft, false, {
       ...assembly,
       allowTimingRecognition: assembly.allowTimingRecognition ?? true,
