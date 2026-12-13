@@ -350,6 +350,7 @@ try {
       [
         `!define BESTGEN_RUNTIME_URL "${runtimeUrl}"`,
         `!define BESTGEN_RUNTIME_SHA256 "${runtimeSha256}"`,
+        `!define BESTGEN_RUNTIME_BYTES ${Bun.file(packedRuntime).size}`,
         `!define BESTGEN_DOWNLOAD_SCRIPT "${join(tauri, "download-runtime.ps1").replaceAll("$", () => "$$")}"`,
         await Bun.file(join(tauri, "installer-hooks.nsh")).text(),
       ].join("\n"),

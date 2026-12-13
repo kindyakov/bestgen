@@ -7,6 +7,7 @@ OutFile "${WORK}\Bestgen-windows-x64-setup.exe"
 !define MAINBINARYNAME "bestgen"
 !define PRODUCTNAME "Bestgen Update Fixture"
 !define BESTGEN_DOWNLOAD_SCRIPT "${TAURI}\download-runtime.ps1"
+!define BESTGEN_RUNTIME_BYTES 0
 !define BESTGEN_RUNTIME_URL "https://127.0.0.1:55335/offline"
 !macro CheckIfAppIsRunning TARGET NAME
   Abort "Unexpected recovery"

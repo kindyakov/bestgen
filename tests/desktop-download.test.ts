@@ -7,14 +7,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 test.skipIf(process.platform !== "win32")(
-  "Windows installer retries a reset connection and verifies the replacement download",
+  "Windows installer reports progress, retries a reset and a stalled transfer, then verifies the archive",
   async () => {
     const directory = await mkdtemp(join(tmpdir(), "bestgen-download-"));
     const archive = join(directory, "Bestgen Studio.tar.gz");
     const downloadScript = fileURLToPath(
       new URL("../apps/desktop/src-tauri/download-runtime.ps1", import.meta.url),
     );
-    const runtime = "Bestgen runtime fixture";
+    const runtime = "x".repeat(256 * 1024);
     const sha256 = createHash("sha256").update(runtime).digest("hex");
     const headers = `HTTP/1.1 200 OK\r\nContent-Length: ${Buffer.byteLength(runtime)}\r\nConnection: close\r\n\r\n`;
     let requests = 0;
@@ -25,6 +25,9 @@ test.skipIf(process.platform !== "win32")(
           socket.write(headers + runtime.slice(0, 7), () => {
             setTimeout(() => socket.resetAndDestroy(), 75);
           });
+        } else if (requests === 2) {
+          // A connected server can stop sending data without closing the socket.
+          socket.write(headers + runtime.slice(0, runtime.length / 2));
         } else {
           socket.end(headers + runtime);
         }
@@ -41,6 +44,9 @@ test.skipIf(process.platform !== "win32")(
         [
           "powershell.exe",
           "-NoProfile",
+          "-NonInteractive",
+          "-ExecutionPolicy",
+          "Bypass",
           "-File",
           downloadScript,
           "-Url",
@@ -49,10 +55,12 @@ test.skipIf(process.platform !== "win32")(
           sha256,
           "-Archive",
           archive,
+          "-ExpectedBytes",
+          String(Buffer.byteLength(runtime)),
         ],
         {
           env: { ...process.env, BESTGEN_INSTALLER_TEST_URL: "" },
-          signal: AbortSignal.timeout(8_000),
+          signal: AbortSignal.timeout(60_000),
           stdout: "pipe",
           stderr: "pipe",
         },
@@ -63,7 +71,10 @@ test.skipIf(process.platform !== "win32")(
         new Response(downloader.stderr).text(),
       ]);
       expect(exitCode, `${output}\n${errors}`).toBe(0);
-      expect(requests).toBe(2);
+      expect(requests).toBe(3);
+      // curl may buffer the last block before writing it to disk.
+      expect(output).toMatch(/Downloading Bestgen Studio: (?:4[5-9]|50)%.*\s+Download timed out/);
+      expect(output).toContain("curl exit code 28");
       expect(await Bun.file(archive).text()).toBe(runtime);
     } finally {
       server.close();
@@ -71,5 +82,5 @@ test.skipIf(process.platform !== "win32")(
       await rmdir(directory);
     }
   },
-  10_000,
+  65_000,
 );
