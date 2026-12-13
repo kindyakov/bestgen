@@ -24,12 +24,15 @@ import {
   variantNarration,
   variantNarrationUpdate,
 } from "../../narration/providers/settings/variant";
+import type { TurnIdentity } from "../turn-receipt";
 import type { TurnFile } from "../turn-files";
 
 export type AgentNarrationDraft = {
   originalSource: string;
   originalTextVersion: string;
   changes: () => Promise<TurnFile[]>;
+  preconditions?: (entries: TurnFile[]) => TurnFile[];
+  turn?: TurnIdentity;
   onStagedAudio: (file: string) => void;
 };
 
@@ -112,8 +115,18 @@ export function agentNarration(
           return listNarrationFragments(inputs, variantFolder);
         case "jobs":
           return listNarrationJobs(variantFolder);
-        case "dialogue":
-          return createVoiceDialogue(workspace, input, signal, undefined, variantFolder, inputs);
+        case "dialogue": {
+          const result = await createVoiceDialogue(
+            workspace,
+            input,
+            signal,
+            undefined,
+            variantFolder,
+            inputs,
+          );
+          draft?.onStagedAudio(result.file);
+          return result;
+        }
         case "pronunciation": {
           const entries = input.entries
             ? await writePronunciationDictionary(inputs, input.entries)
@@ -136,14 +149,18 @@ export function agentNarration(
           return planNarrationJob(inputs, input, variantFolder);
         case "assemble":
         case "sync": {
-          const staging = draft && {
-            variantFolder,
-            originalSource: draft.originalSource,
-            originalTextVersion: draft.originalTextVersion,
-            changes: await draft.changes(),
-            workspaceState: true,
-            onStagedAudio: draft.onStagedAudio,
-          };
+          const changes = await draft?.changes();
+          const staging = draft &&
+            changes && {
+              variantFolder,
+              originalSource: draft.originalSource,
+              originalTextVersion: draft.originalTextVersion,
+              changes,
+              preconditions: draft.preconditions?.(changes),
+              turn: draft.turn,
+              workspaceState: true,
+              onStagedAudio: draft.onStagedAudio,
+            };
           const file = await createNarration(inputs, input.duration, signal, staging, {
             readyOnly: true,
             approvedSpeed: input.approvedSpeed,

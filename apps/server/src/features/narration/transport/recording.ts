@@ -1,3 +1,6 @@
+import { pendingTurnChange } from "../persistence/pending";
+import { randomUUID } from "node:crypto";
+import { publishTurnFiles } from "../../agent-turns/turn-edit";
 import { type OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { binary, jsonBody, jsonResponse, problem } from "../../../infrastructure/openapi";
 import { openProjectSchema } from "../../projects/project.contract";
@@ -158,7 +161,15 @@ export function registerRecordingRoutes(api: OpenAPIHono) {
       if (c.req.param("operation") === "synthesize")
         await createNarration(project.folder, target.data, c.req.raw.signal);
       else if (c.req.param("operation") === "retry-timing")
-        await retryNarrationTiming(project.folder, c.req.raw.signal);
+        await retryNarrationTiming(project.folder, c.req.raw.signal, async (draft, entries) => {
+          const pending = await pendingTurnChange(project.folder, draft.turn);
+          await publishTurnFiles(project.folder, entries, {
+            finalization: pending ? [pending] : [],
+            turn: draft.turn ?? { engine: "codex", id: randomUUID() },
+            preconditions: draft.preconditions,
+            signal: c.req.raw.signal,
+          });
+        });
       else if (c.req.param("operation") === "import") {
         const { file } = await c.req.parseBody();
         const extension =

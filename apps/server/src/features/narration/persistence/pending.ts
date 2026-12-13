@@ -1,25 +1,16 @@
 import { readFile, lstat, realpath, rm } from "node:fs/promises";
 import { z } from "zod";
-import { isProjectInput, projectPath, writeProjectFile } from "../../projects/project-files";
+import { projectPath, writeProjectFile } from "../../projects/project-files";
 import { narrationSelection } from "../providers/settings/studio";
 import { digest } from "./digests";
-const pendingPath = ".bestgen-narration-pending.json";
+import { narrationTurnPaths } from "./editable-state";
+import { fileContents, isEditableProjectPath } from "../../projects/file-transaction";
+import { turnIdentity, type TurnIdentity } from "../../agent-turns/turn-receipt";
+export const pendingNarrationPath = ".bestgen-narration-pending.json";
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const projectFileName = z
   .string()
-  .refine((path) =>
-    path
-      .split("/")
-      .every(
-        (part) =>
-          part !== "" &&
-          part !== "." &&
-          part !== ".." &&
-          !/[\\:]/.test(part) &&
-          isProjectInput(part) &&
-          part.toLowerCase() !== ".codex",
-      ),
-  );
+  .refine((path) => isEditableProjectPath(path) || narrationTurnPaths.includes(path));
 const fileChange = z.object({
   path: projectFileName,
   before: z.string().nullable(),
@@ -36,7 +27,14 @@ const recording = z.object({
   settings: narrationSelection.optional(),
   cueStarts: z.array(z.tuple([z.string(), z.number().nonnegative()])).optional(),
   cuePhrases: z.array(z.tuple([z.string(), z.string()])).optional(),
-  draft: z.object({ source: z.string(), changes: z.array(fileChange) }).optional(),
+  draft: z
+    .object({
+      source: z.string(),
+      changes: z.array(fileChange),
+      preconditions: z.array(fileChange).optional(),
+      turn: turnIdentity.optional(),
+    })
+    .optional(),
 });
 export type PendingNarration = z.infer<typeof recording>;
 export const narrationRecordingLimit = 50 * 1024 * 1024;
@@ -50,24 +48,50 @@ export async function savedNarrationPath(folder: string, file: string) {
   return resolved;
 }
 
-export async function loadPendingNarration(folder: string, source: string) {
+async function readPendingNarration(folder: string) {
   let serialized: string;
   try {
-    serialized = await readFile(projectPath(folder, pendingPath), "utf8");
+    serialized = await readFile(projectPath(folder, pendingNarrationPath), "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
-  const pending = recording.parse(JSON.parse(serialized));
-  if (pending.publishedDigest === digest(source)) return null;
+  return recording.parse(JSON.parse(serialized));
+}
+
+export async function loadPendingNarration(folder: string, source: string) {
+  const pending = await readPendingNarration(folder);
+  if (pending && !pending.draft && pending.publishedDigest === digest(source)) return null;
   return pending;
 }
 
 export async function savePendingNarration(folder: string, pending: PendingNarration) {
-  if (!(await writeProjectFile(folder, pendingPath, JSON.stringify(pending))))
+  if (
+    !(await writeProjectFile(
+      folder,
+      pendingNarrationPath,
+      JSON.stringify(pending),
+      undefined,
+      true,
+    ))
+  )
     throw new Error("Не удалось сохранить состояние синхронизации озвучки.");
 }
 
 export async function clearPendingNarration(folder: string) {
-  await rm(projectPath(folder, pendingPath), { force: true });
+  await rm(projectPath(folder, pendingNarrationPath), { force: true });
+}
+
+export async function pendingTurnChange(
+  folder: string,
+  turn?: TurnIdentity,
+  publishedJob?: string,
+) {
+  const before = await fileContents(folder, pendingNarrationPath);
+  if (before === null) return;
+  const pending = recording.parse(JSON.parse(Buffer.from(before, "base64").toString("utf8")));
+  if (!pending.draft || (publishedJob && publishedJob !== pending.jobId)) return;
+  const owner = pending.draft.turn;
+  if (turn && (owner?.id !== turn.id || owner.engine !== turn.engine)) return;
+  return { path: pendingNarrationPath, before, after: null };
 }

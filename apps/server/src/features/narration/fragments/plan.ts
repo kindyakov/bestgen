@@ -33,6 +33,7 @@ export type NarrationFragment = {
 export type NarrationFragmentPlan = Voice & {
   hash: string;
   fragments: NarrationFragment[];
+  maxTextLength?: number;
 };
 const sentences = new Intl.Segmenter("ru", { granularity: "sentence" });
 const words = new Intl.Segmenter("ru", { granularity: "word" });
@@ -113,12 +114,14 @@ export function planNarrationFragments({
   instructionField,
   pronunciation = [],
   audioTags = false,
+  maxTextLength,
   previous,
   forceNew,
 }: Voice & {
   text: string;
   pronunciation?: readonly NarrationPronunciation[];
   audioTags?: boolean;
+  maxTextLength?: number;
   previous?: NarrationFragmentPlan;
   forceNew?: string;
 }): NarrationFragmentPlan {
@@ -141,7 +144,8 @@ export function planNarrationFragments({
   // Aim for roughly one minute at 130 words/minute. The character guard also
   // bounds inputs that word segmentation counts poorly, such as code or CJK.
   // DashScope Qwen3 Flash has a stricter 600-character input limit.
-  const characterLimit = /qwen3-tts-flash/i.test(model) ? 600 : 1_000;
+  const defaultLimit = /qwen3-tts-flash/i.test(model) ? 600 : 1_000;
+  const characterLimit = Math.min(defaultLimit, maxTextLength ?? defaultLimit);
   const fits = (value: string) => {
     const { synthesisText } = pronunciationFor(value.trim());
     return synthesisText.length <= characterLimit;
@@ -281,5 +285,5 @@ export function planNarrationFragments({
           source,
           fragments.map(({ synthesisText }) => synthesisText),
         );
-  return { ...settings, hash, fragments };
+  return { ...settings, hash, fragments, maxTextLength };
 }

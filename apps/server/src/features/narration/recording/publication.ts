@@ -1,7 +1,8 @@
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { narrationCueEvents, withNarration } from "@bestgen/hyperframes/editing";
-import { applyFiles, type TurnFile } from "../../agent-turns/turn-files";
+import type { TurnIdentity } from "../../agent-turns/turn-receipt";
+import { fileContents, type ProjectFileChange } from "../../projects/file-transaction";
 import { copyProjectFile, projectPath, writeProjectFile } from "../../projects/project-files";
 import { readBriefField } from "../../video-brief/brief.service";
 import { NarrationTimingIssue } from "../timing/assembly";
@@ -24,7 +25,9 @@ export type NarrationDraft = {
   variantFolder: string;
   originalSource: string;
   originalTextVersion: string;
-  changes: TurnFile[];
+  changes: ProjectFileChange[];
+  preconditions?: ProjectFileChange[];
+  turn?: TurnIdentity;
   workspaceState?: boolean;
   onStagedAudio?: (file: string) => void;
 };
@@ -42,9 +45,11 @@ export async function stageNarrationAudio(
   folder: string,
   source: string,
   extension: "mp3" | "wav",
+  workspace = folder,
 ) {
   const filename = `assets/narration/${await fileDigest(source)}.${extension}`;
   await stageAudioFile(folder, source, filename);
+  if (workspace !== folder) await stageAudioFile(workspace, source, filename);
   return filename;
 }
 
@@ -83,9 +88,8 @@ export async function publishNarration({
   words: () => Promise<TimedWord[] | undefined>;
 }) {
   const variant = draft?.variantFolder ?? folder;
-  const filename = await stageNarrationAudio(variant, audio.path, "wav");
+  const filename = await stageNarrationAudio(variant, audio.path, "wav", folder);
   draft?.onStagedAudio?.(filename);
-  const pendingFolder = draft?.workspaceState ? folder : variant;
   const { duration } = audio;
   const cues = narrationCueEvents(source);
   const spokenCues = [...new Set(cues.map(({ phrase }) => phrase))].map(
@@ -97,37 +101,34 @@ export async function publishNarration({
     await ensureNarrationInputs(folder, source, textVersion);
     signal.throwIfAborted();
   };
-  if (draft) await stageAudioFile(folder, audio.path, filename);
   if (cues.length) {
     const pending: PendingNarration = {
       file: filename,
       duration,
-      textVersion: draft?.workspaceState
-        ? textVersion
-        : (draft?.originalTextVersion ?? textVersion),
-      sourceDigest: digest(draft?.workspaceState ? source : (draft?.originalSource ?? source)),
+      textVersion: draft?.originalTextVersion ?? textVersion,
+      sourceDigest: digest(draft?.originalSource ?? source),
       message: pendingMessage,
       settings,
       jobId,
       cuePhrases: spokenCues,
-      draft:
-        draft && !draft.workspaceState
-          ? {
-              source,
-              changes: draft.changes.filter(
-                ({ path }) => path !== "index.html" && path !== filename,
-              ),
-            }
-          : undefined,
+      draft: draft
+        ? {
+            source,
+            turn: draft.turn,
+            preconditions: draft.preconditions,
+            changes: draft.changes.filter(({ path }) => path !== "index.html" && path !== filename),
+          }
+        : undefined,
     };
-    await savePendingNarration(pendingFolder, pending);
-    await syncPendingNarration(pendingFolder, source, pending, {
+    await savePendingNarration(variant, pending);
+    await syncPendingNarration(variant, source, pending, {
       audioFolder: variant,
       signal,
       allowRecognition,
       words,
-      publish: async (updated) => {
+      publish: async (updated, timing) => {
         await verify();
+        await stageTiming(folder, timing);
         await publishCompositionAudio(folder, source, updated);
       },
       timingFolder: folder,
@@ -146,8 +147,7 @@ export async function publishNarration({
       ),
     );
   }
-  if (!draft || draft.workspaceState)
-    await clearPendingNarration(pendingFolder).catch(() => undefined);
+  if (!draft) await clearPendingNarration(variant).catch(() => undefined);
   return filename;
 }
 
@@ -158,21 +158,14 @@ async function ensureNarrationInputs(folder: string, source: string, version: st
     throw new Error("Композиция изменилась во время озвучки.");
 }
 
-async function writeTiming(
-  folder: string,
-  audio: string,
-  duration: number,
-  starts: ReadonlyMap<string, number>,
-) {
+function narrationTiming(audio: string, duration: number, starts: ReadonlyMap<string, number>) {
   const timing = JSON.stringify(
     { duration, cues: [...starts].map(([phrase, start]) => ({ phrase, start })) },
     null,
     2,
   );
-  const name = `${audio}.${digest(timing)}.timing.json`;
-  if (!(await writeProjectFile(folder, name, timing, undefined, true)))
-    throw new Error("Не удалось сохранить временные метки озвучки.");
-  return name;
+  const path = `${audio}.${digest(timing)}.timing.json`;
+  return { path, timing };
 }
 
 async function syncPendingNarration(
@@ -188,7 +181,7 @@ async function syncPendingNarration(
     audioFolder = folder,
   }: {
     signal?: AbortSignal;
-    publish: (updated: string) => Promise<void>;
+    publish: (updated: string, timing: ProjectFileChange) => Promise<void>;
     allowRecognition: boolean;
     words?: () => Promise<TimedWord[] | undefined>;
     timingFolder?: string;
@@ -196,6 +189,7 @@ async function syncPendingNarration(
   },
 ) {
   let updated: string;
+  let timingChange: ProjectFileChange;
   try {
     const cues = narrationCueEvents(source);
     const cueStarts = pending.cueStarts
@@ -207,7 +201,11 @@ async function syncPendingNarration(
           new Map(pending.cuePhrases),
         );
     pending = { ...pending, cueStarts: [...cueStarts] };
-    const file = await writeTiming(timingFolder, pending.file, pending.duration, cueStarts);
+    const { path: file, timing } = narrationTiming(pending.file, pending.duration, cueStarts);
+    const before = await fileContents(timingFolder, file);
+    const after = Buffer.from(timing).toString("base64");
+    if (before !== null && before !== after) throw new Error("Файл временных меток изменился.");
+    timingChange = { path: file, before, after };
     updated = withNarration(
       source,
       pending.file,
@@ -226,7 +224,12 @@ async function syncPendingNarration(
     );
   }
   signal?.throwIfAborted();
-  await publish(updated);
+  await publish(updated, timingChange);
+}
+
+async function stageTiming(folder: string, { path, after }: ProjectFileChange) {
+  if (!(await writeProjectFile(folder, path, Buffer.from(after!, "base64"), undefined, true)))
+    throw new Error("Не удалось сохранить временные метки озвучки.");
 }
 
 async function resolvePendingWords(
@@ -270,6 +273,10 @@ export async function retryNarrationTiming(
   options?: {
     words: (pending: PendingNarration) => Promise<TimedWord[] | undefined>;
     verify: (pending: PendingNarration) => Promise<void>;
+    publishDraft?: (
+      draft: NonNullable<PendingNarration["draft"]>,
+      entries: ProjectFileChange[],
+    ) => Promise<void>;
   },
 ) {
   const { unlock } = requireNarrationLock(folder);
@@ -282,6 +289,15 @@ export async function retryNarrationTiming(
         "Композиция изменилась после синтеза. Сохранённая запись доступна для прослушивания.",
       );
     await ensureNarrationInputs(folder, source, pending.textVersion);
+    if (pending.draft) {
+      for (const { path, before } of [
+        ...pending.draft.changes,
+        ...(pending.draft.preconditions ?? []),
+      ]) {
+        if ((await fileContents(folder, path)) !== before)
+          throw new Error(`Проект изменился после синтеза: ${path}.`);
+      }
+    }
     await options?.verify(pending);
     const path = await savedNarrationPath(folder, pending.file);
     if (`assets/narration/${await fileDigest(path)}.wav` !== pending.file)
@@ -290,10 +306,11 @@ export async function retryNarrationTiming(
       signal,
       words: options && (() => options.words(pending)),
       allowRecognition: true,
-      publish: async (updated) => {
+      publish: async (updated, timing) => {
         await ensureNarrationInputs(folder, source, pending.textVersion);
         signal?.throwIfAborted();
         if (!pending.draft) {
+          await stageTiming(folder, timing);
           await publishCompositionAudio(folder, source, updated);
           return;
         }
@@ -302,9 +319,14 @@ export async function retryNarrationTiming(
           before: Buffer.from(source).toString("base64"),
           after: Buffer.from(updated).toString("base64"),
         };
-        const conflicts = await applyFiles(folder, [...pending.draft.changes, index], "apply");
-        if (conflicts.length)
-          throw new Error(`Проект изменился во время синхронизации: ${conflicts.join(", ")}.`);
+        if (!options?.publishDraft)
+          throw new Error("Не удалось подготовить публикацию правки агента.");
+        const entries = [
+          ...pending.draft.changes.filter(({ path }) => path !== timing.path),
+          index,
+        ];
+        if (timing.before !== timing.after) entries.push(timing);
+        await options.publishDraft(pending.draft, entries);
       },
     });
     await clearPendingNarration(folder).catch(() => undefined);

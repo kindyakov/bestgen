@@ -20,7 +20,6 @@ import { errorKind, logger } from "@bestgen/logging";
 import { describeExport, findExport, startExport } from "../exports/export.service";
 import { compositionSnapshot } from "../compositions/composition-revisions";
 import { kind, libraryFolder, putMaterial } from "../library/library.service";
-import { clearPendingNarration } from "../narration/persistence/pending";
 import { createNarration } from "../narration/jobs/lifecycle";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import {
@@ -36,6 +35,7 @@ import { startAgentVoice } from "./narration/bridge";
 import { startAgentMotion } from "./agent-motion";
 import { chatSkills } from "./chat-skills";
 import { codexCatalog, sessionModel, applyCodexSettings } from "./codex-catalog";
+import { readTurnId } from "./turn-receipt";
 import { beginTurnEdit, restoreTurnEdit } from "./turn-edit";
 
 export type Engine = "codex" | "claude";
@@ -151,8 +151,17 @@ export async function persistChat(id: string, engine: Engine, chat: Chat) {
 
 export async function readChat(id: string, engine: Engine): Promise<Chat> {
   const identity = key(id, engine);
+  const project = findProject(id);
   const active = chats.get(identity);
-  if (active) return active;
+  if (active?.running) return active;
+  const receipt = project ? await readTurnId(project.folder, engine) : undefined;
+  if (active) {
+    if (!active.running && receipt !== undefined && active.undo !== (receipt ?? undefined)) {
+      active.undo = receipt ?? undefined;
+      active.reload = receipt ?? randomUUID();
+    }
+    return active;
+  }
   const serialized = await readFile(
     join(conversationDirectory(id, engine), "messages.json"),
     "utf8",
@@ -163,7 +172,7 @@ export async function readChat(id: string, engine: Engine): Promise<Chat> {
   const stored = serialized ? JSON.parse(serialized) : {};
   const loaded = {
     messages: stored.messages ?? [],
-    undo: stored.undo,
+    undo: receipt === undefined ? stored.undo : (receipt ?? undefined),
     exportId: stored.exportId && findExport(stored.exportId) ? stored.exportId : undefined,
     running: false,
   };
@@ -201,7 +210,6 @@ async function runAgent(
     if (!scene) throw new Error("Не удалось найти выбранную сцену в index.html.");
   }
   await edit.prepareWorkspace();
-  await clearPendingNarration(workspace);
   if (engine === "codex") await prepareCodexWorkspace(workspace);
   const client = await workerDeck();
   const sessions = await client.listSessions();
@@ -271,8 +279,12 @@ async function runAgent(
     attachmentIds.push(attachment.id);
   }
   const turn = randomUUID();
+  const editIdentity = { engine, id: turn };
   const voice = voiceEnabled
-    ? await startAgentVoice(workspace, turn, undefined, folder, narrationDraft)
+    ? await startAgentVoice(workspace, turn, undefined, folder, {
+        ...narrationDraft,
+        turn: editIdentity,
+      })
     : undefined;
   const motion =
     operation === "edit" || narrate
@@ -457,23 +469,23 @@ async function runAgent(
   });
 
   publication.signal.throwIfAborted();
-  let legacyNarration: string | undefined;
   if (narrate) {
-    legacyNarration = await createNarration(workspace, options.duration, publication.signal, {
+    const changes = await narrationDraft.changes();
+    await createNarration(workspace, options.duration, publication.signal, {
       variantFolder: folder,
       ...narrationDraft,
-      changes: await narrationDraft.changes(),
+      changes,
+      preconditions: narrationDraft.preconditions(changes),
+      turn: editIdentity,
     });
   }
   const { changed, savingAt, savedAt } = await edit.publish({
     projectId: id,
-    directory: conversationDirectory(id, engine),
-    turn,
+    turn: editIdentity,
     scene,
     signal: publication.signal,
   });
   chat.canInterrupt = false;
-  if (legacyNarration) await clearPendingNarration(folder).catch(() => undefined);
   if (changed) {
     chat.undo = turn;
     chat.reload = turn;
@@ -614,7 +626,7 @@ export async function undoTurn(id: string, engine: Engine, turn: string, force: 
     const { conflicts, savingAt, savedAt } = await restoreTurnEdit(
       project.folder,
       conversationDirectory(id, engine),
-      turn,
+      { engine, id: turn },
       force,
     );
     if (conflicts.length) return { conflicts };

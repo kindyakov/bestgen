@@ -125,16 +125,18 @@ export async function startAgentVoice(
             const { lines } = input.data;
             if (new Set(lines.map(({ id }) => id)).size !== lines.length)
               throw new Error("У каждой реплики должен быть уникальный id.");
-            response = {
-              lines: await generate(
-                workspace,
-                lines,
-                signal,
-                undefined,
-                variantFolder,
-                draft && workspace,
-              ),
-            };
+            const generated = await generate(
+              workspace,
+              lines,
+              signal,
+              undefined,
+              variantFolder,
+              draft && workspace,
+            );
+            for (const result of generated) {
+              if ("file" in result) draft?.onStagedAudio(result.file);
+            }
+            response = { lines: generated };
           } else {
             const command =
               "settings" in input.data

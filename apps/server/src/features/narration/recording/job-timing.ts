@@ -51,12 +51,17 @@ export async function publishedNarrationWords(
   if (job) return jobSpeechWords(folder, job, recognize, signal);
 }
 
-export function retryNarrationTiming(folder: string, signal?: AbortSignal) {
+export function retryNarrationTiming(
+  folder: string,
+  signal?: AbortSignal,
+  publishDraft?: NonNullable<Parameters<typeof retrySavedTiming>[2]>["publishDraft"],
+) {
   return retrySavedTiming(folder, signal, {
+    publishDraft,
     words: (pending) => publishedNarrationWords(folder, "", true, signal, pending),
     verify: async (pending) => {
       const job = pending.jobId && (await loadJob(folder, pending.jobId));
-      if (job && job.localOnly) await verifyAgainstSnapshot(folder, job)();
+      if (job && job.localOnly && !pending.draft) await verifyAgainstSnapshot(folder, job)();
     },
   });
 }

@@ -44,24 +44,28 @@ export const narrationFragmentsOutput = z
   })
   .openapi("NarrationFragments");
 
-const selectionsFile = "selections.json";
+export const narrationSelectionsPath = ".bestgen-narration/selections.json";
 const selections = z.record(narrationFragmentId, narrationTakeReference);
+
+export function parseNarrationSelections(contents: string) {
+  return selections.parse(JSON.parse(contents));
+}
 
 async function loadSelections(folder: string): Promise<z.infer<typeof selections>> {
   const state = narrationState(folder, false);
   if (!state) return {};
-  const file = join(state.root, selectionsFile);
+  const file = join(folder, narrationSelectionsPath);
   const info = await lstat(file, { throwIfNoEntry: false });
   if (!info) return {};
   if (!info.isFile()) throw new Error("Список выбранных дублей недоступен.");
-  return selections.parse(JSON.parse(await readFile(file, "utf8")));
+  return parseNarrationSelections(await readFile(file, "utf8"));
 }
 
 async function saveSelections(folder: string, value: z.infer<typeof selections>) {
   if (
     !(await writeProjectFile(
       folder,
-      `.bestgen-narration/${selectionsFile}`,
+      narrationSelectionsPath,
       JSON.stringify(value),
       undefined,
       true,

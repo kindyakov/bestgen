@@ -13,10 +13,15 @@ import {
   speechProvider,
   type NarrationSelection,
 } from "./studio";
-const settingsFile = ".bestgen-narration-settings.json";
+export const variantNarrationSettingsPath = ".bestgen-narration-settings.json";
 const inherited = z.object({ mode: z.literal("inherit") }).strict();
 const custom = z.object({ mode: z.literal("custom"), settings: narrationSelection }).strict();
 const stored = z.discriminatedUnion("mode", [inherited, custom]);
+export function parseVariantNarrationSettings(contents: string) {
+  if (Buffer.byteLength(contents) > 16_384)
+    throw new Error("Не удалось прочитать настройки озвучки варианта.");
+  return stored.parse(JSON.parse(contents));
+}
 export const variantNarrationUpdate = z.discriminatedUnion("mode", [
   inherited,
   custom.extend({ settings: narrationSelection.optional() }),
@@ -41,16 +46,14 @@ export const variantNarrationOutput = z
   .openapi("VariantNarration");
 
 async function loadVariantSelection(folder: string): Promise<z.infer<typeof stored>> {
-  const path = join(folder, settingsFile);
+  const path = join(folder, variantNarrationSettingsPath);
   const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
   });
   if (!info) return { mode: "inherit" };
   if (!info.isFile() || info.size > 16_384)
     throw new Error("Не удалось прочитать настройки озвучки варианта.");
-  const result = stored.safeParse(JSON.parse(await readFile(path, "utf8")));
-  if (!result.success) throw new Error("Не удалось прочитать настройки озвучки варианта.");
-  return result.data;
+  return parseVariantNarrationSettings(await readFile(path, "utf8"));
 }
 
 async function resolveSelection(saved: z.infer<typeof stored>) {
@@ -137,7 +140,7 @@ export async function variantNarration(folder: string) {
 }
 
 async function writeVariantSelection(folder: string, value: z.infer<typeof stored>) {
-  if (!(await writeProjectFile(folder, settingsFile, JSON.stringify(value))))
+  if (!(await writeProjectFile(folder, variantNarrationSettingsPath, JSON.stringify(value))))
     throw new Error("Настройки озвучки варианта уже сохраняются.");
 }
 

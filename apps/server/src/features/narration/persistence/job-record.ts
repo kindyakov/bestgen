@@ -44,6 +44,7 @@ export const storedJob = z.object({
   selection: narrationSelection,
   plan: narrationSelection.extend({
     hash: z.hash("sha256"),
+    maxTextLength: z.number().int().positive().optional(),
     instructionField: z.enum(["instructions", "speech_metadata.style"]).optional(),
     fragments: z.array(
       z.object({

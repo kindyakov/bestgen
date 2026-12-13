@@ -42,11 +42,13 @@ async function prepareNarrationTake(
       }
     : input.selection;
   const settings = original ? await speechProvider(selection.provider, selection) : input.settings;
+  const capabilities = speechModelFor(settings)?.capabilities;
   const planned = original
     ? planNarrationFragments({
         ...selection,
         instructionField: original.instructionField,
-        audioTags: speechModelFor(settings)?.capabilities.audioTags,
+        audioTags: capabilities?.audioTags,
+        maxTextLength: capabilities?.maxTextLength,
         pronunciation: input.pronunciation,
         text: fragment.text,
       })

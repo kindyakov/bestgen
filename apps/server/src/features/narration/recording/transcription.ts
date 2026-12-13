@@ -10,9 +10,9 @@ import { requireNarrationLock } from "../persistence/variant";
 import { recordingSpeechSelection, variantSpeechProvider } from "../providers/settings/variant";
 import { readComposition } from "./publication";
 
-async function narrationForTranscription(folder: string) {
+async function narrationForTranscription(folder: string, variant: string) {
   const composition = await readComposition(folder);
-  const pending = await loadPendingNarration(folder, composition);
+  const pending = await loadPendingNarration(variant, composition);
   const active = narrationMedia(composition);
   const source =
     active && /^assets\/narration\/[\w.-]+\.(wav|mp3)$/i.test(active) ? active : pending?.file;
@@ -31,8 +31,10 @@ async function narrationForTranscription(folder: string) {
 
 export async function pendingNarration(folder: string, variant = folder) {
   const { pending, source, settings, composition, selectedPending } =
-    await narrationForTranscription(folder);
-  const path = source && (await savedNarrationPath(folder, source).catch(() => undefined));
+    await narrationForTranscription(folder, variant);
+  const path =
+    source &&
+    (await savedNarrationPath(selectedPending ? variant : folder, source).catch(() => undefined));
   const canTranscribe = Boolean(settings.token && path);
   return {
     pending: pending && {
@@ -60,10 +62,12 @@ export async function transcribeNarration(
 ) {
   const { unlock } = requireNarrationLock(variant);
   try {
-    const { source, settings, composition, selectedPending } =
-      await narrationForTranscription(folder);
+    const { source, settings, composition, selectedPending } = await narrationForTranscription(
+      folder,
+      variant,
+    );
     if (!source) throw new Error("Сначала создайте или импортируйте озвучку.");
-    const path = await savedNarrationPath(folder, source);
+    const path = await savedNarrationPath(selectedPending ? variant : folder, source);
     let words = await readSpeechWords(path);
     if (!words) {
       const assembled = await publishedNarrationWords(

@@ -1,45 +1,94 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isSceneOnlyEdit, type locateEditableScene } from "@bestgen/hyperframes/editing";
 import { publishComposition } from "../compositions/composition-revisions";
+import { compositionJob } from "../narration/persistence/jobs";
+import { pendingTurnChange } from "../narration/persistence/pending";
 import { digest } from "../narration/persistence/digests";
-import { writeProjectFile } from "../projects/project-files";
+import {
+  narrationTurnPaths,
+  validateNarrationTurnFile,
+} from "../narration/persistence/editable-state";
+import { applyProjectFiles } from "../projects/file-transaction";
+import { readTurnReceipt, turnFiles, turnReceiptChange, type TurnIdentity } from "./turn-receipt";
 import { briefFiles } from "../video-brief/brief.service";
 import {
-  applyFiles,
   changedFiles,
   collectFiles,
   filePrecondition,
-  narrationTurnPaths,
   prepareAgentWorkspace,
   type TurnFile,
 } from "./turn-files";
 
 type Publication = {
   projectId: string;
-  directory: string;
-  turn: string;
+  turn: TurnIdentity;
   scene: ReturnType<typeof locateEditableScene>;
   signal: AbortSignal;
 };
 
-function undoFile(turn: string) {
-  return `turns/${turn}.json`;
+export async function publishTurnFiles(
+  folder: string,
+  entries: TurnFile[],
+  {
+    turn,
+    preconditions = [],
+    finalization = [],
+    signal,
+  }: {
+    turn?: TurnIdentity;
+    preconditions?: TurnFile[];
+    finalization?: TurnFile[];
+    signal?: AbortSignal;
+  } = {},
+) {
+  for (const { path, after } of entries) {
+    if (after !== null)
+      validateNarrationTurnFile(path, Buffer.from(after, "base64").toString("utf8"));
+  }
+  const receipt =
+    turn && entries.length
+      ? [await turnReceiptChange(folder, turn.engine, { turn: turn.id, files: entries })]
+      : [];
+  const savingAt = performance.now();
+  const conflicts = await applyProjectFiles(
+    folder,
+    [...entries, ...preconditions, ...receipt, ...finalization],
+    {
+      durable: true,
+      signal,
+    },
+  );
+  const savedAt = performance.now();
+  if (conflicts.length)
+    throw new Error(
+      `Проект менялся во время запроса: ${conflicts.join(", ")}. Повторите команду, чтобы агент увидел актуальные файлы.`,
+    );
+  return { changed: entries.length > 0, savingAt, savedAt };
 }
 
 export async function beginTurnEdit(folder: string, workspace: string, includeNarration: boolean) {
   const before = await collectFiles(folder, includeNarration);
-  const originalHtml = before.get("index.html")?.bytes.toString("utf8");
+  const originalHtml = before.get("index.html")?.bytes?.toString("utf8");
   const stagedAudio = new Set<string>();
   const changes = async () =>
     changedFiles(before, await collectFiles(workspace, includeNarration), stagedAudio);
+  const preconditions = (entries: TurnFile[]) =>
+    [briefFiles.narration, ...narrationTurnPaths]
+      .filter(
+        (path) =>
+          (includeNarration || path === briefFiles.narration) &&
+          !entries.some((entry) => entry.path === path),
+      )
+      .map((path) => filePrecondition(before, path));
 
   return {
     originalHtml,
     narrationDraft: {
       originalSource: originalHtml ?? "",
-      originalTextVersion: digest(before.get(briefFiles.narration)?.bytes.toString("utf8") ?? ""),
+      originalTextVersion: digest(before.get(briefFiles.narration)?.bytes?.toString("utf8") ?? ""),
       changes,
+      preconditions,
       onStagedAudio(file: string) {
         stagedAudio.add(file);
       },
@@ -48,7 +97,7 @@ export async function beginTurnEdit(folder: string, workspace: string, includeNa
       if ((await prepareAgentWorkspace(workspace, before)).length)
         throw new Error("Рабочая папка агента изменилась во время подготовки.");
     },
-    async publish({ projectId, directory, turn, scene, signal }: Publication) {
+    async publish({ projectId, turn, scene, signal }: Publication) {
       const entries = await changes();
       if (
         scene &&
@@ -70,33 +119,18 @@ export async function beginTurnEdit(folder: string, workspace: string, includeNa
         if (entries.some((entry) => entry.path === "index.html" && entry.after === null))
           throw new Error("Агент удалил index.html. Правки в проект не применены.");
         await publishComposition(projectId, workspace, { validation: true });
-        await mkdir(join(directory, "turns"), { recursive: true });
-        if (!(await writeProjectFile(directory, undoFile(turn), JSON.stringify(entries))))
-          throw new Error("Не удалось подготовить отмену правки.");
       }
-      const preconditions = stagedAudio.size
-        ? [briefFiles.narration, ...narrationTurnPaths]
-            .filter(
-              (path) =>
-                (includeNarration || path === briefFiles.narration) &&
-                !entries.some((entry) => entry.path === path),
-            )
-            .map((path) => filePrecondition(before, path))
-        : [];
-      const savingAt = performance.now();
-      const conflicts = await applyFiles(
-        folder,
-        [...entries, ...preconditions],
-        "apply",
-        false,
+      const updatedHtml = entries.find(({ path }) => path === "index.html")?.after;
+      const job = updatedHtml
+        ? compositionJob(Buffer.from(updatedHtml, "base64").toString("utf8"))
+        : undefined;
+      const pending = job ? await pendingTurnChange(folder, turn, job) : undefined;
+      return publishTurnFiles(folder, entries, {
+        turn,
+        finalization: pending ? [pending] : [],
+        preconditions: stagedAudio.size ? preconditions(entries) : [],
         signal,
-      );
-      const savedAt = performance.now();
-      if (conflicts.length)
-        throw new Error(
-          `Проект менялся во время запроса: ${conflicts.join(", ")}. Повторите команду, чтобы агент увидел актуальные файлы.`,
-        );
-      return { changed: entries.length > 0, savingAt, savedAt };
+      });
     },
   };
 }
@@ -104,11 +138,28 @@ export async function beginTurnEdit(folder: string, workspace: string, includeNa
 export async function restoreTurnEdit(
   folder: string,
   directory: string,
-  turn: string,
+  turn: TurnIdentity,
   force: boolean,
 ) {
-  const entries = JSON.parse(await readFile(join(directory, undoFile(turn)), "utf8")) as TurnFile[];
+  const receipt = await readTurnReceipt(folder, turn.engine);
+  const entries =
+    receipt === undefined
+      ? turnFiles.parse(
+          JSON.parse(await readFile(join(directory, "turns", `${turn.id}.json`), "utf8")),
+        )
+      : receipt?.turn === turn.id
+        ? receipt.files
+        : undefined;
+  if (!entries) throw new Error("Эта правка уже отменена или появилась более новая.");
+  const clearing = await turnReceiptChange(folder, turn.engine, null);
   const savingAt = performance.now();
-  const conflicts = await applyFiles(folder, entries, "undo", force);
+  const conflicts = await applyProjectFiles(
+    folder,
+    [
+      ...entries.map(({ path, before, after }) => ({ path, before: after, after: before })),
+      clearing,
+    ],
+    { force, durable: true },
+  );
   return { conflicts, savingAt, savedAt: performance.now() };
 }

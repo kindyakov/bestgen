@@ -65,7 +65,16 @@ export async function readInputs(
 
 function fingerprint(plan: NarrationFragmentPlan, { duration, speed, force }: JobInput) {
   const choices = force ? [] : plan.fragments.map(({ selectedTake }) => selectedTake?.id);
-  return digest(JSON.stringify([plan.hash, duration, speed, Boolean(force), choices]));
+  return digest(
+    JSON.stringify([
+      plan.hash,
+      duration,
+      speed,
+      Boolean(force),
+      choices,
+      plan.fragments.map(({ id }) => id),
+    ]),
+  );
 }
 
 export async function planNarrationJob(folder: string, input: JobInput, variant = folder) {
@@ -160,6 +169,7 @@ export function verifyAgainstSnapshot(
     const plan = planNarrationFragments({
       ...selection,
       ...speech,
+      maxTextLength: job.plan.maxTextLength,
       text: snapshotText,
       pronunciation,
       previous: job.plan,

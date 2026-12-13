@@ -1,3 +1,7 @@
+import { isTurnReceiptPath } from "../agent-turns/turn-receipt";
+import { pendingNarrationPath } from "../narration/persistence/pending";
+import { isEditableProjectPath, recoverProjectFiles } from "./file-transaction";
+import { narrationTurnPaths } from "../narration/persistence/editable-state";
 import { createHash } from "node:crypto";
 import { lstat, readFile, realpath, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, parse } from "node:path";
@@ -114,6 +118,14 @@ export async function openProject(
   if (parse(root).root === root) {
     throw new ProjectError(400, "Выберите папку проекта внутри диска.");
   }
+  await recoverProjectFiles(
+    root,
+    (path) =>
+      isEditableProjectPath(path) ||
+      narrationTurnPaths.includes(path) ||
+      isTurnReceiptPath(path) ||
+      path === pendingNarrationPath,
+  );
   const index = join(root, "index.html");
   if (!refreshOnly && (await readdir(root)).length === 0) {
     try {

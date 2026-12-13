@@ -27,7 +27,8 @@ export function synthesisInstructions(
     instructions,
     instructionField: instructions ? instructionField : undefined,
     audioTags: capabilities?.audioTags,
-  } satisfies SynthesisInstructions & { audioTags?: boolean };
+    maxTextLength: capabilities?.maxTextLength,
+  } satisfies SynthesisInstructions & { audioTags?: boolean; maxTextLength?: number };
 }
 
 export async function synthesizeSpeech(
