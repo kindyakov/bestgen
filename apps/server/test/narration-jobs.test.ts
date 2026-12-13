@@ -80,6 +80,53 @@ async function withNarrationFixture(
   }
 }
 
+test("keeps a second take available without changing the published recording until assembly", async () => {
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(() => Promise.resolve(speechResponse()), { preconnect: fetch.preconnect }),
+  );
+  try {
+    await withNarrationFixture(async ({ folder, path }) => {
+      const fragmentsPath = path.replace(/jobs$/, "fragments");
+      const initial = await post(path, {});
+      await waitForJob(path, (await initial.json()).id, "completed");
+      const current = await api.request(fragmentsPath);
+      expect(current.status).toBe(200);
+      const { fragments: [first] } = await current.json();
+      expect(first).toMatchObject({
+        text: "Первый текст диктора.",
+        status: "ready",
+        start: 0,
+        end: 1,
+        takes: [{ provider: "gemini", voice: "Kore", duration: 1, compatible: true }],
+      });
+      const published = await Bun.file(join(folder, "index.html")).text();
+      const makeTake = await post(`${fragmentsPath}/${first.id}/takes`, { mode: "new" });
+      expect(makeTake.status).toBe(200);
+      await waitForJob(path, (await makeTake.json()).id, "completed");
+      const { fragments: [second] } = await (await api.request(fragmentsPath)).json();
+      expect(second.takes).toHaveLength(2);
+      expect(second.activeTake).toBe(first.activeTake);
+      expect(await Bun.file(join(folder, "index.html")).text()).toBe(published);
+      const alternate = second.takes.find(({ id }: { id: string }) => id !== first.activeTake);
+      const audio = await api.request(`${fragmentsPath}/${first.id}/takes/${alternate.id}/audio`);
+      expect(new Uint8Array(await audio.arrayBuffer())).toEqual(wav);
+      const select = await api.request(`${fragmentsPath}/${first.id}/selection`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ take: alternate.id }),
+      });
+      expect(select.status).toBe(200);
+      expect((await select.json()).fragments[0].activeTake).toBe(alternate.id);
+      const assembly = await post(`${fragmentsPath}/assemble`, {});
+      expect(assembly.status).toBe(200);
+      await waitForJob(path, (await assembly.json()).id, "completed");
+      expect(transport).toHaveBeenCalledTimes(2);
+    });
+  } finally {
+    transport.mockRestore();
+  }
+});
+
 test("shares the editor and chat assembly lock and preserves results after the text changes", async () => {
   const started = Promise.withResolvers<void>();
   const response = Promise.withResolvers<Response>();

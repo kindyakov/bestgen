@@ -10,6 +10,7 @@ import { speechTokens } from "./speech-timing";
 
 type Provider = "routerai" | "polza" | "gemini";
 export type NarrationPronunciation = { word: string; pronunciation: string };
+export type NarrationTakeReference = { fragmentId: string; id: string };
 type Voice = {
   provider: Provider;
   model: string;
@@ -20,6 +21,7 @@ type Voice = {
 export type NarrationFragment = {
   id: string;
   takeKey: string;
+  selectedTake?: NarrationTakeReference;
   text: string;
   synthesisText: string;
   planningText?: string;

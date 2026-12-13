@@ -5,6 +5,7 @@ import {
   prepareFragmentAttempt,
   type FragmentAudio,
   type FragmentStore,
+  type FragmentTakeAudio,
 } from "./narration-fragment-store";
 import { assembleFragmentAudio } from "./narration-fragment-wave";
 import { locateNarrationPauses, NarrationPauseIssue } from "./narration-pause-timing";
@@ -89,15 +90,17 @@ export async function assembleNarrationFragments(options: AssemblyOptions) {
 
 async function assembleReadyFragments(
   options: LocalAssembly & { jobDirectory: string },
-  statuses: { fragment: NarrationFragment; source?: FragmentAudio }[],
+  statuses: { fragment: NarrationFragment; source?: FragmentTakeAudio }[],
 ) {
   const ready = statuses.flatMap(({ fragment, source }) => (source ? [{ fragment, source }] : []));
   const raw = ready.map(({ source }) => source);
+  const takes = ready.map(({ source }) => source.take);
   if (!options.readyOnly && ready.length !== statuses.length)
     throw new NarrationFragmentError("local", "Сначала завершите синтез всех фрагментов озвучки.");
   if (options.readyOnly)
     return {
       ...(await assembleFragmentAudio({ ...options, sources: raw })),
+      takes,
       pauseIssue: undefined,
     };
   try {
@@ -105,6 +108,7 @@ async function assembleReadyFragments(
     const sourceOnly = options.sourceOnly && sources.every(({ pauses }) => !pauses?.length);
     return {
       ...(await assembleFragmentAudio({ ...options, sourceOnly, sources })),
+      takes,
       pauseIssue: undefined,
     };
   } catch (error) {
@@ -115,7 +119,7 @@ async function assembleReadyFragments(
       signal: options.signal,
       sources: raw,
     });
-    return { ...audio, pauseIssue: { message: error.message, canRecognize: error.canRecognize } };
+    return { ...audio, takes, pauseIssue: { message: error.message, canRecognize: error.canRecognize } };
   }
 }
 
@@ -125,7 +129,7 @@ async function synthesizeFragment(
   snapshot: Awaited<ReturnType<typeof inspectJob>>["snapshot"],
   unknown: string[],
   stop: AbortSignal,
-): Promise<FragmentAudio | undefined> {
+): Promise<FragmentTakeAudio | undefined> {
   const { signal, synthesize } = options;
   const { provider } = snapshot;
   const queueSignal = signal ? AbortSignal.any([signal, stop]) : stop;

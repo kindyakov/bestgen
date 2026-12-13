@@ -3,7 +3,7 @@ import { lstat, readFile, readdir, realpath, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { narrationTrack } from "@bestgen/hyperframes/editing";
 import { z } from "@hono/zod-openapi";
-import { projectPath, writeProjectFile } from "../projects/project-files";
+import { copyProjectFile, projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField } from "../video-brief/brief.service";
 import {
   assembleNarrationFragments,
@@ -16,6 +16,7 @@ import {
   type NarrationPronunciation,
 } from "./narration-fragments";
 import { pronunciationResolver } from "./narration-fragment-plan";
+import { copyReadyNarrationTakes, inspectFragment } from "./narration-fragment-store";
 import { narrationScript, spokenNarrationText } from "./narration-script";
 import { digest } from "./narration-pending";
 import {
@@ -34,6 +35,18 @@ import {
   trackNarrationStorage,
   tryNarrationLock,
 } from "./narration-storage";
+import {
+  copyNarrationSelections,
+  narrationFragmentId,
+  narrationTakeReference,
+  requireFragment,
+  requireTake,
+  selectNarrationTake,
+  takeCatalogue,
+  takeView,
+  withSelectedTakes,
+  type narrationTakeInput,
+} from "./narration-takes";
 import { narrationSelection, speechModelFor, speechProvider } from "./speech-provider";
 import {
   ensureSynthesisAvailable,
@@ -70,6 +83,8 @@ const audioPath = z.string().regex(/^[\w.-]+\.wav$/i);
 const storedJob = z.object({
   id: narrationId,
   kind: z.literal("clip").optional(),
+  fragment: narrationFragmentId.optional(),
+  localOnly: z.boolean().optional(),
   variantId: narrationId,
   status: jobStatus,
   createdAt: z.iso.datetime(),
@@ -81,6 +96,7 @@ const storedJob = z.object({
       z.object({
         id: z.hash("sha256"),
         takeKey: z.hash("sha256"),
+        selectedTake: narrationTakeReference.optional(),
         text: z.string(),
         synthesisText: z.string(),
         planningText: z.string().optional(),
@@ -106,7 +122,14 @@ const storedJob = z.object({
   sourceDigest: z.string(),
   textVersion: z.string(),
   message: z.string().optional(),
-  assembled: z.object({ file: audioPath, duration: z.number().positive() }).optional(),
+  assembled: z.object({
+    file: audioPath,
+    duration: z.number().positive(),
+    intervals: z.record(z.string(), z.object({
+      start: z.number().nonnegative(),
+      end: z.number().nonnegative(),
+    })).optional(),
+  }).optional(),
   publishedFile: z
     .string()
     .regex(/^assets\/narration\/[a-f0-9]{64}\.wav$/)
@@ -163,6 +186,7 @@ export const narrationJobOutput = z
   .object({
     id: narrationId,
     kind: z.literal("clip").optional(),
+    fragment: narrationFragmentId.optional(),
     status: jobStatus,
     createdAt: z.string(),
     totalFragments: z.number().int().nonnegative(),
@@ -241,34 +265,43 @@ async function savedJobs(folder: string) {
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
 }
 
-async function savedPlan(folder: string) {
-  return (await savedJobs(folder)).find((job) => job.kind !== "clip")?.plan;
-}
-
-async function readInputs(folder: string, variantFolder: string, input: JobInput, id: string) {
+async function readInputs(
+  folder: string,
+  variantFolder: string,
+  input: JobInput,
+  id: string,
+  allowEmpty = false,
+) {
   const { text, version } = await readBriefField(folder, "narration");
-  if (!text.trim()) throw new Error("Сначала сохраните текст диктора.");
-  const [settings, source, pronunciation, previous] = await Promise.all([
+  if (!text.trim() && !allowEmpty) throw new Error("Сначала сохраните текст диктора.");
+  const [settings, source, pronunciation, jobs] = await Promise.all([
     variantSpeechProvider(variantFolder),
     readComposition(folder),
     narrationPronunciation(variantFolder),
-    savedPlan(variantFolder),
+    savedJobs(variantFolder),
   ]);
+  const current = compositionJob(source);
+  const published = jobs.find((job) => job.id === current && job.kind !== "clip");
+  const previous = published?.plan ?? jobs.find((job) => job.kind !== "clip")?.plan;
   const selection = effectiveSpeechSelection(settings);
-  const plan = planNarrationFragments({
-    ...selection,
-    ...synthesisInstructions(settings),
-    audioTags: speechModelFor(settings)?.capabilities.audioTags,
-    text,
-    pronunciation,
-    previous,
-    forceNew: input.force ? id : undefined,
-  });
-  return { settings, selection, source, text, version, plan };
+  const planned = text.trim()
+    ? planNarrationFragments({
+        ...selection,
+        ...synthesisInstructions(settings),
+        audioTags: speechModelFor(settings)?.capabilities.audioTags,
+        text,
+        pronunciation,
+        previous,
+        forceNew: input.force ? id : undefined,
+      })
+    : { ...selection, hash: digest(""), fragments: [] };
+  const plan = input.force ? planned : await withSelectedTakes(variantFolder, planned, published?.plan);
+  return { settings, selection, source, text, version, plan, previous, published, pronunciation };
 }
 
-function fingerprint(plan: NarrationFragmentPlan, { duration, speed }: JobInput) {
-  return digest(JSON.stringify([plan.hash, duration, speed]));
+function fingerprint(plan: NarrationFragmentPlan, { duration, speed, force }: JobInput) {
+  const choices = force ? [] : plan.fragments.map(({ selectedTake }) => selectedTake?.id);
+  return digest(JSON.stringify([plan.hash, duration, speed, Boolean(force), choices]));
 }
 
 export async function planNarrationJob(folder: string, input: JobInput) {
@@ -293,6 +326,7 @@ function jobView(job: StoredJob, progress?: NarrationFragmentProgress): Narratio
   return {
     id: job.id,
     kind: job.kind,
+    fragment: job.fragment,
     status: job.status,
     createdAt: job.createdAt,
     totalFragments,
@@ -363,7 +397,13 @@ export async function listNarrationJobs(folder: string) {
   }
 }
 
-async function prepareJob(folder: string, input: JobInput, lock: Lock, draft?: NarrationDraft) {
+async function prepareJob(
+  folder: string,
+  input: JobInput,
+  lock: Lock,
+  draft?: NarrationDraft,
+  localOnly = false,
+) {
   const variant = draft?.variantFolder ?? folder;
   const id = randomUUID();
   const inputs = await readInputs(folder, variant, input, id);
@@ -372,6 +412,7 @@ async function prepareJob(folder: string, input: JobInput, lock: Lock, draft?: N
   const job: StoredJob = {
     id,
     variantId: lock.variantId,
+    ...(localOnly && { localOnly }),
     status: "queued",
     createdAt: new Date().toISOString(),
     selection: inputs.selection,
@@ -383,7 +424,10 @@ async function prepareJob(folder: string, input: JobInput, lock: Lock, draft?: N
     textVersion: draft?.originalTextVersion ?? inputs.version,
   };
   const progress = await inspectNarrationFragments(fragmentOptions(variant, job));
-  if (progress.ready < progress.total) ensureSynthesisAvailable(inputs.settings);
+  if (progress.ready < progress.total) {
+    if (localOnly) throw new Error("Сначала завершите синтез всех фрагментов озвучки.");
+    ensureSynthesisAvailable(inputs.settings);
+  }
   trackNarrationStorage(lock);
   await saveJob(variant, job);
   return job;
@@ -435,22 +479,24 @@ async function generateJobAudio(
 ) {
   const { job, signal } = active;
   const options = fragmentOptions(variant, job);
-  const settings = await speechProvider(job.selection.provider, job.selection);
+  const settings = job.localOnly && !allowPauseRecognition
+    ? undefined
+    : await speechProvider(job.selection.provider, job.selection);
   const progress = await inspectNarrationFragments(options);
-  if (progress.ready < progress.total) ensureSynthesisAvailable(settings);
-  job.status = "synthesizing";
+  if (settings && !job.localOnly && progress.ready < progress.total)
+    ensureSynthesisAvailable(settings);
+  job.status = job.localOnly ? "assembling" : "synthesizing";
   job.message = undefined;
   await saveJob(variant, job);
-  return runNarrationFragments({
+  const assembly = {
     ...options,
     signal,
-    allowUnknownRetry: allowUncertain,
     requestedDuration: job.requestedDuration,
     speed: job.speed,
     approvedSpeed: job.approvedSpeed,
     recognize:
-      allowPauseRecognition && settings.token
-        ? (audio, extension) =>
+      allowPauseRecognition && settings?.token
+        ? (audio: Uint8Array<ArrayBuffer>, extension: "mp3" | "wav") =>
             settings.adapter.transcribe({
               token: settings.token!,
               audio,
@@ -460,8 +506,13 @@ async function generateJobAudio(
             })
         : undefined,
     sourceOnly,
+  };
+  if (job.localOnly) return assembleNarrationFragments(assembly);
+  return runNarrationFragments({
+    ...assembly,
+    allowUnknownRetry: allowUncertain,
     synthesize: ({ synthesisText }, requestSignal) =>
-      synthesizeSpeech(synthesisText, fetcher, settings, requestSignal, job.plan),
+      synthesizeSpeech(synthesisText, fetcher, settings!, requestSignal, job.plan),
     onProgress: (progress) => {
       active.progress = progress;
       if (progress.stage) job.status = progress.stage;
@@ -525,7 +576,20 @@ async function runJob(
       audio = assembled;
       job.fit = assembled.fit;
       job.pauseIssue = assembled.pauseIssue;
-      job.assembled = { file: audioPath.parse(basename(audio.path)), duration: audio.duration };
+      const intervals: NonNullable<NonNullable<StoredJob["assembled"]>["intervals"]> = {};
+      for (const { sourceIndex, outputStart, outputEnd } of assembled.timing ?? []) {
+        const index = String(sourceIndex);
+        const interval = intervals[index];
+        if (interval) interval.end = outputEnd;
+        else intervals[index] = { start: outputStart, end: outputEnd };
+      }
+      job.assembled = {
+        file: audioPath.parse(basename(audio.path)),
+        duration: audio.duration,
+        intervals,
+      };
+      for (const [index, fragment] of job.plan.fragments.entries())
+        fragment.selectedTake = assembled.takes[index];
     }
     signal.throwIfAborted();
     if (job.pauseIssue || (job.fit && !apply)) {
@@ -624,6 +688,153 @@ export function startNarrationJob(folder: string, input: JobInput) {
   const launched = startNewJob(folder, input).finally(() => startingJobs.delete(folder));
   startingJobs.set(folder, launched);
   return launched;
+}
+
+export async function assembleNarrationJob(folder: string, input: JobInput) {
+  if (input.force) throw new Error("Сборка использует готовые дубли.");
+  const lock = requireNarrationLock(folder);
+  try {
+    const job = await prepareJob(folder, input, lock, undefined, true);
+    return launchJob(folder, job, lock);
+  } catch (error) {
+    lock.unlock();
+    throw error;
+  }
+}
+
+async function fragmentInputs(folder: string, allowEmpty = false) {
+  return readInputs(folder, folder, {}, randomUUID(), allowEmpty);
+}
+
+export async function listNarrationFragments(folder: string) {
+  const { plan, previous, published } = await fragmentInputs(folder, true);
+  const variantId = readNarrationVariantId(folder);
+  const catalogue = await takeCatalogue(folder, variantId, plan, previous);
+  const store = variantId && fragmentOptions(folder, { id: variantId, variantId, plan });
+  let position = 0;
+  let contiguous = true;
+  const fragments = [];
+  for (const [index, fragment] of plan.fragments.entries()) {
+    const takes = catalogue[index]!.map((take) => takeView(take, fragment, plan));
+    const active = store ? (await inspectFragment(store, fragment, false)).source : undefined;
+    const old = published?.plan.fragments[index];
+    const recorded = old?.selectedTake?.id === active?.take.id && old?.id === fragment.id
+      ? published?.assembled?.intervals?.[String(index)]
+      : undefined;
+    const duration = active?.duration;
+    const start = recorded?.start ?? (duration && contiguous ? position : undefined);
+    const end = recorded?.end ?? (start !== undefined && duration ? start + duration : undefined);
+    if (end === undefined) contiguous = false;
+    else position = end;
+    const status = active ? "ready" as const : takes.length ? "changed" as const : "missing" as const;
+    fragments.push({
+      id: fragment.id,
+      text: fragment.text,
+      synthesisText: fragment.synthesisText,
+      status,
+      duration,
+      start,
+      end,
+      activeTake: active?.take.id,
+      takes,
+    });
+  }
+  return { fragments };
+}
+
+async function fragmentTake(folder: string, fragmentId: string, takeId: string) {
+  const { plan, previous } = await fragmentInputs(folder);
+  const { index, fragment } = requireFragment(plan, fragmentId);
+  const catalogue = await takeCatalogue(folder, readNarrationVariantId(folder), plan, previous);
+  return { fragment, take: requireTake(catalogue[index]!, takeId) };
+}
+
+export async function narrationTakeAudio(folder: string, fragmentId: string, takeId: string) {
+  const { take } = await fragmentTake(folder, fragmentId, takeId);
+  return Bun.file(take.audio.path, {
+    type: take.audio.extension === "wav" ? "audio/wav" : "audio/mpeg",
+  });
+}
+
+export async function chooseNarrationTake(folder: string, fragmentId: string, takeId: string) {
+  const lock = requireNarrationLock(folder);
+  try {
+    const { fragment, take } = await fragmentTake(folder, fragmentId, takeId);
+    await selectNarrationTake(folder, fragment, take);
+    return await listNarrationFragments(folder);
+  } finally {
+    lock.unlock();
+  }
+}
+
+export async function startNarrationTake(
+  folder: string,
+  fragmentId: string,
+  { mode, originalTake }: z.infer<typeof narrationTakeInput>,
+) {
+  const lock = requireNarrationLock(folder);
+  try {
+    const input = await fragmentInputs(folder);
+    const { fragment, index } = requireFragment(input.plan, fragmentId);
+    const id = randomUUID();
+    const catalogue = originalTake
+      ? await takeCatalogue(folder, lock.variantId, input.plan, input.previous)
+      : undefined;
+    const original = originalTake ? requireTake(catalogue![index]!, originalTake) : undefined;
+    const selection = original
+      ? { provider: original.provider, model: original.model, voice: original.voice, instructions: original.instructions }
+      : input.selection;
+    const settings = original ? await speechProvider(selection.provider, selection) : input.settings;
+    const planned = original
+      ? planNarrationFragments({
+          ...selection,
+          instructionField: original.instructionField,
+          audioTags: speechModelFor(settings)?.capabilities.audioTags,
+          pronunciation: input.pronunciation,
+          text: fragment.text,
+        })
+      : input.plan;
+    if (original && planned.fragments.length !== 1)
+      throw new Error("Текст фрагмента превышает предел выбранной модели.");
+    const target = original ? planned.fragments[0]! : fragment;
+    const matchesOriginal = original?.synthesisText === target.synthesisText;
+    const storeId = matchesOriginal ? original.reference.fragmentId : target.id;
+    const selectedTake = mode === "new"
+      ? undefined
+      : matchesOriginal ? original.reference : target.selectedTake;
+    const plan = {
+      ...planned,
+      fragments: [{
+        ...target,
+        id: storeId,
+        takeKey: mode === "new" ? digest(storeId + id) : target.takeKey,
+        selectedTake,
+        pauses: undefined,
+      }],
+    };
+    const progress = await inspectNarrationFragments(fragmentOptions(folder, {
+      id, variantId: lock.variantId, plan,
+    }));
+    if (!progress.ready) ensureSynthesisAvailable(settings);
+    const job: StoredJob = {
+      id,
+      kind: "clip",
+      fragment: fragmentId,
+      variantId: lock.variantId,
+      status: "queued",
+      createdAt: new Date().toISOString(),
+      selection,
+      plan,
+      textVersion: input.version,
+      sourceDigest: digest(input.source),
+    };
+    trackNarrationStorage(lock);
+    await saveJob(folder, job);
+    return launchJob(folder, job, lock);
+  } catch (error) {
+    lock.unlock();
+    throw error;
+  }
 }
 
 export async function createNarration(
@@ -833,6 +1044,36 @@ async function findAssembledAudio(folder: string, job: StoredJob) {
   if (published) return { path: published, duration };
   const path = join(jobLocation(folder, job.id), file);
   if ((await lstat(path, { throwIfNoEntry: false }))?.isFile()) return { path, duration };
+}
+
+export async function copyNarrationHistory(source: string, destination: string) {
+  if (!readNarrationVariantId(source)) return;
+  const original = requireNarrationLock(source);
+  try {
+    const duplicate = requireNarrationLock(destination);
+    try {
+      await copyReadyNarrationTakes(original, duplicate);
+      await copyNarrationSelections(source, destination);
+      for (const job of await savedJobs(source)) {
+        if (job.kind === "clip" || !job.assembled || inProgress.has(job.status)) continue;
+        const audio = await findAssembledAudio(source, job);
+        if (!audio) continue;
+        if (!(await publishedAudio(source, job)) &&
+            !(await copyProjectFile(
+              destination,
+              `.bestgen-narration/jobs/${job.id}/${job.assembled.file}`,
+              audio.path,
+            )))
+          throw new Error("Не удалось скопировать дорожку озвучки варианта.");
+        await saveJob(destination, { ...job, variantId: duplicate.variantId });
+      }
+      trackNarrationStorage(duplicate);
+    } finally {
+      duplicate.unlock();
+    }
+  } finally {
+    original.unlock();
+  }
 }
 
 export async function clearCompletedNarrationIntermediates() {

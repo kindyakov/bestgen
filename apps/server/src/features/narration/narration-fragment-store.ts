@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, readFile, readdir, rm, stat } from "node:fs/promises";
+import { copyFile, lstat, mkdir, open, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { renameFile } from "../../infrastructure/rename-file";
-import type { NarrationFragment, NarrationFragmentPlan } from "./narration-fragment-plan";
+import type {
+  NarrationFragment,
+  NarrationTakeReference,
+} from "./narration-fragment-plan";
 import type { SpeechAudio } from "./speech-adapters";
 
 const audioInfo = z.object({
@@ -26,10 +29,15 @@ const attemptState = z.object({
   voice: z.unknown(),
 });
 type Attempt = z.infer<typeof attemptState>;
-type Snapshot = Pick<
-  NarrationFragmentPlan,
-  "provider" | "model" | "voice" | "instructions" | "instructionField"
->;
+const voiceSnapshot = z.object({
+  provider: z.enum(["routerai", "polza", "gemini"]),
+  model: z.string(),
+  voice: z.string(),
+  instructions: z.string().optional(),
+  instructionField: z.enum(["instructions", "speech_metadata.style"]).optional(),
+});
+const fragmentSnapshot = z.object({ text: z.string(), synthesisText: z.string() });
+type Snapshot = z.infer<typeof voiceSnapshot>;
 
 export type FragmentStore = { takesDirectory: string; variantId: string };
 export type FragmentAudio = {
@@ -38,6 +46,13 @@ export type FragmentAudio = {
   duration: number;
   size: number;
 };
+export type FragmentTakeAudio = FragmentAudio & { take: NarrationTakeReference };
+export type SavedNarrationTake = Snapshot &
+  z.infer<typeof fragmentSnapshot> & {
+    reference: NarrationTakeReference;
+    createdAt: string;
+    audio: FragmentTakeAudio;
+  };
 
 function missing(error: unknown) {
   return (error as NodeJS.ErrnoException)?.code === "ENOENT";
@@ -97,7 +112,7 @@ class FragmentAttempt {
     const { extension, duration, size, sha256 } = this.record.audio;
     const path = join(this.directory, `${this.id}.${extension}`);
     const exact = async (candidate: string) => {
-      const file = await stat(candidate).catch((error: unknown) => {
+      const file = await lstat(candidate).catch((error: unknown) => {
         if (!missing(error)) throw error;
       });
       return (
@@ -109,12 +124,16 @@ class FragmentAttempt {
     if (!(await exact(path))) {
       const partial = path + ".part";
       if (this.record.state === "ready" || !(await exact(partial))) return;
-      if (!recover) return { path: partial, extension, duration, size };
+      if (!recover) return this.audio(partial, extension, duration, size);
       await renameFile(partial, path);
       await flushDirectory(this.directory);
     }
     if (recover && this.record.state !== "ready") await this.update("ready");
-    return { path, extension, duration, size };
+    return this.audio(path, extension, duration, size);
+  }
+
+  private audio(path: string, extension: FragmentAudio["extension"], duration: number, size: number) {
+    return { path, extension, duration, size, take: { fragmentId: this.record.fragmentId, id: this.id } };
   }
 
   async update(state: Attempt["state"], audio = this.record.audio) {
@@ -140,47 +159,106 @@ class FragmentAttempt {
     await renameFile(temporary, path);
     await flushDirectory(this.directory);
     await this.update("ready");
-    return { path, extension, duration, size: audio.size };
+    return this.audio(path, extension, duration, audio.size);
   }
 }
 
-function fragmentDirectory(store: FragmentStore, fragment: NarrationFragment) {
-  return join(store.takesDirectory, fragment.id);
+function fragmentDirectory(store: FragmentStore, fragmentId: string) {
+  return join(store.takesDirectory, z.hash("sha256").parse(fragmentId));
+}
+
+async function loadAttempt(store: FragmentStore, directory: string, reference: NarrationTakeReference) {
+  const { fragmentId, id } = reference;
+  const path = join(directory, z.uuid().parse(id) + ".json");
+  if (!(await lstat(path, { throwIfNoEntry: false }))?.isFile()) return;
+  const record = attemptState.parse(JSON.parse(await readFile(path, "utf8")));
+  if (record.variantId !== store.variantId || record.fragmentId !== fragmentId || id !== record.attemptId)
+    throw new Error("Идентификаторы журнала фрагмента озвучки не совпадают.");
+  return { attempt: new FragmentAttempt(directory, path, record), record };
+}
+
+async function fragmentAttempts(store: FragmentStore, fragmentId: string) {
+  const directory = fragmentDirectory(store, fragmentId);
+  if (!(await lstat(directory, { throwIfNoEntry: false }))?.isDirectory()) return [];
+  const files = await readdir(directory);
+  const attempts = [];
+  for (const file of files) {
+    const id = file.slice(0, -5);
+    if (!file.endsWith(".json") || !z.uuid().safeParse(id).success) continue;
+    const saved = await loadAttempt(store, directory, { fragmentId, id });
+    if (saved) attempts.push(saved);
+  }
+  return attempts.sort((a, b) => b.record.startedAt - a.record.startedAt);
+}
+
+async function allFragmentAttempts(store: FragmentStore) {
+  const directories = await readdir(store.takesDirectory).catch((error: unknown) => {
+    if (missing(error)) return [];
+    throw error;
+  });
+  const attempts = [];
+  for (const id of directories) {
+    if (/^[a-f0-9]{64}$/.test(id)) attempts.push(...(await fragmentAttempts(store, id)));
+  }
+  return attempts;
+}
+
+export async function savedNarrationTakes(store: FragmentStore): Promise<SavedNarrationTake[]> {
+  const takes = [];
+  for (const { attempt, record } of await allFragmentAttempts(store)) {
+    const audio = await attempt.result(false);
+    if (!audio) continue;
+    takes.push({
+      ...voiceSnapshot.parse(record.voice),
+      ...fragmentSnapshot.parse(record.input),
+      reference: audio.take,
+      createdAt: new Date(record.startedAt).toISOString(),
+      audio,
+    });
+  }
+  return takes.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function copyReadyNarrationTakes(source: FragmentStore, destination: FragmentStore) {
+  for (const { attempt, record } of await allFragmentAttempts(source)) {
+    const audio = await attempt.result(false);
+    if (!audio) continue;
+    const directory = fragmentDirectory(destination, record.fragmentId);
+    await mkdir(directory, { recursive: true });
+    await copyFile(audio.path, join(directory, `${attempt.id}.${audio.extension}`));
+    await durableWrite(
+      join(directory, attempt.id + ".json"),
+      JSON.stringify({ ...record, variantId: destination.variantId, state: "ready", acknowledged: [] }),
+    );
+  }
 }
 
 export async function inspectFragment(
   store: FragmentStore,
   fragment: NarrationFragment,
   recover: boolean,
-): Promise<{ source?: FragmentAudio; unknown: string[] }> {
-  const directory = fragmentDirectory(store, fragment);
-  const files = await readdir(directory).catch((error: unknown) => {
-    if (missing(error)) return [];
-    throw error;
-  });
-  const attempts = [];
-  for (const file of files) {
-    if (!/^[0-9a-f-]{36}\.json$/.test(file)) continue;
-    const path = join(directory, file);
-    const record = attemptState.parse(JSON.parse(await readFile(path, "utf8")));
-    if (
-      record.variantId !== store.variantId ||
-      record.fragmentId !== fragment.id ||
-      file !== record.attemptId + ".json"
-    ) {
-      throw new Error("Идентификаторы журнала фрагмента озвучки не совпадают.");
-    }
-    attempts.push({ attempt: new FragmentAttempt(directory, path, record), record });
+): Promise<{ source?: FragmentTakeAudio; unknown: string[] }> {
+  if (fragment.selectedTake) {
+    const { selectedTake } = fragment;
+    const directory = fragmentDirectory(store, selectedTake.fragmentId);
+    const saved = (await lstat(directory, { throwIfNoEntry: false }))?.isDirectory()
+      ? await loadAttempt(store, directory, selectedTake)
+      : undefined;
+    if (!saved || fragmentSnapshot.parse(saved.record.input).synthesisText !== fragment.synthesisText)
+      throw new Error("Выбранный дубль этого фрагмента недоступен.");
+    const source = await saved.attempt.result(recover);
+    if (!source) throw new Error("Выбранный дубль этого фрагмента недоступен.");
+    return { source, unknown: [] };
   }
-  attempts.sort((a, b) => b.record.startedAt - a.record.startedAt);
+  const attempts = await fragmentAttempts(store, fragment.id);
   const acknowledged = new Set(
     attempts.flatMap(({ attempt, record }) =>
       record.state !== "prepared" ? attempt.acknowledged : [],
     ),
   );
   const unknown: string[] = [];
-  let source: FragmentAudio | undefined;
-  let compatible: FragmentAudio | undefined;
+  let source: FragmentTakeAudio | undefined;
+  let compatible: FragmentTakeAudio | undefined;
   for (const { attempt } of attempts) {
     if (!attempt.unresolved) continue;
     const result = await attempt.result(recover);
@@ -198,7 +276,10 @@ export async function prepareFragmentAttempt(
   snapshot: Snapshot,
   acknowledged: string[],
 ) {
-  const directory = fragmentDirectory(store, fragment);
+  const directory = fragmentDirectory(store, fragment.id);
+  const existing = await lstat(directory, { throwIfNoEntry: false });
+  if (existing && !existing.isDirectory())
+    throw new Error("Служебное хранилище озвучки недоступно.");
   await mkdir(directory, { recursive: true });
   await flushDirectory(store.takesDirectory);
   const attemptId = randomUUID();
