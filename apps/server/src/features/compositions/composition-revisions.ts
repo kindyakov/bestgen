@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { createReadStream, createWriteStream, mkdtempSync, rmSync } from "node:fs";
 import {
   copyFile,
   link,
@@ -13,6 +13,8 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { bundleToSingleHtml, seekReadyScript } from "@bestgen/hyperframes/compiler";
 import { logger } from "@bestgen/logging";
 import { isProjectInput } from "../projects/project-files";
@@ -64,6 +66,21 @@ function canvasPreviewHtml(source: string, html: string) {
   return html.replace(/<head\b[^>]*>/i, "$&<script>window.__HF_RENDER_CAPTURE_MODE=true;</script>");
 }
 
+async function copyAndHashInput(source: string, destination: string) {
+  const hash = createHash("sha256");
+  await pipeline(
+    createReadStream(source),
+    new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        hash.update(chunk);
+        done(null, chunk);
+      },
+    }),
+    createWriteStream(destination, { flags: "wx" }),
+  );
+  return hash.digest("hex");
+}
+
 async function copyInputs(
   root: string,
   snapshot: string,
@@ -94,11 +111,15 @@ async function copyInputs(
           digest = cached;
           unchanged.push(path);
         } else {
-          const bytes = override ? Buffer.from(draftHtml) : await readFile(source);
-          digest = { stamp, hash: createHash("sha256").update(bytes).digest("hex") };
           const expected = join(snapshot, path);
           await mkdir(dirname(expected), { recursive: true });
-          await writeFile(expected, bytes);
+          if (override) {
+            const bytes = Buffer.from(draftHtml);
+            digest = { stamp, hash: createHash("sha256").update(bytes).digest("hex") };
+            await writeFile(expected, bytes);
+          } else {
+            digest = { stamp, hash: await copyAndHashInput(source, expected) };
+          }
         }
         digests.set(path, digest);
         hash.update(JSON.stringify([path, digest.hash]));
