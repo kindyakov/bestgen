@@ -26,6 +26,22 @@ function speechResponse(audio = wav) {
   });
 }
 
+function wordsResponse(words: string[]) {
+  return Response.json({
+    status: "completed",
+    steps: [{ type: "model_output", content: [{
+      type: "text",
+      text: words.join(" "),
+      annotations: words.map((text, index) => ({
+        type: "word_info",
+        text,
+        start_offset: `${index / 10}s`,
+        end_offset: `${(index + 1) / 10}s`,
+      })),
+    }] }],
+  });
+}
+
 function post(path: string, input: object) {
   return api.request(path, {
     method: "POST",
@@ -81,6 +97,126 @@ async function withNarrationFixture(
   }
 }
 
+test("checks only with consent and reuses timestamped recognition for discrepancies", async () => {
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const { model } = await new Request(input, init).json();
+      return model === "gemini-transcribe-1"
+        ? wordsResponse(["Глава", "19", "глава", "закончена"])
+        : speechResponse();
+    }, { preconnect: fetch.preconnect }),
+  );
+  try {
+    await withNarrationFixture(async ({ folder, path }) => {
+      await Bun.write(join(folder, "narration.md"), "Глава 18 успешно закончена.");
+      const job = await post(path, {});
+      await waitForJob(path, (await job.json()).id, "completed");
+      const check = path.replace(/jobs$/, "transcribe");
+      expect((await post(check, { mode: "words" })).status).toBe(422);
+      expect(transport).toHaveBeenCalledTimes(1);
+      const approved = await post(check, { mode: "words", allowRecognition: true });
+      expect(approved.status).toBe(200);
+      const checked = await approved.json();
+      expect(checked.discrepancies).toEqual([
+        expect.objectContaining({ kind: "number", expected: "18", actual: "19", start: 0.1 }),
+        expect.objectContaining({ kind: "repeated", actual: "глава", start: 0.2 }),
+        expect.objectContaining({ kind: "missing", expected: "успешно", start: 0.3 }),
+      ]);
+      const reopened = await post("/projects/open", { folder });
+      const { projectId } = await reopened.json();
+      const pending = await api.request(`/projects/${projectId}/narration/pending`);
+      expect((await pending.json()).hasTranscript).toBe(true);
+      const cached = await post(`/projects/${projectId}/narration/transcribe`, { mode: "words" });
+      expect(await cached.json()).toEqual(checked);
+      expect(transport).toHaveBeenCalledTimes(2);
+    });
+  } finally {
+    transport.mockRestore();
+  }
+});
+
+test("synchronizes a longer middle take using cached timing for the adjacent takes", async () => {
+  const firstTake = wrapNarrationPcm(new Uint8Array(48_000)).bytes;
+  const middleTake = wrapNarrationPcm(new Uint8Array(96_000)).bytes;
+  const updatedTake = wrapNarrationPcm(new Uint8Array(144_000)).bytes;
+  const lastTake = wrapNarrationPcm(new Uint8Array(192_000)).bytes;
+  const parts = [
+    ["Начало главы", firstTake],
+    ["Главная мысль", middleTake],
+    ["Итог урока", lastTake],
+  ] as const;
+  const recognizedSizes: number[] = [];
+  let newMiddle = false;
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const { model, input: content } = await new Request(input, init).json();
+      if (model === "gemini-transcribe-1") {
+        const size = Buffer.from(content.find(({ type }: {type: string}) => type === "audio").data, "base64").length;
+        recognizedSizes.push(size);
+        const phrase = parts.find(([, bytes]) => bytes.length === size)?.[0]
+          ?? (size === updatedTake.length ? "Главная мысль" : "");
+        return wordsResponse(["Вступление", ...phrase.split(" ")]);
+      }
+      const inputText = JSON.stringify(content);
+      const part = parts.find(([phrase]) => inputText.includes(phrase));
+      expect(part).toBeDefined();
+      return speechResponse(newMiddle && part?.[0] === "Главная мысль" ? updatedTake : part![1]);
+    }, { preconnect: fetch.preconnect }),
+  );
+  try {
+    await withNarrationFixture(async ({ folder, path }) => {
+      const fragmentsPath = path.replace(/jobs$/, "fragments");
+      await Bun.write(join(folder, "narration.md"), parts.map(([phrase]) =>
+        phrase + ". " + "Дополнение для самостоятельного фрагмента записи. ".repeat(9).trim(),
+      ).join("\n\n"));
+      await Bun.write(join(folder, "index.html"), composition.replace('data-duration="1"', 'data-duration="7"').replace("</main>", [
+        '<section id="first" class="clip" data-start="0" data-duration="1" data-track-index="0"></section>',
+        '<section id="middle" class="clip" data-start="1" data-duration="2" data-track-index="0" data-bestgen-cue="Главная мысль"></section>',
+        '<section id="last" class="clip" data-start="3" data-duration="4" data-track-index="0" data-bestgen-cue="Итог урока"></section>',
+        '<section id="manual" class="clip" data-start="0.5" data-duration="0.4" data-track-index="1" data-bestgen-pinned="true"></section>',
+        "</main>",
+      ].join("")));
+      const initial = await post(path, { allowTimingRecognition: true });
+      await waitForJob(path, (await initial.json()).id, "completed");
+      expect(recognizedSizes.toSorted((left, right) => left - right)).toEqual([firstTake.length, middleTake.length, lastTake.length]);
+      const published = await Bun.file(join(folder, "index.html")).text();
+      const { fragments } = await (await api.request(fragmentsPath)).json();
+      expect(fragments).toHaveLength(3);
+      const middle = fragments[1];
+      newMiddle = true;
+      const next = await post(`${fragmentsPath}/${middle.id}/takes`, { mode: "new" });
+      await waitForJob(path, (await next.json()).id, "completed");
+      const alternate = (await (await api.request(fragmentsPath)).json()).fragments[1].takes
+        .find(({ id }: { id: string }) => id !== middle.activeTake);
+      const selected = await api.request(`${fragmentsPath}/${middle.id}/selection`, {
+        method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ take: alternate.id }),
+      });
+      expect(selected.status).toBe(200);
+      const assembly = await post(`${fragmentsPath}/assemble`, {});
+      const { id } = await assembly.json();
+      await waitForJob(path, id, "failed");
+      expect(await Bun.file(join(folder, "index.html")).text()).toBe(published);
+      expect(recognizedSizes).toHaveLength(3);
+      await post(`${path}/${id}/resume`, { allowTimingRecognition: true });
+      await waitForJob(path, id, "completed");
+      expect(recognizedSizes).toHaveLength(4);
+      expect(recognizedSizes.at(-1)).toBe(updatedTake.length);
+      const updated = await Bun.file(join(folder, "index.html")).text();
+      expect(updated).toMatch(/id="first"[^>]*data-duration="1\.1"/);
+      const middleDuration = updated.match(/id="middle"[^>]*data-start="1\.1"[^>]*data-duration="([^"]+)"/)?.[1];
+      expect(Number(middleDuration)).toBeCloseTo(3, 10);
+      expect(updated).toMatch(/id="last"[^>]*data-start="4\.1"/);
+      expect(updated).toMatch(/id="manual"[^>]*data-start="0\.5"[^>]*data-duration="0\.4"/);
+      const check = await post(path.replace(/jobs$/, "transcribe"), { mode: "words" });
+      expect(check.status).toBe(200);
+      expect(transport).toHaveBeenCalledTimes(8);
+    });
+  } finally {
+    transport.mockRestore();
+  }
+});
+
 test("keeps a second take available without changing the published recording until assembly", async () => {
   const alternateAudio = wrapNarrationPcm(new Uint8Array(96_000)).bytes;
   const transport = spyOn(globalThis, "fetch").mockImplementation(
@@ -130,7 +266,7 @@ test("keeps a second take available without changing the published recording unt
       expect(select.status).toBe(200);
       expect((await select.json()).fragments[0].activeTake).toBe(alternate.id);
       const authored =
-        '<section class="clip" data-start="0.35" data-duration="0.65" data-track-index="1" data-bestgen-cue="Первый текст диктора."></section>';
+        '<section class="clip" data-start="0.35" data-duration="0.65" data-track-index="1" data-bestgen-pinned="true" data-bestgen-cue="Первый текст диктора."></section>';
       await Bun.write(
         join(folder, "index.html"),
         published

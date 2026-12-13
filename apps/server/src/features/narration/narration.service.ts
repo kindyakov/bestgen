@@ -2,16 +2,20 @@ import { childEnvironment } from "@bestgen/child-env";
 import { join } from "node:path";
 import { narrationMedia, withNarration } from "@bestgen/hyperframes/editing";
 import { projectPath, writeProjectFile } from "../projects/project-files";
-import { geminiTranscribe } from "./gemini-speech";
-import { createNarrationClip } from "./narration-jobs";
+import { readBriefField } from "../video-brief/brief.service";
+import { createNarrationClip, publishedNarrationParts, publishedNarrationWords } from "./narration-jobs";
 import {
   digest,
   loadPendingNarration,
   narrationRecordingLimit,
-  savedNarration,
+  savedNarrationPath,
 } from "./narration-pending";
+import { narrationScript, spokenNarrationText } from "./narration-script";
+import { narrationDiscrepancies } from "./narration-text-check";
+import { readSpeechWords, recognizeSpeechWords, storeSpeechWords } from "./narration-word-cache";
 import {
   defaultSpeechVoice,
+  speechProvider,
   speechProviderForSettings,
   type NarrationSettingsInput,
 } from "./speech-provider";
@@ -21,12 +25,11 @@ import {
   trackNarrationStorage,
 } from "./narration-storage";
 import { synthesizeSpeech } from "./speech-synthesis";
-import { narrationRecording, variantSpeechProvider } from "./variant-narration";
+import { narrationRecording, recordingSpeechSelection, variantSpeechProvider } from "./variant-narration";
 
 import { publishCompositionAudio, readComposition } from "./narration-publication";
 
-export { retryNarrationTiming } from "./narration-publication";
-export { createNarration } from "./narration-jobs";
+export { createNarration, retryNarrationTiming } from "./narration-jobs";
 export { synthesizeSpeech } from "./speech-synthesis";
 
 export async function checkNarrationSettings(
@@ -192,20 +195,28 @@ async function narrationForTranscription(folder: string) {
   const active = narrationMedia(composition);
   const source =
     active && /^assets\/narration\/[\w.-]+\.(wav|mp3)$/i.test(active) ? active : pending?.file;
-  const settings = await variantSpeechProvider(folder);
-  return { pending, source, settings };
+  const selection = source === active ? recordingSpeechSelection(composition) : pending?.settings;
+  const settings = selection
+    ? await speechProvider(selection.provider, selection)
+    : await variantSpeechProvider(folder);
+  return { pending, source, settings, composition, selectedPending: source === active ? null : pending };
 }
 
 export async function pendingNarration(folder: string) {
-  const { pending, source, settings } = await narrationForTranscription(folder);
-  const canTranscribe = Boolean(settings.id === "gemini" && settings.token && source);
+  const { pending, source, settings, composition, selectedPending } = await narrationForTranscription(folder);
+  const path = source && await savedNarrationPath(folder, source).catch(() => undefined);
+  const canTranscribe = Boolean(settings.token && path);
   return {
     pending: pending && {
       file: pending.file,
       duration: pending.duration,
       message: pending.message,
+      jobId: pending.jobId,
     },
     canTranscribe,
+    hasTranscript: Boolean(path && (
+      await readSpeechWords(path) ?? await publishedNarrationWords(folder, composition, false, undefined, selectedPending)
+    )),
     source,
   };
 }
@@ -213,18 +224,39 @@ export async function pendingNarration(folder: string) {
 export async function transcribeNarration(
   folder: string,
   mode: "text" | "words",
+  allowRecognition: boolean,
   signal: AbortSignal,
 ) {
-  const { source, settings } = await narrationForTranscription(folder);
-  if (settings.id !== "gemini" || !settings.token)
-    throw new Error("Подключите Google Gemini в настройках озвучки.");
-  if (!source) throw new Error("Сначала создайте или импортируйте озвучку.");
-  return geminiTranscribe({
-    audio: await savedNarration(folder, source),
-    mimeType: /\.mp3$/i.test(source) ? "audio/mp3" : "audio/wav",
-    timestamps: mode === "words",
-    token: settings.token,
-    fetcher: fetch,
-    signal,
-  });
+  const { unlock } = requireNarrationLock(folder);
+  try {
+    const { source, settings, composition, selectedPending } = await narrationForTranscription(folder);
+    if (!source) throw new Error("Сначала создайте или импортируйте озвучку.");
+    const path = await savedNarrationPath(folder, source);
+    let words = await readSpeechWords(path);
+    if (!words) {
+      const assembled = await publishedNarrationWords(folder, composition, allowRecognition, signal, selectedPending);
+      if (assembled) {
+        words = await storeSpeechWords(path, assembled);
+      } else {
+        if (!allowRecognition) throw new Error("Распознавание записи может расходовать квоту.");
+        const { token, adapter } = settings;
+        if (!token) throw new Error(`Укажите API-ключ ${adapter.name} в настройках озвучки.`);
+        words = await recognizeSpeechWords(path, (audio) => adapter.transcribe({
+          audio,
+          extension: /\.mp3$/i.test(path) ? "mp3" : "wav",
+          token,
+          fetcher: fetch,
+          signal,
+        }));
+      }
+    }
+    const text = words.map(({ word }) => word).join(" ");
+    if (mode === "text") return { text };
+    const parts = await publishedNarrationParts(folder, composition) ?? [{
+      text: spokenNarrationText(narrationScript((await readBriefField(folder, "narration")).text).text),
+    }];
+    return { text, words, discrepancies: narrationDiscrepancies(parts, words) };
+  } finally {
+    unlock();
+  }
 }

@@ -5,6 +5,7 @@ import { narrationTrack } from "@bestgen/hyperframes/editing";
 import { z } from "@hono/zod-openapi";
 import { copyProjectFile, projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField } from "../video-brief/brief.service";
+import { assemblyTiming, NarrationTimingIssue, timingForTakes } from "./narration-assembly-timing";
 import {
   assembleNarrationFragments,
   inspectNarrationFragments,
@@ -22,10 +23,11 @@ import {
   type FragmentTakeAudio,
 } from "./narration-fragment-store";
 import { narrationScript, spokenNarrationText } from "./narration-script";
-import { digest } from "./narration-pending";
+import { digest, type PendingNarration } from "./narration-pending";
 import {
   publishNarration,
   readComposition,
+  retryNarrationTiming as retrySavedTiming,
   stageNarrationAudio,
   type NarrationDraft,
 } from "./narration-publication";
@@ -81,6 +83,7 @@ const fit = z.object({
 const pauseIssue = z.object({ message: z.string(), canRecognize: z.boolean() });
 const assemblyDecision = z.object({
   allowPauseRecognition: z.boolean().optional(),
+  allowTimingRecognition: z.boolean().optional(),
   approvedSpeed: approvedSpeed.optional(),
 });
 const audioPath = z.string().regex(/^[\w.-]+\.wav$/i);
@@ -123,6 +126,7 @@ const storedJob = z.object({
   approvedSpeed: approvedSpeed.optional(),
   fit: fit.optional(),
   pauseIssue: pauseIssue.optional(),
+  timingIssue: pauseIssue.optional(),
   sourceDigest: z.string(),
   textVersion: z.string(),
   message: z.string().optional(),
@@ -130,6 +134,7 @@ const storedJob = z.object({
     .object({
       file: audioPath,
       duration: z.number().positive(),
+      timing: z.array(assemblyTiming).optional(),
       intervals: z
         .record(
           z.string(),
@@ -209,6 +214,7 @@ export const narrationJobOutput = z
     targetDuration: duration.optional(),
     fit: fit.optional(),
     pauseIssue: pauseIssue.optional(),
+    timingIssue: pauseIssue.optional(),
     cancelling: z.boolean().optional(),
   })
   .openapi("NarrationJob");
@@ -351,6 +357,7 @@ function jobView(job: StoredJob, progress?: NarrationFragmentProgress): Narratio
     targetDuration: job.requestedDuration,
     fit: job.fit,
     pauseIssue: job.pauseIssue,
+    timingIssue: job.timingIssue,
   };
 }
 
@@ -363,6 +370,44 @@ function compositionJob(source: string) {
       // Older compositions and authored recording attributes can use another format.
     }
   }
+}
+
+export async function publishedNarrationParts(folder: string, source: string) {
+  const id = compositionJob(source);
+  const job = id && await loadJob(folder, id);
+  if (!job) return;
+  return job.plan.fragments.map((fragment) => ({
+    text: fragment.spokenText ?? spokenNarrationText(fragment.synthesisText),
+    fragmentId: fragment.id,
+  }));
+}
+
+async function jobSpeechWords(folder: string, job: StoredJob, recognize: boolean, signal?: AbortSignal) {
+  if (!job.assembled?.timing?.length) return;
+  const options = fragmentOptions(folder, job);
+  const takes: FragmentTakeAudio[] = [];
+  for (const fragment of job.plan.fragments) {
+    if (!fragment.selectedTake) return;
+    const { source } = await inspectFragment(options, fragment, false);
+    if (!source) return;
+    takes.push(source);
+  }
+  const settings = recognize ? await speechProvider(job.selection.provider, job.selection) : undefined;
+  return timingForTakes(takes, job.assembled.timing, settings, signal);
+}
+
+export async function publishedNarrationWords(
+  folder: string, source: string, recognize: boolean, signal?: AbortSignal, pending?: PendingNarration | null,
+) {
+  const id = pending?.jobId ?? compositionJob(source);
+  const job = id && await loadJob(folder, id);
+  if (job) return jobSpeechWords(folder, job, recognize, signal);
+}
+
+export function retryNarrationTiming(folder: string, signal?: AbortSignal) {
+  return retrySavedTiming(folder, signal, (pending) =>
+    publishedNarrationWords(folder, "", true, signal, pending),
+  );
 }
 
 async function jobViewOnDisk(
@@ -379,15 +424,13 @@ async function jobViewOnDisk(
       cancelling: running.signal.aborted,
     };
   }
-  if (job.id === current) return jobView({ ...job, status: "completed", message: undefined });
+  if (job.id === current) return jobView({ ...job, status: "completed", message: undefined, timingIssue: undefined });
   if (job.assembled && !inProgress.has(job.status)) return jobView(job);
   const progress = await inspectNarrationFragments(fragmentOptions(folder, job));
   if (progress.unknown && (locked || !inProgress.has(job.status)))
     return jobView({ ...job, status: "uncertain", message: uncertainMessage }, progress);
   if (locked && inProgress.has(job.status)) {
-    const status = job.assembled ? "stale" : "cancelled";
-    const message = job.assembled ? staleMessage : interruptedMessage;
-    return jobView({ ...job, status, message }, progress);
+    return jobView({ ...job, status: "cancelled", message: interruptedMessage }, progress);
   }
   return jobView(job, progress);
 }
@@ -549,6 +592,8 @@ async function recordJobFailure(variant: string, active: ActiveJob, error: unkno
     : error instanceof Error
       ? error.message
       : "Не удалось завершить озвучку.";
+  if (error instanceof NarrationTimingIssue)
+    job.timingIssue = { message: error.message, canRecognize: error.canRecognize };
   await saveJob(variant, job).catch(() => undefined);
 }
 
@@ -558,12 +603,13 @@ async function runJob(
   allowUncertain: boolean,
   draft?: NarrationDraft,
   apply = false,
-  allowPauseRecognition = false,
+  decision: z.infer<typeof assemblyDecision> = {},
 ) {
   const { job, signal } = active;
   const variant = draft?.variantFolder ?? folder;
   const ensureFresh = apply ? async () => {} : verifyAgainstSnapshot(variant, job, folder);
   try {
+    job.timingIssue = undefined;
     let audio: { path: string; duration: number } | undefined = await findAssembledAudio(
       variant,
       job,
@@ -585,7 +631,7 @@ async function runJob(
             allowUncertain,
             false,
             fetch,
-            allowPauseRecognition,
+            decision.allowPauseRecognition,
           );
       audio = assembled;
       job.fit = assembled.fit;
@@ -601,6 +647,7 @@ async function runJob(
         file: audioPath.parse(basename(audio.path)),
         duration: audio.duration,
         intervals,
+        timing: assembled.timing,
       };
       for (const [index, fragment] of job.plan.fragments.entries())
         fragment.selectedTake = assembled.takes[index];
@@ -638,7 +685,8 @@ async function runJob(
       jobId: job.id,
       signal,
       ensureFresh,
-      syncCues: !job.localOnly,
+      allowRecognition: Boolean(decision.allowTimingRecognition),
+      words: () => jobSpeechWords(variant, job, Boolean(decision.allowTimingRecognition), signal),
     });
     job.status = draft ? "stale" : "completed";
     job.fit = undefined;
@@ -671,10 +719,10 @@ function launchJob(
   folder: string,
   job: StoredJob,
   lock: Lock,
-  { allowUncertain, allowPauseRecognition }: z.infer<typeof narrationJobDecision> = {},
+  decision: z.infer<typeof narrationJobDecision> = {},
 ) {
   const active = ownJob(job);
-  void runJob(folder, active, Boolean(allowUncertain), undefined, false, allowPauseRecognition)
+  void runJob(folder, active, Boolean(decision.allowUncertain), undefined, false, decision)
     .catch(() => undefined)
     .finally(() => releaseJob(lock));
   return jobView(job);
@@ -710,7 +758,7 @@ export async function assembleNarrationJob(folder: string, input: JobInput) {
   const lock = requireNarrationLock(folder);
   try {
     const job = await prepareJob(folder, input, lock, undefined, true);
-    return launchJob(folder, job, lock);
+    return launchJob(folder, job, lock, input);
   } catch (error) {
     lock.unlock();
     throw error;
@@ -897,7 +945,7 @@ export async function createNarration(
       false,
       draft,
       false,
-      assembly.allowPauseRecognition,
+      { ...assembly, allowTimingRecognition: assembly.allowTimingRecognition ?? true },
     );
   } finally {
     releaseJob(lock);

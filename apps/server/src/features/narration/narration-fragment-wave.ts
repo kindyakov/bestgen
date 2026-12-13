@@ -1,6 +1,7 @@
 import { childEnvironment } from "@bestgen/child-env";
 import { mkdir, mkdtemp, open, rename, rm, stat, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
+import type { AssemblyTiming } from "./narration-assembly-timing";
 import { NarrationFragmentError } from "./narration-fragment-error";
 import type { FragmentAudio } from "./narration-fragment-store";
 
@@ -16,13 +17,6 @@ type PcmFile = { path: string; offset: number; samples: number };
 type AudioRange = { start: number; end: number; pause: number };
 type Fragment = { pcm: PcmFile; ranges: AudioRange[]; level?: PcmLevel };
 type PcmLevel = { first: number; last: number; gain: number };
-type AssemblyTiming = {
-  sourceIndex: number;
-  start: number;
-  end: number;
-  outputStart: number;
-  outputEnd: number;
-};
 type DurationFit = { requiredSpeed: number; limit: number; targetDuration: number };
 type AssemblyResult = {
   path: string;

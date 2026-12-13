@@ -1,16 +1,4 @@
 import type { TimedWord } from "./speech-adapters";
-import { speechProvider } from "./speech-provider";
-
-export async function speechWords(
-  audio: Uint8Array<ArrayBuffer>,
-  fetcher: typeof fetch = fetch,
-  settings?: Awaited<ReturnType<typeof speechProvider>>,
-  signal?: AbortSignal,
-) {
-  const { adapter, token } = settings ?? (await speechProvider());
-  if (!token) throw new Error(`Укажите API-ключ ${adapter.name} в настройках озвучки.`);
-  return adapter.transcribe({ token, audio, fetcher, signal });
-}
 
 export function speechTokens(text: string) {
   return (
@@ -23,7 +11,7 @@ export function speechTokens(text: string) {
 }
 
 export function resolveSpeechCues(
-  cues: readonly string[],
+  cues: readonly { phrase: string; event: string }[],
   words: readonly TimedWord[],
   duration: number,
   spokenCues?: ReadonlyMap<string, string>,
@@ -31,8 +19,10 @@ export function resolveSpeechCues(
   const spoken = words.flatMap((entry) =>
     speechTokens(entry.word).map((token) => ({ token, start: entry.start })),
   );
-  return new Map(
-    cues.map((cue) => {
+  const starts = new Map<string, number>();
+  const conflicts: string[] = [];
+  for (const { phrase: cue, event } of cues) {
+      if (starts.has(cue)) continue;
       const phrase = speechTokens(spokenCues?.get(cue) ?? cue);
       const matches = spoken.filter(
         (entry, index) =>
@@ -42,10 +32,11 @@ export function resolveSpeechCues(
       );
       const [match] = matches;
       if (!match || matches.length !== 1)
-        throw new Error(
-          `Фраза «${cue}» ${matches.length ? "повторяется" : "не найдена"} в озвучке. Укажите уникальную фразу из записи.`,
+        conflicts.push(
+          `${event}: фраза «${cue}» ${matches.length ? "повторяется" : "не найдена"} в озвучке.`,
         );
-      return [cue, match.start] as const;
-    }),
-  );
+      else starts.set(cue, match.start);
+  }
+  if (conflicts.length) throw new Error(`${conflicts.join(" ")} Укажите уникальные фразы из записи.`);
+  return starts;
 }

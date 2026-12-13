@@ -102,6 +102,12 @@ function parseRecording(value: string) {
   }
 }
 
+export function recordingSpeechSelection(source: string) {
+  const track = narrationTrack(source);
+  const recording = track?.recording && parseRecording(track.recording);
+  if (recording && recording.file === track?.media) return recording.settings;
+}
+
 export function narrationRecording(
   file: string,
   duration: number,

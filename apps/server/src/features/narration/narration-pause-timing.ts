@@ -1,12 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { lstat, readFile, rm, writeFile } from "node:fs/promises";
-import { z } from "zod";
-import { renameFile } from "../../infrastructure/rename-file";
 import type { NarrationFragment } from "./narration-fragment-plan";
 import type { FragmentAudio } from "./narration-fragment-store";
 import { narrationRecordingLimit } from "./narration-pending";
 import { spokenNarrationText } from "./narration-script";
+import { readSpeechWords, recognizeSpeechWords } from "./narration-word-cache";
 import type { TimedWord } from "./speech-adapters";
 import { speechTokens } from "./speech-timing";
 
@@ -26,27 +22,12 @@ export class NarrationPauseIssue extends Error {
   }
 }
 
-const storedWords = z.object({
-  audio: z.hash("sha256"),
-  words: z.array(z.object({ word: z.string(), start: z.number(), end: z.number() })).min(1),
-});
 const unmatched =
   "Не удалось однозначно определить границу слов для точной паузы. Запись сохранена.";
 
 async function takeWords(source: FragmentAudio, recognize?: Recognize) {
-  const hash = createHash("sha256");
-  for await (const bytes of createReadStream(source.path)) hash.update(bytes);
-  const audio = hash.digest("hex");
-  const path = `${source.path}.words.json`;
-  const info = await lstat(path, { throwIfNoEntry: false });
-  if (info?.isFile()) {
-    try {
-      const saved = storedWords.parse(JSON.parse(await readFile(path, "utf8")));
-      if (saved.audio === audio) return saved.words;
-    } catch {
-      // Recognize again only after explicit consent if the saved marks are unusable.
-    }
-  }
+  const stored = await readSpeechWords(source.path);
+  if (stored) return stored;
   if (!recognize)
     throw new NarrationPauseIssue(
       "Для паузы внутри дубля нужны метки слов. Распознавание записи может расходовать квоту.",
@@ -58,16 +39,7 @@ async function takeWords(source: FragmentAudio, recognize?: Recognize) {
       false,
     );
   try {
-    const words = await recognize(await readFile(source.path), source.extension);
-    const data = storedWords.parse({ audio, words });
-    const temporary = `${path}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(temporary, JSON.stringify(data), { flag: "wx" });
-      await renameFile(temporary, path);
-    } finally {
-      await rm(temporary, { force: true });
-    }
-    return data.words;
+    return await recognizeSpeechWords(source.path, (bytes) => recognize(bytes, source.extension));
   } catch (error) {
     if (error instanceof NarrationPauseIssue) throw error;
     throw new NarrationPauseIssue(

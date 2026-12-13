@@ -241,7 +241,10 @@ export async function copyReadyNarrationTakes(source: FragmentStore, destination
     if (!audio) continue;
     const directory = fragmentDirectory(destination, record.fragmentId);
     await mkdir(directory, { recursive: true });
-    await copyFile(audio.path, join(directory, `${attempt.id}.${audio.extension}`));
+    const destinationAudio = join(directory, `${attempt.id}.${audio.extension}`);
+    await copyFile(audio.path, destinationAudio);
+    if ((await lstat(`${audio.path}.words.json`, { throwIfNoEntry: false }))?.isFile())
+      await copyFile(`${audio.path}.words.json`, `${destinationAudio}.words.json`);
     await durableWrite(
       join(directory, attempt.id + ".json"),
       JSON.stringify({
