@@ -26,21 +26,14 @@ test.skipIf(!ffmpegDirectory || !renderBrowser)(
     const drop = spyOn(Bun.secrets, "delete").mockResolvedValue(false);
     const samples = new Int16Array(24_000);
     for (let i = 0; i < samples.length; i++)
-      samples[i] = Math.round(
-        6000 * Math.sin((2 * Math.PI * 440 * i) / 24_000),
-      );
+      samples[i] = Math.round(6000 * Math.sin((2 * Math.PI * 440 * i) / 24_000));
     const wav = wrapNarrationPcm(new Uint8Array(samples.buffer)).bytes;
     const models: string[] = [];
     const transport = spyOn(globalThis, "fetch").mockImplementation(
       Object.assign(
-        async (
-          input: Parameters<typeof fetch>[0],
-          init?: Parameters<typeof fetch>[1],
-        ) => {
+        async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
           const request = new Request(input, init);
-          expect(request.url).toBe(
-            "https://generativelanguage.googleapis.com/v1beta/interactions",
-          );
+          expect(request.url).toBe("https://generativelanguage.googleapis.com/v1beta/interactions");
           expect(request.headers.get("x-goog-api-key")).toBe(key);
           const payload = (await request.json()) as { model: string };
           models.push(payload.model);
@@ -103,17 +96,13 @@ test.skipIf(!ffmpegDirectory || !renderBrowser)(
       const opened = await post("/projects/open", { folder });
       expect(opened.status).toBe(200);
       const project = await opened.json();
-      const result = await post(
-        `/projects/${project.projectId}/narration/synthesize`,
-      );
+      const result = await post(`/projects/${project.projectId}/narration/synthesize`);
       expect(result.status).toBe(200);
       const narrated = await result.json();
       expect(models).toEqual(["gemini-3.8-flash-tts", "gemini-transcribe-1"]);
       const composition = await Bun.file(join(folder, "index.html")).text();
       expect(composition).toContain('data-bestgen-cue="мир"');
-      expect(composition).toMatch(
-        /data-start="0\.5"[^>]*data-bestgen-cue="мир"/,
-      );
+      expect(composition).toMatch(/data-start="0\.5"[^>]*data-bestgen-cue="мир"/);
       const started = await post("/exports", {
         projectId: project.projectId,
         revision: narrated.revision,
@@ -139,10 +128,7 @@ test.skipIf(!ffmpegDirectory || !renderBrowser)(
       const path = join(directory, "export.mp4");
       await Bun.write(path, bytes!);
       const probe = Bun.spawnSync([
-        join(
-          ffmpegDirectory!,
-          process.platform === "win32" ? "ffprobe.exe" : "ffprobe",
-        ),
+        join(ffmpegDirectory!, process.platform === "win32" ? "ffprobe.exe" : "ffprobe"),
         "-v",
         "error",
         "-show_entries",
@@ -155,10 +141,7 @@ test.skipIf(!ffmpegDirectory || !renderBrowser)(
       expect(probe.stdout.toString()).toContain("video");
       expect(probe.stdout.toString()).toContain("audio");
       const decoded = Bun.spawnSync([
-        join(
-          ffmpegDirectory!,
-          process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg",
-        ),
+        join(ffmpegDirectory!, process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"),
         "-v",
         "error",
         "-i",
