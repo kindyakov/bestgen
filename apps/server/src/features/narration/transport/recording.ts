@@ -163,8 +163,10 @@ export function registerRecordingRoutes(api: OpenAPIHono) {
       else if (c.req.param("operation") === "retry-timing")
         await retryNarrationTiming(project.folder, c.req.raw.signal, async (draft, entries) => {
           const pending = await pendingTurnChange(project.folder, draft.turn);
+          if (!pending) throw new Error("Ожидающая синхронизации правка изменилась.");
           await publishTurnFiles(project.folder, entries, {
-            finalization: pending ? [pending] : [],
+            composition: { projectId: id },
+            finalization: [pending],
             turn: draft.turn ?? { engine: "codex", id: randomUUID() },
             preconditions: draft.preconditions,
             signal: c.req.raw.signal,

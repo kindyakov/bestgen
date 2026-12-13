@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isSceneOnlyEdit, type locateEditableScene } from "@bestgen/hyperframes/editing";
-import { publishComposition } from "../compositions/composition-revisions";
 import { compositionJob } from "../narration/persistence/jobs";
 import { validateNarrationTakeEdit } from "../narration/takes/selection-edit";
 import { retainNarrationClip } from "../narration/recording/publication";
@@ -20,6 +19,7 @@ import {
   type TurnIdentity,
 } from "./turn-receipt";
 import { briefFiles } from "../video-brief/brief.service";
+import { validateTurnComposition } from "./turn-composition";
 import {
   changedFiles,
   collectFiles,
@@ -43,20 +43,28 @@ export async function publishTurnFiles(
     preconditions = [],
     finalization = [],
     signal,
+    composition,
   }: {
     turn?: TurnIdentity;
     preconditions?: TurnFile[];
     finalization?: TurnFile[];
     signal?: AbortSignal;
-  } = {},
+    composition: { projectId: string; workspace?: string };
+  },
 ) {
   turnFiles.parse(entries);
   turnFiles.parse(preconditions);
+  if (preconditions.some(({ before, after }) => before !== after))
+    throw new Error("Условие публикации не может изменять файлы проекта.");
+  const paths = [...entries, ...preconditions, ...finalization].map(({ path }) => path);
+  if (new Set(paths).size !== paths.length)
+    throw new Error("В правке несколько изменений одного файла.");
   for (const { path, after } of entries) {
     if (after !== null)
       validateNarrationTurnFile(path, Buffer.from(after, "base64").toString("utf8"));
   }
   await validateNarrationTakeEdit(folder, entries);
+  await validateTurnComposition(folder, entries, composition, signal);
   const receipt =
     turn && entries.length
       ? [await turnReceiptChange(folder, turn.engine, { turn: turn.id, files: entries })]
@@ -130,17 +138,13 @@ export async function beginTurnEdit(folder: string, workspace: string, includeNa
       ) {
         throw new Error("Агент вышел за пределы выбранной сцены. Правка отклонена.");
       }
-      if (entries.length) {
-        if (entries.some((entry) => entry.path === "index.html" && entry.after === null))
-          throw new Error("Агент удалил index.html. Правки в проект не применены.");
-        await publishComposition(projectId, workspace, { validation: true });
-      }
       const updatedHtml = entries.find(({ path }) => path === "index.html")?.after;
       const job = updatedHtml
         ? compositionJob(Buffer.from(updatedHtml, "base64").toString("utf8"))
         : undefined;
       const pending = job ? await pendingTurnChange(folder, turn, job) : undefined;
       return publishTurnFiles(folder, entries, {
+        composition: { projectId, workspace },
         turn,
         finalization: pending ? [pending] : [],
         preconditions: stagedAudio.size ? preconditions(entries) : [],

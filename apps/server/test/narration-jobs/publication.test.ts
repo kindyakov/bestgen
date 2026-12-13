@@ -212,6 +212,63 @@ isolatedStudioTest(
 );
 
 isolatedStudioTest(
+  "rejects a recovered draft whose staged composition fails validation",
+  async () => {
+    const transport = spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(speechResponse())
+      .mockResolvedValueOnce(wordsResponse(["Первый", "текст", "диктора"]));
+    try {
+      await withNarrationFixture(async ({ folder, workspace, path }) => {
+        const initial = await post(path, {});
+        await waitForJob(path, (await initial.json()).id, "completed");
+        const published = await (await post("/projects/open", { folder })).json();
+        const originalSource = await Bun.file(join(folder, "index.html")).text();
+        const turn = { engine: "codex" as const, id: randomUUID() };
+        const edit = await beginTurnEdit(folder, workspace, true);
+        await edit.prepareWorkspace();
+        await Bun.write(join(workspace, "effect.js"), "window.effect = true;");
+        await Bun.write(
+          join(workspace, "index.html"),
+          originalSource.replace(
+            "</main>",
+            '<section class="clip" data-start="0.5" data-duration="0.5" data-bestgen-cue="диктора"></section></main>' +
+              '<script src="effect.js" integrity="sha256-first"></script>' +
+              '<script src="effect.js" integrity="sha256-second"></script>',
+          ),
+        );
+        const agent = agentNarration(workspace, folder, { ...edit.narrationDraft, turn });
+        await expect(
+          agent.execute({ operation: "sync" }, new AbortController().signal),
+        ).rejects.toThrow("Для синхронизации нужны метки слов.");
+        await rm(workspace, { recursive: true, force: true });
+        const pending = join(folder, ".bestgen-narration-pending.json");
+        const originalPending = await Bun.file(pending).text();
+
+        const narration = path.replace(/\/jobs$/, "");
+        const retry = await post(narration + "/retry-timing", {});
+        expect(retry.status).toBe(422);
+        expect(await retry.json()).toMatchObject({
+          message: expect.stringContaining("Conflicting script integrity requirements"),
+        });
+        expect(await Bun.file(join(folder, "index.html")).text()).toBe(originalSource);
+        expect(await Bun.file(join(folder, "effect.js")).exists()).toBeFalse();
+        expect(await (await api.request(narration + "/pending")).json()).toMatchObject({
+          pending: { duration: 1 },
+        });
+        expect(await Bun.file(pending).text()).toBe(originalPending);
+        const originalPreview = await api.request(
+          published.previewUrl.replace("/api/bestgen", "") + "?source=1",
+        );
+        expect(await originalPreview.text()).toBe(originalSource);
+        expect(transport).toHaveBeenCalledTimes(2);
+      });
+    } finally {
+      transport.mockRestore();
+    }
+  },
+);
+
+isolatedStudioTest(
   "rejects malformed agent narration state with the rest of the draft",
   async () => {
     await withNarrationFixture(async ({ folder, workspace, path }) => {

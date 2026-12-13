@@ -189,6 +189,7 @@ async function syncPendingNarration(
     words,
     timingFolder = folder,
     audioFolder = folder,
+    saveTiming = true,
   }: {
     signal?: AbortSignal;
     publish: (updated: string, timing: ProjectFileChange) => Promise<void>;
@@ -196,6 +197,7 @@ async function syncPendingNarration(
     words?: () => Promise<TimedWord[] | undefined>;
     timingFolder?: string;
     audioFolder?: string;
+    saveTiming?: boolean;
   },
 ) {
   let updated: string;
@@ -223,7 +225,8 @@ async function syncPendingNarration(
       { cueStarts, file },
       narrationRecording(pending.file, pending.duration, pending.settings, pending.jobId),
     );
-    await savePendingNarration(folder, { ...pending, publishedDigest: digest(updated) });
+    if (saveTiming)
+      await savePendingNarration(folder, { ...pending, publishedDigest: digest(updated) });
   } catch (error) {
     const reason = error instanceof Error ? error.message : "Не удалось получить временные метки.";
     const message = `${pendingMessage} ${reason}`;
@@ -316,6 +319,7 @@ export async function retryNarrationTiming(
       signal,
       words: options && (() => options.words(pending)),
       allowRecognition: true,
+      saveTiming: !pending.draft,
       publish: async (updated, timing) => {
         await ensureNarrationInputs(folder, source, pending.textVersion);
         signal?.throwIfAborted();
@@ -339,7 +343,7 @@ export async function retryNarrationTiming(
         await options.publishDraft(pending.draft, entries);
       },
     });
-    await clearPendingNarration(folder).catch(() => undefined);
+    if (!pending.draft) await clearPendingNarration(folder).catch(() => undefined);
   } finally {
     unlock();
   }
