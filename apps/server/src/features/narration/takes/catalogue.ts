@@ -107,7 +107,7 @@ export async function takeCatalogue(
 ) {
   if (!variantId) return plan.fragments.map(() => []);
   const store = { ...narrationState(folder, false)!, variantId };
-  const takes = await savedNarrationTakes(store);
+  const takes = (await savedNarrationTakes(store)).filter(({ dialogue }) => !dialogue);
   const currentCounts = new Map<string, number>();
   const byId = new Map(previous?.fragments.map((fragment) => [fragment.id, fragment]));
   const byText = new Map<string, NarrationFragment[]>();

@@ -1,8 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { childEnvironment } from "@bestgen/child-env";
+import { api } from "../src/api";
+import { post, withNarrationFixture } from "./narration-jobs/fixture";
 import { listNarrationJobs, resumeNarrationJob } from "../src/features/narration/jobs/lifecycle";
 import { createVoiceDialogue } from "../src/features/narration/takes/voices";
 import {
@@ -21,6 +23,33 @@ const dialogue = {
     { speaker: "guest", text: "Оркестратор контейнеров.", instructions: "Чётко и уверенно" },
   ],
 };
+
+test("a paid dialogue cannot be mistaken for a single-voice take with the same text", async () => {
+  const provider = spyOn(globalThis, "fetch").mockImplementation(transport(async () => audio()));
+  try {
+    await withNarrationFixture(async ({ folder, workspace, path }) => {
+      const input = {
+        ...dialogue,
+        lines: [{ speaker: "host", text: "Раз." }, { speaker: "guest", text: "Два." }],
+      };
+      const result = await createVoiceDialogue(
+        workspace, input, new AbortController().signal, fetch, folder,
+      );
+      await Bun.write(join(folder, "narration.md"), "Раз.\nДва.");
+      const fragmentsPath = path.replace(/jobs$/, "fragments");
+      const { fragments: [fragment] } = await (await api.request(fragmentsPath)).json();
+      expect(fragment.takes).toEqual([]);
+      const repeat = await post(`${fragmentsPath}/${fragment.id}/takes`, {
+        mode: "new",
+        originalTake: result.take.id,
+      });
+      expect(repeat.status).toBe(422);
+      expect(provider).toHaveBeenCalledTimes(1);
+    });
+  } finally {
+    provider.mockRestore();
+  }
+});
 
 async function withGemini(run: (folders: { variant: string; workspace: string }) => Promise<void>) {
   const directory = await mkdtemp(join(tmpdir(), "bestgen-dialogue-"));

@@ -50,7 +50,7 @@ export async function validateNarrationTakeEdit(folder: string, entries: Project
     const texts = new Map(plan.fragments.map(({ id, synthesisText }) => [id, synthesisText]));
     const store = fragmentOptions(folder, { id: variantId, variantId, plan });
     for (const [id, take] of selected)
-      await readSelectedNarrationTake(store, take, texts.get(id), false);
+      await readSelectedNarrationTake(store, take, texts.get(id), false, true);
   } finally {
     await rm(snapshot, { recursive: true, force: true });
   }
