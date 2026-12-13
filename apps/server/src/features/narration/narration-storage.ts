@@ -129,6 +129,7 @@ export async function narrationPronunciation(folder: string) {
 }
 
 async function fileSizes(directory: string): Promise<number> {
+  if (!(await lstat(directory, { throwIfNoEntry: false }))?.isDirectory()) return 0;
   const entries = await readdir(directory, { withFileTypes: true }).catch(
     (error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return [];
@@ -152,21 +153,23 @@ async function fileSizes(directory: string): Promise<number> {
   return sizes.reduce((total, size) => total + size, 0);
 }
 
-export async function narrationStorage() {
+export function registeredNarrationRoots() {
   const registry = variantRegistry();
-  let variants: { root: string }[];
   try {
-    variants = registry.query<{ root: string }, []>("SELECT root FROM variants").all();
+    return registry
+      .query<{ root: string }, []>("SELECT root FROM variants")
+      .all()
+      .map(({ root }) => root);
   } finally {
     registry.close();
   }
+}
+
+export async function narrationStorage() {
   const [samplesBytes, ...intermediate] = await Promise.all([
     fileSizes(join(settingsDirectory(), "narration-samples")),
-    ...variants.map(async ({ root }) => {
-      const state = await lstat(root).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
-      });
-      if (!state?.isDirectory()) return 0;
+    ...registeredNarrationRoots().map(async (root) => {
+      if (!(await lstat(root, { throwIfNoEntry: false }))?.isDirectory()) return 0;
       const sizes = await Promise.all(
         ["jobs", "takes", "clips"].map((directory) => fileSizes(join(root, directory))),
       );
@@ -192,5 +195,4 @@ export async function removeNarrationSamples(isActive: (file: string) => boolean
         }),
     );
   }
-  return narrationStorage();
 }

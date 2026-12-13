@@ -5018,6 +5018,8 @@ export interface components {
       /** Format: uuid */
       id: string;
       /** @enum {string} */
+      kind?: "clip";
+      /** @enum {string} */
       status:
         | "queued"
         | "synthesizing"

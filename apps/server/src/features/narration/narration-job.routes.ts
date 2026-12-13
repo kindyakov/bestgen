@@ -6,6 +6,7 @@ import { findProject } from "../projects/project.service";
 import {
   applyNarrationJob,
   cancelNarrationJob,
+  clearCompletedNarrationIntermediates,
   deleteNarrationJob,
   listNarrationJobs,
   narrationJobAudio,
@@ -210,8 +211,12 @@ export function registerNarrationJobRoutes(api: OpenAPIHono) {
       responses: storageResponses,
     }),
     (c) =>
-      localOperation(c, async () =>
-        c.json(await removeNarrationSamples(isNarrationSampleActive), 200),
-      ),
+      localOperation(c, async () => {
+        await Promise.all([
+          removeNarrationSamples(isNarrationSampleActive),
+          clearCompletedNarrationIntermediates(),
+        ]);
+        return c.json(await narrationStorage(), 200);
+      }),
   );
 }
