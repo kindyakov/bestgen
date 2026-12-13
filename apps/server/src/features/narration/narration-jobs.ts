@@ -15,6 +15,8 @@ import {
   type NarrationFragmentProgress,
   type NarrationPronunciation,
 } from "./narration-fragments";
+import { pronunciationResolver } from "./narration-fragment-plan";
+import { narrationScript, spokenNarrationText } from "./narration-script";
 import { digest } from "./narration-pending";
 import {
   publishNarration,
@@ -544,10 +546,14 @@ async function runJob(
     const source = await readComposition(folder);
     await ensureFresh();
     signal.throwIfAborted();
+    const pronounce = pronunciationResolver(
+      job.plan.fragments.flatMap(({ pronunciation }) => pronunciation),
+    );
     job.publishedFile = await publishNarration({
       folder,
       source,
       textVersion: publishInputs.version,
+      spokenCue: (cue) => spokenNarrationText(pronounce(narrationScript(cue).text).synthesisText),
       audio,
       settings: job.selection,
       draft,

@@ -53,6 +53,14 @@ test("a timed cut uses the context of the spoken phrase and closes the preceding
   expect(updated).toContain('data-start="0" data-duration="6" data-track-index="2"');
   expect(() => resolveSpeechCues(["зелёный"], words, 6)).toThrow("повторяется");
   expect(() => resolveSpeechCues(["красный"], words, 6)).toThrow("не найдена");
+  expect(
+    resolveSpeechCues(
+      ["Kubernetes"],
+      [{ word: "Кубернетес", start: 2, end: 3 }],
+      6,
+      new Map([["Kubernetes", "Кубернетес"]]),
+    ).get("Kubernetes"),
+  ).toBe(2);
 });
 
 test("PolzaAI uses the selected provider for both speech and timestamps", async () => {

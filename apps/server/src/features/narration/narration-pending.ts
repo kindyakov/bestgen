@@ -36,6 +36,7 @@ const recording = z.object({
   jobId: z.uuid().optional(),
   settings: narrationSelection.optional(),
   cueStarts: z.array(z.tuple([z.string(), z.number().nonnegative()])).optional(),
+  cuePhrases: z.array(z.tuple([z.string(), z.string()])).optional(),
   draft: z.object({ source: z.string(), changes: z.array(fileChange) }).optional(),
 });
 export type PendingNarration = z.infer<typeof recording>;

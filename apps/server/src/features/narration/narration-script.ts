@@ -1,6 +1,6 @@
 import { NarrationFragmentError } from "./narration-fragment-error";
 
-type Pause = { offset: number; duration: number; from: number; to: number };
+type Pause = { offset: number; duration: number; sourceEnd: number; scriptEnd: number };
 const pauseTag = /[^\S\n]*\[pause:([^\]\n]+)\][^\S\n]*/giu;
 const audioTags =
   /\[(?:whispers|whispering|excited|angry|sad|sarcastic|calm|laughs?|chuckles?|sighs?|gasps?|cough|breath|short pause|long pause)\]|<(?:whispers|whispering|laughs?|laughter|chuckles?|sighs?|gasps?|cough|breath|short pause|long pause)>/giu;
@@ -29,7 +29,7 @@ export function narrationScript(source: string) {
     const whitespace = /^\s/u.test(match[0]) || /\s$/u.test(match[0]);
     if (whitespace && /[^\s]/u.test(text.at(-1) ?? "") && /[^\s\p{P}]/u.test(source[next] ?? ""))
       text += " ";
-    pauses.push({ offset, duration, from: start, to: next });
+    pauses.push({ offset, duration, sourceEnd: next, scriptEnd: text.length });
     end = next;
   }
   text += source.slice(end);

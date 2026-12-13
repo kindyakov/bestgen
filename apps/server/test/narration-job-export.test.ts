@@ -15,11 +15,12 @@ import { wrapNarrationPcm } from ${JSON.stringify(
 )};
 
 const [stage, folder, report] = Bun.argv.slice(1);
-const samples = new Int16Array(24_000);
+const samples = new Int16Array(stage === "hour-generate" ? 60 * 24_000 : 24_000);
 for (let i = 0; i < samples.length; i++) {
   samples[i] = Math.round(6000 * Math.sin((2 * Math.PI * 440 * i) / 24_000));
 }
 const wav = wrapNarrationPcm(new Uint8Array(samples.buffer)).bytes;
+const audioBase64 = Buffer.from(wav).toString("base64");
 const firstResponse = Promise.withResolvers();
 const calls = [];
 const previousFetch = fetch;
@@ -43,7 +44,7 @@ globalThis.fetch = Object.assign(async (input, init) => {
     status: "completed",
     steps: [{
       type: "model_output",
-      content: [{ type: "audio", mime_type: "audio/wav", data: Buffer.from(wav).toString("base64") }],
+      content: [{ type: "audio", mime_type: "audio/wav", data: audioBase64 }],
     }],
   });
 }, { preconnect: previousFetch.preconnect });
@@ -69,8 +70,24 @@ async function waitFor(read, done) {
 }
 
 const project = await json("/projects/open", { folder });
-const path = "/projects/" + project.projectId + "/narration/jobs";
-if (stage === "first") {
+const narration = "/projects/" + project.projectId + "/narration";
+const path = narration + "/jobs";
+if (stage === "hour-generate") {
+  const { id } = await json(path, {});
+  const job = await waitFor(async () => (await json(path)).jobs.find(job => job.id === id),
+    (job) => {
+      if (job?.status === "failed") throw new Error(job.message);
+      return job?.status === "completed";
+    });
+  await Bun.write(report, JSON.stringify({ calls, job }));
+} else if (stage === "hour-reopen") {
+  const [job] = (await json(path)).jobs;
+  const settings = await json(narration + "/settings");
+  const download = await api.request(path + "/" + job.id + "/audio");
+  if (!download.ok) throw new Error("WAV download failed: " + download.status);
+  const bytes = await Bun.write(join(folder, "lecture.wav"), download);
+  await Bun.write(report, JSON.stringify({ calls, job, bytes, recording: settings.recording }));
+} else if (stage === "first") {
   const planned = await json(path + "/plan", {});
   const { id } = await json(path, { fingerprint: planned.fingerprint });
   const job = await waitFor(async () => (await json(path)).jobs.find(job => job.id === id),
@@ -93,6 +110,35 @@ if (stage === "first") {
   await Bun.write(report, JSON.stringify({ calls, before, job }));
 }
 `;
+
+async function freshStudio(
+  stage: "first" | "resume" | "hour-generate" | "hour-reopen",
+  directory: string,
+  folder: string,
+  state: string,
+) {
+  const report = join(directory, stage + ".json");
+  const processResult = Bun.spawn(
+    [process.execPath, "-e", runInFreshStudio, stage, folder, report],
+    {
+      env: {
+        ...process.env,
+        BESTGEN_STATE_DIR: state,
+        GEMINI_API_KEY: "fixture-narration-job-export",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 65_000,
+    },
+  );
+  const [exit, stdout, stderr] = await Promise.all([
+    processResult.exited,
+    new Response(processResult.stdout).text(),
+    new Response(processResult.stderr).text(),
+  ]);
+  if (exit) throw new Error(`Studio ${stage} exited with ${exit}\n${stdout}\n${stderr}`);
+  return Bun.file(report).json();
+}
 
 test.skipIf(!ffmpeg || !browser)(
   "a restarted Studio resumes only the missing fragment and exports the retained recording",
@@ -123,36 +169,12 @@ test.skipIf(!ffmpeg || !browser)(
             .trim(),
         ].join("\n\n"),
       );
-      async function studio(stage: "first" | "resume") {
-        const report = join(directory, stage + ".json");
-        const processResult = Bun.spawn(
-          [process.execPath, "-e", runInFreshStudio, stage, folder, report],
-          {
-            env: {
-              ...process.env,
-              BESTGEN_STATE_DIR: state,
-              GEMINI_API_KEY: "fixture-narration-job-export",
-            },
-            stdout: "pipe",
-            stderr: "pipe",
-            timeout: 65_000,
-          },
-        );
-        const [exit, stdout, stderr] = await Promise.all([
-          processResult.exited,
-          new Response(processResult.stdout).text(),
-          new Response(processResult.stderr).text(),
-        ]);
-        if (exit) throw new Error(`Studio ${stage} exited with ${exit}\n${stdout}\n${stderr}`);
-        return Bun.file(report).json();
-      }
-
-      const first = await studio("first");
+      const first = await freshStudio("first", directory, folder, state);
       expect(first.planned).toMatchObject({ totalFragments: 2, newFragments: 2 });
       expect(first.job).toMatchObject({ readyFragments: 1, totalFragments: 2, status: "failed" });
       expect(first.calls.toSorted()).toEqual(["first", "second"]);
 
-      const resumed = await studio("resume");
+      const resumed = await freshStudio("resume", directory, folder, state);
       expect(resumed.before).toMatchObject({ id: first.job.id, readyFragments: 1 });
       expect(resumed.job).toMatchObject({ id: first.job.id, readyFragments: 2, duration: 2 });
       expect(resumed.calls).toEqual(["second"]);
@@ -174,4 +196,68 @@ test.skipIf(!ffmpeg || !browser)(
     }
   },
   { timeout: 120_000 },
+);
+
+test.skipIf(!ffmpeg)(
+  "an hour of assembled narration survives reopening and streams as a compatible WAV",
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bestgen-narration-hour-"));
+    const folder = join(directory, "project");
+    const state = join(directory, "state");
+    try {
+      await Bun.write(
+        join(state, userFiles.settings),
+        JSON.stringify({
+          provider: "gemini",
+          providers: { gemini: { model: "gemini-3.8-flash-tts", voice: "Kore" } },
+        }),
+      );
+      await Bun.write(
+        join(folder, "index.html"),
+        '<!doctype html><html><body><main id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="320" data-height="180"></main></body></html>',
+      );
+      await Bun.write(
+        join(folder, "narration.md"),
+        Array.from(
+          { length: 60 },
+          (_, index) =>
+            `Часть ${index + 1} лекции. Контролируемый источник озвучки для проверки сохранения и экспорта.`,
+        ).join("\n\n"),
+      );
+      const generated = await freshStudio("hour-generate", directory, folder, state);
+      expect(generated.calls).toHaveLength(60);
+      expect(generated.job).toMatchObject({
+        status: "completed",
+        readyFragments: 60,
+        duration: 3600,
+      });
+      const reopened = await freshStudio("hour-reopen", directory, folder, state);
+      expect(reopened.calls).toEqual([]);
+      expect(reopened.job).toMatchObject({
+        id: generated.job.id,
+        status: "completed",
+        duration: 3600,
+      });
+      expect(reopened.recording).toMatchObject({ duration: 3600 });
+      expect(reopened.bytes).toBe(172_800_044);
+      const probe = Bun.spawnSync([
+        join(ffmpeg!, process.platform === "win32" ? "ffprobe.exe" : "ffprobe"),
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_name,sample_rate,channels:format=duration",
+        "-of",
+        "json",
+        join(folder, "lecture.wav"),
+      ]);
+      expect(probe.exitCode).toBe(0);
+      expect(JSON.parse(probe.stdout.toString())).toMatchObject({
+        streams: [{ codec_name: "pcm_s16le", sample_rate: "24000", channels: 1 }],
+        format: { duration: "3600.000000" },
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+  { timeout: 135_000 },
 );

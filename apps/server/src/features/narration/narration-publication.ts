@@ -59,6 +59,7 @@ export async function publishNarration({
   folder,
   source,
   textVersion,
+  spokenCue,
   audio,
   settings,
   draft,
@@ -69,6 +70,7 @@ export async function publishNarration({
   folder: string;
   source: string;
   textVersion: string;
+  spokenCue?: (cue: string) => string;
   audio: { path: string; duration: number };
   settings: NarrationSelection;
   draft?: NarrationDraft;
@@ -80,6 +82,7 @@ export async function publishNarration({
   const filename = await stageNarrationAudio(variant, audio.path, "wav");
   const { duration } = audio;
   const cues = narrationCues(source);
+  const spokenCues = new Map(cues.map((cue) => [cue, spokenCue?.(cue) ?? cue]));
   const verify = async () => {
     signal.throwIfAborted();
     await ensureFresh();
@@ -98,6 +101,7 @@ export async function publishNarration({
       message: pendingMessage,
       settings,
       jobId,
+      cuePhrases: [...spokenCues],
       cueStarts:
         previous?.file === filename && previous?.sourceDigest === sourceDigest
           ? previous.cueStarts
@@ -134,6 +138,7 @@ export async function publishNarration({
             signal,
           ),
           duration,
+          spokenCues,
         )
       : new Map<string, number>();
     const timing = cues.length && (await writeTiming(folder, filename, duration, cueStarts, true));
@@ -200,6 +205,7 @@ async function syncPendingNarration(
           cues,
           await speechWords(bytes, fetch, settings, signal),
           pending.duration,
+          new Map(pending.cuePhrases),
         );
     pending = { ...pending, cueStarts: [...cueStarts] };
     const file = await writeTiming(timingFolder, pending.file, pending.duration, cueStarts, true);

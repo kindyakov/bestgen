@@ -231,8 +231,8 @@ export function planNarrationFragments({
       const pause = pauses[pauseIndex]!;
       if (pause.offset > span.end && index < parts.length - 1) break;
       pauseIndex++;
-      const { offset, duration, from, to } = pause;
-      sourceDelta = to - offset - (script[offset] === " " ? 1 : 0);
+      const { offset, duration, sourceEnd, scriptEnd } = pause;
+      sourceDelta = sourceEnd - scriptEnd;
       if (offset <= span.start) fragmentPauses.push({ duration, afterWords: 0, at: "start" });
       else if (offset >= span.end) fragmentPauses.push({ duration, afterWords: 0, at: "end" });
       else {

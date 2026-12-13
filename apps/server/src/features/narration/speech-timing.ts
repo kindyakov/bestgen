@@ -26,13 +26,14 @@ export function resolveSpeechCues(
   cues: readonly string[],
   words: readonly TimedWord[],
   duration: number,
+  spokenCues?: ReadonlyMap<string, string>,
 ) {
   const spoken = words.flatMap((entry) =>
     speechTokens(entry.word).map((token) => ({ token, start: entry.start })),
   );
   return new Map(
     cues.map((cue) => {
-      const phrase = speechTokens(cue);
+      const phrase = speechTokens(spokenCues?.get(cue) ?? cue);
       const matches = spoken.filter(
         (entry, index) =>
           phrase.length > 0 &&
