@@ -1,5 +1,6 @@
 import { speechAudioInfo } from "@bestgen/hyperframes/media";
 import { z } from "zod";
+import type { NarrationDialogueSnapshot } from "./narration-dialogue-plan";
 import {
   NarrationFragmentError,
   speechRejection,
@@ -185,74 +186,58 @@ async function readGeminiAudio(data?: string, mime?: string): Promise<SpeechAudi
   return { bytes, ...info };
 }
 
-export async function geminiSpeech({
-  text,
-  voice,
-  instructions,
-  model,
-  ...transport
-}: SpeechInput) {
-  const name = googleModelName(model);
-  if (isPreview(name)) {
-    // The preview models accept director's notes as a labeled part of the prompt.
-    const prompt = instructions
-      ? `Director's notes (do not read aloud):\n${instructions}\n\nTranscript:\n${text}`
-      : text;
-    const response = await geminiRequest(
-      `/models/${name}:generateContent`,
-      transport,
-      "Синтез речи",
-      jsonBody({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
-        },
-      }),
+async function previewSpeech(
+  model: string,
+  text: string,
+  speechConfig: object,
+  transport: SpeechTransport,
+) {
+  const response = await geminiRequest(
+    `/models/${model}:generateContent`,
+    transport,
+    "Синтез речи",
+    jsonBody({
+      contents: [{ parts: [{ text }] }],
+      generationConfig: { responseModalities: ["AUDIO"], speechConfig },
+    }),
+  );
+  const output = await response.json().catch(() => undefined);
+  const refusal = z
+    .object({
+      promptFeedback: z.object({ blockReason: z.string() }).optional(),
+      candidates: z.array(z.object({ finishReason: z.string().optional() })).optional(),
+    })
+    .safeParse(output).data;
+  if (
+    refusal?.promptFeedback?.blockReason ||
+    refusal?.candidates?.some(({ finishReason }) =>
+      ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"].includes(finishReason ?? ""),
+    )
+  ) {
+    throw new NarrationFragmentError(
+      "text",
+      "Google Gemini отклонил текст. Проверьте текст и инструкцию диктору.",
     );
-    const output = await response.json().catch(() => undefined);
-    const refusal = z
-      .object({
-        promptFeedback: z.object({ blockReason: z.string() }).optional(),
-        candidates: z.array(z.object({ finishReason: z.string().optional() })).optional(),
-      })
-      .safeParse(output).data;
-    if (
-      refusal?.promptFeedback?.blockReason ||
-      refusal?.candidates?.some(({ finishReason }) =>
-        ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"].includes(finishReason ?? ""),
-      )
-    ) {
-      throw new NarrationFragmentError(
-        "text",
-        "Google Gemini отклонил текст. Проверьте текст и инструкцию диктору.",
-      );
-    }
-    const parsed = preview.safeParse(output);
-    const part = parsed.data?.candidates[0]?.content.parts.find(
-      ({ inlineData }) => inlineData,
-    )?.inlineData;
-    return readGeminiAudio(part?.data, part?.mimeType);
   }
+  const parsed = preview.safeParse(output);
+  const part = parsed.data?.candidates[0]?.content.parts.find(
+    ({ inlineData }) => inlineData,
+  )?.inlineData;
+  return readGeminiAudio(part?.data, part?.mimeType);
+}
+
+async function interactionSpeech(
+  model: string,
+  content: object[],
+  speechConfig: object,
+  transport: SpeechTransport,
+) {
   const parts = await interactionOutput(
     {
-      model: name,
-      input: [
-        {
-          type: "user_input",
-          content: [
-            {
-              type: "text",
-              text,
-              ...(instructions && {
-                annotations: [{ type: "speech_metadata", style: instructions }],
-              }),
-            },
-          ],
-        },
-      ],
+      model,
+      input: [{ type: "user_input", content }],
       response_format: { type: "audio" },
-      generation_config: { speech_config: [{ voice }] },
+      generation_config: { speech_config: speechConfig },
     },
     transport,
     "Синтез речи",
@@ -262,6 +247,80 @@ export async function geminiSpeech({
   );
   const audio = audioPart.safeParse(part).data;
   return readGeminiAudio(audio?.data, audio?.mime_type);
+}
+
+function directorPrompt(text: string, instructions?: string) {
+  return instructions
+    ? `Director's notes (do not read aloud):\n${instructions}\n\nTranscript:\n${text}`
+    : text;
+}
+
+export async function geminiSpeech({
+  text,
+  voice,
+  instructions,
+  model,
+  ...transport
+}: SpeechInput) {
+  const name = googleModelName(model);
+  if (isPreview(name))
+    return previewSpeech(
+      name,
+      directorPrompt(text, instructions),
+      { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+      transport,
+    );
+  return interactionSpeech(
+    name,
+    [
+      {
+        type: "text",
+        text,
+        ...(instructions && { annotations: [{ type: "speech_metadata", style: instructions }] }),
+      },
+    ],
+    [{ voice }],
+    transport,
+  );
+}
+
+export async function geminiDialogue(
+  { speakers, lines }: NarrationDialogueSnapshot,
+  model: string,
+  transport: SpeechTransport,
+) {
+  const name = googleModelName(model);
+  if (isPreview(name)) {
+    const transcript = lines.map(({ speaker, text }) => `${speaker}: ${text}`).join("\n");
+    const notes = lines.flatMap(({ speaker, instructions }, index) =>
+      instructions ? [`Turn ${index + 1} (${speaker}): ${instructions}`] : [],
+    );
+    return previewSpeech(
+      name,
+      directorPrompt(transcript, notes.join("\n")),
+      {
+        multiSpeakerVoiceConfig: {
+          speakerVoiceConfigs: speakers.map(({ id, voice }) => ({
+            speaker: id,
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+          })),
+        },
+      },
+      transport,
+    );
+  }
+  return interactionSpeech(
+    name,
+    lines.map(({ speaker, text, instructions }) => ({
+      type: "text",
+      text,
+      annotations: [
+        { type: "speech_metadata", speaker, ...(instructions && { style: instructions }) },
+      ],
+    })),
+    { speakers: speakers.map(({ id, voice }) => ({ speaker: id, voice })) },
+    transport,
+  );
 }
 
 export async function geminiTranscribe({
