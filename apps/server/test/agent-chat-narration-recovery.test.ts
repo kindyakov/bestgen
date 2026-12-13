@@ -1,6 +1,52 @@
 import { expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { chatFixture } from "./agent-chat-fixture";
+
+test("the chat ignores mixed-case Bestgen metadata and can undo the remaining edit", async () => {
+  const fixture = await chatFixture(() => Response.error());
+  try {
+    await fixture.send("Add a project note.", async ({ workspace }) => {
+      await Bun.write(join(workspace, ".Bestgen-notes.txt"), "Draft note");
+      await Bun.write(join(workspace, "notes.txt"), "Project note");
+    });
+    const completed = await fixture.waitForIdle();
+    expect(completed.issue).toBeUndefined();
+    expect(await Bun.file(join(fixture.folder, ".Bestgen-notes.txt")).exists()).toBeFalse();
+    expect(await Bun.file(join(fixture.folder, "notes.txt")).text()).toBe("Project note");
+    await fixture.restart();
+    await fixture.undo(completed.undo!);
+    expect(await Bun.file(join(fixture.folder, "notes.txt")).exists()).toBeFalse();
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);
+
+test("reopening recovers an interrupted edit and an undo receipt written by the previous version", async () => {
+  const fixture = await chatFixture();
+  try {
+    const path = ".Bestgen-notes.txt";
+    const note = join(fixture.folder, path);
+    const draft = Buffer.from("First draft").toString("base64");
+    const interrupted = Buffer.from("Interrupted edit").toString("base64");
+    const turn = randomUUID();
+    await Bun.write(note, "Interrupted edit");
+    await Bun.write(
+      join(fixture.folder, ".bestgen-file-transaction.json"),
+      JSON.stringify([{ path, before: draft, after: interrupted }]),
+    );
+    await Bun.write(
+      join(fixture.folder, ".bestgen-agent-undo-codex.jsonl"),
+      JSON.stringify(turn) + "\n" + JSON.stringify([{ path, before: null, after: draft }]),
+    );
+    await fixture.restart();
+    expect(await Bun.file(note).text()).toBe("First draft");
+    await fixture.undo(turn);
+    expect(await Bun.file(note).exists()).toBeFalse();
+  } finally {
+    await fixture.close();
+  }
+}, 30_000);
 
 const providerSettings = {
   provider: "gemini",

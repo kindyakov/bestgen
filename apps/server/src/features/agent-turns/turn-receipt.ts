@@ -3,6 +3,7 @@ import { narrationTurnPaths } from "../narration/persistence/editable-state";
 import {
   fileContents,
   isEditableProjectPath,
+  isRecoverableProjectPath,
   readProjectBytes,
   waitForProjectFiles,
 } from "../projects/file-transaction";
@@ -10,15 +11,17 @@ import {
 export const turnIdentity = z.object({ engine: z.enum(["codex", "claude"]), id: z.uuid() });
 export type TurnIdentity = z.infer<typeof turnIdentity>;
 
-export const turnFiles = z.array(
-  z.object({
-    path: z
-      .string()
-      .refine((path) => isEditableProjectPath(path) || narrationTurnPaths.includes(path)),
-    before: z.string().nullable(),
-    after: z.string().nullable(),
-  }),
-);
+function fileChanges(allowed: (path: string) => boolean) {
+  return z.array(
+    z.object({
+      path: z.string().refine((path) => allowed(path) || narrationTurnPaths.includes(path)),
+      before: z.string().nullable(),
+      after: z.string().nullable(),
+    }),
+  );
+}
+export const turnFiles = fileChanges(isEditableProjectPath);
+export const recoverableTurnFiles = fileChanges(isRecoverableProjectPath);
 type Receipt = { turn: string; files: z.infer<typeof turnFiles> };
 const headerLength = 39; // JSON string containing a UUID, and newline
 
@@ -36,7 +39,7 @@ export async function readTurnReceipt(folder: string, engine: TurnIdentity["engi
   if (!saved) return undefined;
   const [header, files] = saved.toString("utf8").split("\n", 2);
   const turn = turnIdentity.shape.id.nullable().parse(JSON.parse(header!));
-  return turn ? { turn, files: turnFiles.parse(JSON.parse(files!)) } : null;
+  return turn ? { turn, files: recoverableTurnFiles.parse(JSON.parse(files!)) } : null;
 }
 
 export async function readTurnId(folder: string, engine: TurnIdentity["engine"]) {

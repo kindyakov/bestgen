@@ -12,7 +12,13 @@ import {
   validateNarrationTurnFile,
 } from "../narration/persistence/editable-state";
 import { applyProjectFiles } from "../projects/file-transaction";
-import { readTurnReceipt, turnFiles, turnReceiptChange, type TurnIdentity } from "./turn-receipt";
+import {
+  readTurnReceipt,
+  recoverableTurnFiles,
+  turnFiles,
+  turnReceiptChange,
+  type TurnIdentity,
+} from "./turn-receipt";
 import { briefFiles } from "../video-brief/brief.service";
 import {
   changedFiles,
@@ -44,6 +50,8 @@ export async function publishTurnFiles(
     signal?: AbortSignal;
   } = {},
 ) {
+  turnFiles.parse(entries);
+  turnFiles.parse(preconditions);
   for (const { path, after } of entries) {
     if (after !== null)
       validateNarrationTurnFile(path, Buffer.from(after, "base64").toString("utf8"));
@@ -151,7 +159,7 @@ export async function restoreTurnEdit(
   const receipt = await readTurnReceipt(folder, turn.engine);
   const entries =
     receipt === undefined
-      ? turnFiles.parse(
+      ? recoverableTurnFiles.parse(
           JSON.parse(await readFile(join(directory, "turns", `${turn.id}.json`), "utf8")),
         )
       : receipt?.turn === turn.id

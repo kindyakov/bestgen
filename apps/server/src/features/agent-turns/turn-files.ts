@@ -5,10 +5,11 @@ import { narrationTurnPaths } from "../narration/persistence/editable-state";
 import { digest, fileDigest } from "../narration/persistence/digests";
 import {
   applyProjectFiles,
+  isEditableProjectPath,
   readProjectBytes,
   type ProjectFileChange,
 } from "../projects/file-transaction";
-import { copyProjectFile, isProjectInput, projectPath } from "../projects/project-files";
+import { copyProjectFile, projectPath } from "../projects/project-files";
 
 type Snapshot = Map<string, { bytes?: Buffer; source?: string; digest: string }>;
 export type TurnFile = ProjectFileChange;
@@ -18,8 +19,8 @@ export async function collectFiles(folder: string, narration = false) {
   async function visit(prefix: string) {
     const items = await readdir(join(folder, prefix), { withFileTypes: true });
     for (const entry of items) {
-      if (!isProjectInput(entry.name) || entry.name.toLowerCase() === ".codex") continue;
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (!isEditableProjectPath(path)) continue;
       if (entry.isDirectory()) await visit(path);
       else if (entry.isFile()) {
         const absolute = projectPath(folder, path);

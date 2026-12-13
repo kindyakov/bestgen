@@ -1,6 +1,6 @@
 import { isTurnReceiptPath } from "../agent-turns/turn-receipt";
 import { pendingNarrationPath } from "../narration/persistence/pending";
-import { isEditableProjectPath, recoverProjectFiles } from "./file-transaction";
+import { isRecoverableProjectPath, recoverProjectFiles } from "./file-transaction";
 import { narrationTurnPaths } from "../narration/persistence/editable-state";
 import { createHash } from "node:crypto";
 import { lstat, readFile, realpath, readdir, stat, writeFile } from "node:fs/promises";
@@ -121,7 +121,7 @@ export async function openProject(
   await recoverProjectFiles(
     root,
     (path) =>
-      isEditableProjectPath(path) ||
+      isRecoverableProjectPath(path) ||
       narrationTurnPaths.includes(path) ||
       isTurnReceiptPath(path) ||
       path === pendingNarrationPath,
