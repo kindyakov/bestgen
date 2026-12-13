@@ -1,3 +1,6 @@
+import { useRef, useState } from "react";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { PauseControl } from "@/features/narration/pause-control";
 import { ToastViewport } from "@/shared/ui/toast";
 import { createAgent } from "@ui-sdk/react/agent";
 import { createRoot } from "react-dom/client";
@@ -10,13 +13,36 @@ const agent = createAgent({
 let custom = false;
 const samples = new Set<string>();
 const requests: object[] = [];
+const dictionaries = new Map<string, object>();
 Object.assign(window, {
   fetch: async (url: string, init: RequestInit) => {
+    if (url.endsWith("/settings/pronunciation")) {
+      if (init.method === "PUT") {
+        const body = JSON.parse(String(init.body));
+        requests.push({ url, body });
+        dictionaries.set(url, body);
+      }
+      return Response.json(dictionaries.get(url) ?? { entries: [] });
+    }
     if (url.endsWith("/settings/storage"))
       return Response.json({
         samplesBytes: init.method === "DELETE" ? 0 : 2097152,
         intermediateBytes: 5242880,
       });
+    if (document.body.dataset.local && init.method === "POST" && url.includes("/jobs")) {
+      requests.push(JSON.parse(String(init.body)));
+      return Response.json({
+        characters: 100,
+        fingerprint: "local",
+        readyFragments: 2,
+        totalFragments: 2,
+        newFragments: 0,
+        status: "completed",
+        duration: 20,
+        id: "first",
+        createdAt: "2026-01-02T00:00:00Z",
+      });
+    }
     if (document.body.dataset.start && url.endsWith("/jobs") && init.method === "POST")
       document.body.dataset.job = "queued";
     if (document.body.dataset.job && url.includes("/jobs")) {
@@ -35,10 +61,18 @@ Object.assign(window, {
         id: "first",
         kind: state.kind,
         status: state.job,
+        fit:
+          state.issue === "fit" && state.job === "failed"
+            ? { requiredSpeed: 95 / 60, targetDuration: 60, limit: 1.15 }
+            : undefined,
+        pauseIssue:
+          state.issue === "pause" && state.job === "failed"
+            ? { message: "Нужны границы слов.", canRecognize: true }
+            : undefined,
         createdAt: "2026-01-02T00:00:00Z",
         totalFragments: 3,
         readyFragments: 1,
-        duration: 12,
+        duration: state.issue === "fit" ? 95 : 12,
         hasAudio: true,
       };
       return Response.json(
@@ -196,11 +230,26 @@ Object.assign(window, {
     );
   },
 });
+function Editor() {
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const [value, setValue] = useState("Привет мир");
+  return (
+    <>
+      <Textarea aria-label="Текст диктора" ref={editor} value={value} onValueChange={setValue} />
+      <PauseControl editor={editor} onChange={setValue} />
+    </>
+  );
+}
 root.render(
-  document.body.dataset.controls ? (
+  document.body.dataset.editor ? (
+    <Editor />
+  ) : document.body.dataset.controls ? (
     <>
       <ToastViewport />
       <NarrationControls
+        editText={() => {
+          document.body.dataset.editing = "yes";
+        }}
         visible
         project={{ projectId: "variant", revision: "v1", previewUrl: "/preview/index.html" }}
         onUpdated={(project) => {
