@@ -3,9 +3,11 @@ import { copyFile, lstat, mkdir, readdir, readFile, rm } from "node:fs/promises"
 import { basename, dirname, join } from "node:path";
 import { compositionSize } from "@bestgen/hyperframes/editing";
 import userFiles from "../../infrastructure/user-files.json";
-import { compositionSnapshot } from "../compositions/composition-revisions";
+import { compositionSnapshot, publishComposition } from "../compositions/composition-revisions";
+import { compositionJob } from "../narration/persistence/jobs";
+import { withProjectFileMutation } from "./file-transaction";
 import { copyNarrationVariant } from "../narration/persistence/history";
-import { tryNarrationArchiveLock } from "../narration/persistence/variant";
+import { tryNarrationArchiveLock, tryNarrationLock } from "../narration/persistence/variant";
 import {
   archiveProjectFolder,
   isProjectInput,
@@ -19,6 +21,7 @@ import {
   findProject,
   forgetProject,
   openProject,
+  recoverSavedProjectFiles,
   ProjectError,
   projectVariant,
   readVariantName,
@@ -170,6 +173,27 @@ async function saveVariantName(folder: string, name: string) {
   }
 }
 
+async function duplicateVariant(projectId: string, source: string, destination: string) {
+  await recoverSavedProjectFiles(source);
+  const original = tryNarrationLock(source);
+  if (!original) throw new ProjectError(409, "Дождитесь завершения активной сборки озвучки.");
+  const { snapshot, files, html } = await withProjectFileMutation(source, async () => {
+    const { revision, files } = await publishComposition(projectId, source);
+    const snapshot = compositionSnapshot(projectId, revision);
+    if (!snapshot) throw new ProjectError(409, "Не удалось подготовить копию текущего ролика.");
+    const html = await readFile(join(snapshot, "index.html"));
+    await copyNarrationVariant(source, destination, original, new Set(files), compositionJob(html));
+    return { snapshot, files, html };
+  }).finally(original.unlock);
+  for (const file of files) {
+    if (file === "index.html") continue;
+    const target = projectPath(destination, file);
+    await mkdir(dirname(target), { recursive: true });
+    await copyFile(projectPath(snapshot, file), target);
+  }
+  return html;
+}
+
 export function createProjectVariant(
   projectId: string,
   input: {
@@ -183,33 +207,20 @@ export function createProjectVariant(
   const name = parseVariantName(input.name);
   return changeVariants(projectId, async ({ project, projectFolder }) => {
     await ensureUniqueName(projectFolder, name);
-    const source = input.mode === "duplicate" ? await openProject(project.folder) : undefined;
-    const snapshot = source && compositionSnapshot(source.projectId, source.revision);
-    if (source && !snapshot)
-      throw new ProjectError(409, "Не удалось подготовить копию текущего ролика.");
     const storage = await variantStorage(projectFolder, true);
     if (!storage) throw new ProjectError(409, "Папка вариантов проекта недоступна.");
     const folder = projectPath(storage, randomUUID());
     await mkdir(folder);
     try {
       await saveVariantName(folder, name);
-      let html: string | Buffer;
-      if (source && snapshot) {
-        await copyNarrationVariant(project.folder, folder);
-        for (const file of source.files) {
-          if (file === "index.html") continue;
-          const destination = projectPath(folder, file);
-          await mkdir(dirname(destination), { recursive: true });
-          await copyFile(projectPath(snapshot, file), destination);
-        }
-        html = await readFile(join(snapshot, "index.html"));
-      } else {
-        html = await renderProjectTemplate(
-          input.template ?? "starter",
-          input.format ?? "9:16",
-          input.templateConfig,
-        );
-      }
+      const html =
+        input.mode === "duplicate"
+          ? await duplicateVariant(projectId, project.folder, folder)
+          : await renderProjectTemplate(
+              input.template ?? "starter",
+              input.format ?? "9:16",
+              input.templateConfig,
+            );
       if (!(await writeProjectFile(folder, "index.html", html))) {
         throw new ProjectError(409, "Не удалось сохранить композицию варианта.");
       }

@@ -82,6 +82,17 @@ export function openSavedProject(
   return openProject(folder, { save: { source, startedAt, finishedAt } });
 }
 
+export function recoverSavedProjectFiles(folder: string) {
+  return recoverProjectFiles(
+    folder,
+    (path) =>
+      isRecoverableProjectPath(path) ||
+      narrationTurnPaths.includes(path) ||
+      isTurnReceiptPath(path) ||
+      path === pendingNarrationPath,
+  );
+}
+
 export async function openProject(
   input: string,
   {
@@ -115,14 +126,7 @@ export async function openProject(
   if (parse(root).root === root) {
     throw new ProjectError(400, "Выберите папку проекта внутри диска.");
   }
-  await recoverProjectFiles(
-    root,
-    (path) =>
-      isRecoverableProjectPath(path) ||
-      narrationTurnPaths.includes(path) ||
-      isTurnReceiptPath(path) ||
-      path === pendingNarrationPath,
-  );
+  await recoverSavedProjectFiles(root);
   const index = join(root, "index.html");
   if (!refreshOnly && (await readdir(root)).length === 0) {
     try {

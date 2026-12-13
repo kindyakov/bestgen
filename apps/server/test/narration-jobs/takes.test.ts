@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { api } from "../../src/api";
@@ -255,6 +256,53 @@ test("variant pronunciation overrides the studio dictionary and changes only the
       expect(spoken).toHaveLength(3);
       expect(spoken[2]).toContain("Кубернэтэс");
       expect(await Bun.file(join(folder, "narration.md")).text()).toBe(text);
+    });
+  } finally {
+    transport.mockRestore();
+  }
+});
+
+test("duplication waits for publication before capturing composition and narration history", async () => {
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => speechResponse(), { preconnect: fetch.preconnect }),
+  );
+  try {
+    await withNarrationFixture(async ({ folder, path }) => {
+      const job = await (await post(path, {})).json();
+      await waitForJob(path, job.id, "completed");
+      const source = join(folder, "index.html");
+      const transaction = new Database(join(folder, ".bestgen-file-transaction.lock"));
+      transaction.run("BEGIN IMMEDIATE");
+      let responded = false;
+      const duplicate = post(path.replace(/\/narration\/jobs$/, "/variants"), {
+        mode: "duplicate",
+        name: "Копия после публикации",
+      }).then((response) => {
+        responded = true;
+        return response;
+      });
+      try {
+        await Bun.sleep(200);
+        expect(responded).toBe(false);
+        await Bun.write(
+          source,
+          (await Bun.file(source).text()).replace(
+            "</main>",
+            "<!-- committed together with the narration metadata --></main>",
+          ),
+        );
+      } finally {
+        transaction.close();
+        await duplicate;
+      }
+      const response = await duplicate;
+      expect(response.status).toBe(200);
+      const copy = await response.json();
+      expect(await Bun.file(join(copy.folder, "index.html")).text()).toContain(
+        "committed together with the narration metadata",
+      );
+      const copiedJob = `/projects/${copy.projectId}/narration/jobs/${job.id}/audio`;
+      expect((await api.request(copiedJob)).status).toBe(200);
     });
   } finally {
     transport.mockRestore();
