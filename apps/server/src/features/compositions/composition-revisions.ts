@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream, mkdtempSync, rmSync } from "node:fs";
+import { createReadStream, mkdtempSync, rmSync } from "node:fs";
 import {
   copyFile,
   link,
@@ -13,8 +13,6 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
-import { Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { bundleToSingleHtml, seekReadyScript } from "@bestgen/hyperframes/compiler";
 import { logger } from "@bestgen/logging";
 import { isProjectInput } from "../projects/project-files";
@@ -67,17 +65,11 @@ function canvasPreviewHtml(source: string, html: string) {
 }
 
 async function copyAndHashInput(source: string, destination: string) {
+  await copyFile(source, destination);
+  // Hash the private snapshot so its revision always describes the copied bytes.
   const hash = createHash("sha256");
-  await pipeline(
-    createReadStream(source),
-    new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        hash.update(chunk);
-        done(null, chunk);
-      },
-    }),
-    createWriteStream(destination, { flags: "wx" }),
-  );
+  for await (const chunk of createReadStream(destination, { highWaterMark: 1024 * 1024 }))
+    hash.update(chunk);
   return hash.digest("hex");
 }
 
