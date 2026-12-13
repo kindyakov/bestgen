@@ -3,7 +3,12 @@ import { join } from "node:path";
 import { errorKind, logger } from "@bestgen/logging";
 import { z } from "zod";
 import { createVoiceClips } from "../narration/narration.service";
-import { agentNarration, narrationCommands, narrationInstructions, type AgentNarrationDraft } from "./agent-narration";
+import {
+  agentNarration,
+  narrationCommands,
+  narrationInstructions,
+  type AgentNarrationDraft,
+} from "./agent-narration";
 import { writeProjectFile } from "../projects/project-files";
 
 const log = logger("agent-voice");
@@ -116,19 +121,27 @@ export async function startAgentVoice(
             throw new Error("Некорректный файл запроса озвучки.");
           const input = requestSchema.safeParse(JSON.parse(await readFile(path, "utf8")));
           if (!input.success) throw new Error("Запрос озвучки имеет неверный формат.");
-          if ("lines" in input.data) {
+          if ("lines" in input.data && !("operation" in input.data)) {
             const { lines } = input.data;
             if (new Set(lines.map(({ id }) => id)).size !== lines.length)
               throw new Error("У каждой реплики должен быть уникальный id.");
             response = {
-              lines: await generate(workspace, lines, signal, undefined, variantFolder, draft && workspace),
+              lines: await generate(
+                workspace,
+                lines,
+                signal,
+                undefined,
+                variantFolder,
+                draft && workspace,
+              ),
             };
           } else {
-            const command = "settings" in input.data
-              ? { operation: "settings" as const }
-              : "variant" in input.data
-                ? { operation: "variant" as const }
-                : input.data;
+            const command =
+              "settings" in input.data
+                ? { operation: "settings" as const }
+                : "variant" in input.data
+                  ? { operation: "variant" as const }
+                  : input.data;
             response = await narration.execute(command, signal);
           }
         } catch (error) {

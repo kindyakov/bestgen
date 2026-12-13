@@ -206,7 +206,9 @@ test("the agent reads narration fragments before starting synthesis", async () =
     const [exit, output] = await Promise.all([command.exited, new Response(command.stdout).text()]);
     expect(exit).toBe(0);
     expect(JSON.parse(output)).toMatchObject({
-      fragments: [{ text: "Kubernetes.", synthesisText: "Kubernetes.", status: "missing", takes: [] }],
+      fragments: [
+        { text: "Kubernetes.", synthesisText: "Kubernetes.", status: "missing", takes: [] },
+      ],
     });
   } finally {
     await bridge.close();

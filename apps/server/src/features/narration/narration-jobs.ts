@@ -482,7 +482,14 @@ async function prepareJob(
 ) {
   const variant = draft?.variantFolder ?? folder;
   const id = randomUUID();
-  const inputs = await readInputs(folder, variant, input, id, false, draft?.workspaceState ? folder : variant);
+  const inputs = await readInputs(
+    folder,
+    variant,
+    input,
+    id,
+    false,
+    draft?.workspaceState ? folder : variant,
+  );
   if (input.fingerprint && fingerprint(inputs.plan, input) !== input.fingerprint)
     throw new Error("Параметры озвучки изменились. Обновите оценку перед запуском.");
   const job: StoredJob = {
@@ -918,9 +925,7 @@ async function prepareNarrationTake(
         instructions: original.instructions,
       }
     : input.selection;
-  const settings = original
-    ? await speechProvider(selection.provider, selection)
-    : input.settings;
+  const settings = original ? await speechProvider(selection.provider, selection) : input.settings;
   const planned = original
     ? planNarrationFragments({
         ...selection,
@@ -977,7 +982,11 @@ async function prepareNarrationTake(
 export async function startNarrationTake(folder: string, fragmentId: string, input: TakeInput) {
   const lock = requireNarrationLock(folder);
   try {
-    return launchJob(folder, await prepareNarrationTake(folder, folder, lock, fragmentId, input), lock);
+    return launchJob(
+      folder,
+      await prepareNarrationTake(folder, folder, lock, fragmentId, input),
+      lock,
+    );
   } catch (error) {
     lock.unlock();
     throw error;
@@ -1016,7 +1025,11 @@ export async function createNarration(
   if (!lock) throw new Error("Озвучка проекта уже создаётся.");
   try {
     const job = await prepareJob(
-      folder, { duration: requestedDuration, ...assembly }, lock, draft, assembly.readyOnly,
+      folder,
+      { duration: requestedDuration, ...assembly },
+      lock,
+      draft,
+      assembly.readyOnly,
     );
     return await runJob(folder, ownJob(job, signal), false, draft, false, {
       ...assembly,
