@@ -4,7 +4,13 @@ import { narrationMedia, withNarration } from "@bestgen/hyperframes/editing";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField } from "../video-brief/brief.service";
 import {
+  planNarrationDialogue,
+  voiceDialogueInput,
+  type VoiceDialogueInput,
+} from "./narration-dialogue-plan";
+import {
   createNarrationClip,
+  createPlannedNarrationClip,
   publishedNarrationParts,
   publishedNarrationWords,
 } from "./narration-jobs";
@@ -19,6 +25,7 @@ import { narrationDiscrepancies } from "./narration-text-check";
 import { readSpeechWords, recognizeSpeechWords, storeSpeechWords } from "./narration-word-cache";
 import {
   defaultSpeechVoice,
+  speechModelFor,
   speechProvider,
   speechProviderForSettings,
   type NarrationSettingsInput,
@@ -30,6 +37,7 @@ import {
 } from "./narration-storage";
 import { synthesizeSpeech } from "./speech-synthesis";
 import {
+  effectiveSpeechSelection,
   narrationRecording,
   recordingSpeechSelection,
   variantSpeechProvider,
@@ -38,6 +46,7 @@ import {
 import { publishCompositionAudio, readComposition } from "./narration-publication";
 
 export { createNarration, retryNarrationTiming } from "./narration-jobs";
+export { voiceDialogueInput } from "./narration-dialogue-plan";
 export { synthesizeSpeech } from "./speech-synthesis";
 
 export async function checkNarrationSettings(
@@ -170,6 +179,69 @@ export async function createVoiceClips(
       }
     }
     return results;
+  } finally {
+    lock.unlock();
+  }
+}
+
+export async function createVoiceDialogue(
+  folder: string,
+  input: VoiceDialogueInput,
+  signal: AbortSignal,
+  fetcher: typeof fetch = fetch,
+  variantFolder = folder,
+  settingsFolder = variantFolder,
+) {
+  const dialogue = voiceDialogueInput.parse(input);
+  signal.throwIfAborted();
+  const lock = requireNarrationLock(variantFolder);
+  try {
+    const [saved, pronunciation] = await Promise.all([
+      variantSpeechProvider(settingsFolder),
+      narrationPronunciation(settingsFolder),
+    ]);
+    if (saved.id !== "gemini")
+      throw new Error("Для диалога одним запросом выберите Google Gemini в параметрах озвучки.");
+    const model = (dialogue.model ?? saved.model).replace(/^models\//, "");
+    const settings = {
+      ...saved,
+      model,
+      voice: dialogue.speakers[0].voice,
+      instructions: dialogue.instructions ?? saved.instructions,
+    };
+    const modelInfo = speechModelFor(settings);
+    if (!modelInfo?.capabilities.dialogue)
+      throw new Error("Выберите модель Google Gemini с поддержкой диалога.");
+    if (dialogue.speakers.some(({ voice }) => !modelInfo.voices.some(({ id }) => id === voice)))
+      throw new Error("Выберите встроенные голоса из каталога модели Google Gemini.");
+    const selection = effectiveSpeechSelection(settings);
+    const plan = planNarrationDialogue(
+      dialogue,
+      selection,
+      pronunciation,
+      modelInfo.capabilities.audioTags,
+    );
+    signal.throwIfAborted();
+    trackNarrationStorage(lock);
+    const { file, duration, takes } = await createPlannedNarrationClip({
+      folder,
+      variant: variantFolder,
+      lock,
+      text: plan.fragments[0]!.text,
+      selection,
+      plan,
+      signal,
+      fetcher,
+    });
+    return {
+      id: dialogue.id,
+      file,
+      duration,
+      provider: "gemini" as const,
+      model,
+      speakers: dialogue.speakers,
+      take: takes[0]!,
+    };
   } finally {
     lock.unlock();
   }

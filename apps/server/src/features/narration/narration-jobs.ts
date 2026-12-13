@@ -5,7 +5,9 @@ import { narrationTrack } from "@bestgen/hyperframes/editing";
 import { z } from "@hono/zod-openapi";
 import { copyProjectFile, projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField } from "../video-brief/brief.service";
+import { geminiDialogue } from "./gemini-speech";
 import { assemblyTiming, NarrationTimingIssue, timingForTakes } from "./narration-assembly-timing";
+import { narrationDialogueSnapshot } from "./narration-dialogue-plan";
 import {
   assembleNarrationFragments,
   inspectNarrationFragments,
@@ -106,6 +108,7 @@ const storedJob = z.object({
         selectedTake: narrationTakeReference.optional(),
         text: z.string(),
         synthesisText: z.string(),
+        dialogue: narrationDialogueSnapshot.optional(),
         planningText: z.string().optional(),
         spokenText: z.string().optional(),
         pauses: z
@@ -601,8 +604,14 @@ async function generateJobAudio(
   return runNarrationFragments({
     ...assembly,
     allowUnknownRetry: allowUncertain,
-    synthesize: ({ synthesisText }, requestSignal) =>
-      synthesizeSpeech(synthesisText, fetcher, settings!, requestSignal, job.plan),
+    synthesize: ({ synthesisText, dialogue }, requestSignal) =>
+      dialogue
+        ? geminiDialogue(dialogue, job.selection.model, {
+            token: ensureSynthesisAvailable(settings!),
+            fetcher,
+            signal: requestSignal,
+          })
+        : synthesizeSpeech(synthesisText, fetcher, settings!, requestSignal, job.plan),
     onProgress: (progress) => {
       active.progress = progress;
       if (progress.stage) job.status = progress.stage;
@@ -1045,6 +1054,38 @@ export async function createNarrationClip({
     text,
     pronunciation,
   });
+  const { file, duration } = await createPlannedNarrationClip({
+    folder,
+    variant,
+    lock,
+    text,
+    selection,
+    plan,
+    signal,
+    fetcher,
+  });
+  return { file, duration };
+}
+
+export async function createPlannedNarrationClip({
+  folder,
+  variant,
+  lock,
+  text,
+  selection,
+  plan,
+  signal,
+  fetcher,
+}: {
+  folder: string;
+  variant: string;
+  lock: Lock;
+  text: string;
+  selection: StoredJob["selection"];
+  plan: NarrationFragmentPlan;
+  signal: AbortSignal;
+  fetcher: typeof fetch;
+}) {
   const previous = (await savedJobs(variant)).find(
     (job) => job.kind === "clip" && job.plan.hash === plan.hash && job.status !== "completed",
   );
@@ -1070,7 +1111,7 @@ export async function createNarrationClip({
     const file = await stageNarrationAudio(folder, audio.path, audio.source?.extension ?? "wav");
     active.signal.throwIfAborted();
     await rm(jobLocation(variant, job.id), { recursive: true, force: true });
-    return { file, duration: audio.duration };
+    return { file, duration: audio.duration, takes: audio.takes };
   } catch (error) {
     await recordJobFailure(variant, active, error);
     throw error;

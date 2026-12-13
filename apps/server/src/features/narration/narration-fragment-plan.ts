@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { NarrationDialogueSnapshot } from "./narration-dialogue-plan";
 import { NarrationFragmentError } from "./narration-fragment-error";
 import {
   firstUnchangedFragment,
@@ -24,6 +25,7 @@ export type NarrationFragment = {
   selectedTake?: NarrationTakeReference;
   text: string;
   synthesisText: string;
+  dialogue?: NarrationDialogueSnapshot;
   planningText?: string;
   spokenText?: string;
   pauses?: { duration: number; afterWords: number; at?: "start" | "end" }[];
