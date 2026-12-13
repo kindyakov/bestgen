@@ -61,3 +61,12 @@ test("a cue colliding with a pinned clip reports both events and the phrase", ()
     withNarration(source, "new.wav", 9, { cueStarts: new Map([["Next scene", 2]]) }),
   ).toThrow(/fixed-title.*next-scene.*Next scene/);
 });
+
+test("a shorter recording cannot cut a pinned clip even when no phrase needs recognition", () => {
+  const source = `<main data-composition-id="main" data-start="0" data-duration="8">
+    <section id="fixed-title" data-start="5" data-duration="3" data-bestgen-cue="Last title" data-bestgen-pinned></section>
+    <audio id="bestgen-narration" src="old.wav" data-duration="8"></audio>
+  </main>`;
+  expect(narrationCues(source)).toEqual([]);
+  expect(() => withNarration(source, "new.wav", 6)).toThrow(/fixed-title.*Last title/);
+});
