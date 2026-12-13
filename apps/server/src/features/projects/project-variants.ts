@@ -10,6 +10,7 @@ import {
   archiveProjectFolder,
   isProjectInput,
   projectPath,
+  projectVariantsDirectory,
   writeProjectFile,
 } from "./project-files";
 import {
@@ -38,7 +39,11 @@ async function fileInfo(path: string) {
   });
 }
 
-async function variantStorage(projectFolder: string, create = false, directory = "variants") {
+async function variantStorage(
+  projectFolder: string,
+  create = false,
+  directory = projectVariantsDirectory,
+) {
   const storage = join(projectFolder, userFiles.variants);
   const variants = join(storage, directory);
   for (const path of [storage, variants]) {

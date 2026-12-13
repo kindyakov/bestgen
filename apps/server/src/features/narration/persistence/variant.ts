@@ -3,8 +3,12 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
-import userFiles from "../../../infrastructure/user-files.json";
-import { isArchivedProjectFolder, projectPath } from "../../projects/project-files";
+import { tryBeginImmediate } from "../../../infrastructure/local-file-lock";
+import {
+  isArchivedProjectFolder,
+  parentProjectFolder,
+  projectPath,
+} from "../../projects/project-files";
 import { settingsDirectory } from "../providers/settings/studio";
 
 const stateName = ".bestgen-narration";
@@ -51,19 +55,17 @@ function variantRegistry() {
 function beginImmediate(path: string) {
   const lock = database(path);
   try {
-    lock.run("BEGIN IMMEDIATE");
-    return lock;
+    if (tryBeginImmediate(lock)) return lock;
   } catch (error) {
     lock.close();
-    if ((error as { code?: string }).code === "SQLITE_BUSY") return;
     throw error;
   }
+  lock.close();
 }
 
 function archiveGuardPath(folder: string) {
-  const parent = dirname(folder);
-  if (basename(parent) === "variants" && basename(dirname(parent)) === userFiles.variants)
-    return join(parent, `.bestgen-assembly-${basename(folder)}.lock`);
+  if (parentProjectFolder(folder))
+    return join(dirname(folder), `.bestgen-assembly-${basename(folder)}.lock`);
 }
 
 export function tryNarrationArchiveLock(folder: string) {
@@ -117,7 +119,10 @@ export function tryNarrationLock(folder: string) {
       lock.run("CREATE TABLE variant (id TEXT NOT NULL)");
       lock.run("INSERT INTO variant (id) VALUES (?)", [randomUUID()]);
       lock.run("COMMIT");
-      lock.run("BEGIN IMMEDIATE");
+      if (!tryBeginImmediate(lock)) {
+        unlock();
+        return;
+      }
     }
     const id = narrationId.parse(
       lock.query<{ id: string }, []>("SELECT id FROM variant").get()?.id,
@@ -125,7 +130,6 @@ export function tryNarrationLock(folder: string) {
     return { ...state, variantId: id, unlock };
   } catch (error) {
     unlock();
-    if ((error as { code?: string }).code === "SQLITE_BUSY") return;
     throw error;
   }
 }

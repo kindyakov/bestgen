@@ -1,5 +1,15 @@
 import { Database } from "bun:sqlite";
 
+export function tryBeginImmediate(lock: Database) {
+  try {
+    lock.run("BEGIN IMMEDIATE");
+    return true;
+  } catch (error) {
+    if ((error as { code?: string }).code !== "SQLITE_BUSY") throw error;
+    return false;
+  }
+}
+
 export async function withLocalFileLock<T>(
   path: string,
   busyMessage: string,
@@ -10,15 +20,9 @@ export async function withLocalFileLock<T>(
   const lock = new Database(path);
   const deadline = performance.now() + 5_000;
   try {
-    for (;;) {
-      try {
-        lock.run("BEGIN IMMEDIATE");
-        break;
-      } catch (error) {
-        if ((error as { code?: string }).code !== "SQLITE_BUSY") throw error;
-        if (performance.now() >= deadline) throw new Error(busyMessage, { cause: error });
-        await Bun.sleep(25);
-      }
+    while (!tryBeginImmediate(lock)) {
+      if (performance.now() >= deadline) throw new Error(busyMessage);
+      await Bun.sleep(25);
     }
     return await operation();
   } finally {

@@ -1,10 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { renameFile } from "../../infrastructure/rename-file";
 import userFiles from "../../infrastructure/user-files.json";
 
 const internalPaths = new Set([".git", userFiles.variants, userFiles.library, "node_modules"]);
+export const projectVariantsDirectory = "variants";
+
+export function parentProjectFolder(folder: string) {
+  const variants = dirname(folder);
+  const storage = dirname(variants);
+  if (basename(variants) === projectVariantsDirectory && basename(storage) === userFiles.variants)
+    return dirname(storage);
+}
+
 export function isProjectInput(name: string) {
   return (
     !internalPaths.has(name) &&
