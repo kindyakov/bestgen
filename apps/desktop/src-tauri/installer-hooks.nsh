@@ -35,7 +35,15 @@
   ${EndIf}
   File "/oname=$PLUGINSDIR\download-runtime.ps1" "${BESTGEN_DOWNLOAD_SCRIPT}"
   DetailPrint "Downloading and verifying Bestgen Studio..."
-  !insertmacro BestgenRun '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\download-runtime.ps1" -Url "${BESTGEN_RUNTIME_URL}" -Sha256 "${BESTGEN_RUNTIME_SHA256}" -Archive "$PLUGINSDIR\bestgen-runtime.tar.gz"'
+  !define BestgenDownload '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\download-runtime.ps1" -Url "${BESTGEN_RUNTIME_URL}" -Sha256 "${BESTGEN_RUNTIME_SHA256}" -Archive "$PLUGINSDIR\bestgen-runtime.tar.gz" -ExpectedBytes ${BESTGEN_RUNTIME_BYTES}'
+  ${If} ${Silent}
+    !insertmacro BestgenRun '${BestgenDownload}'
+  ${Else}
+    SetDetailsView show
+    nsExec::ExecToLog '${BestgenDownload}'
+    Pop $0
+  ${EndIf}
+  !undef BestgenDownload
   ${If} $0 != 0
     SetErrorLevel 1
     Abort "Could not download or verify Bestgen Studio. See the installation details and try again."
