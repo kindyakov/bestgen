@@ -1,3 +1,4 @@
+import { ToastViewport } from "@/shared/ui/toast";
 import { createAgent } from "@ui-sdk/react/agent";
 import { createRoot } from "react-dom/client";
 import { NarrationControls } from "@/features/narration/narration-controls";
@@ -11,8 +12,55 @@ const samples = new Set<string>();
 const requests: object[] = [];
 Object.assign(window, {
   fetch: async (url: string, init: RequestInit) => {
-    if (url.endsWith("/synthesize")) {
+    if (url.endsWith("/settings/storage"))
+      return Response.json({
+        samplesBytes: init.method === "DELETE" ? 0 : 2097152,
+        intermediateBytes: 5242880,
+      });
+    if (document.body.dataset.start && url.endsWith("/jobs") && init.method === "POST")
+      document.body.dataset.job = "queued";
+    if (document.body.dataset.job && url.includes("/jobs")) {
+      const state = document.body.dataset;
+      if (init.method === "DELETE") {
+        delete state.job;
+        return Response.json({ deleted: true });
+      }
+      if (url.endsWith("/resume")) {
+        requests.push(JSON.parse(String(init.body)));
+        state.job = "synthesizing";
+      }
+      if (url.endsWith("/cancel")) state.job = "cancelled";
+      if (url.endsWith("/apply")) state.job = "completed";
+      const job = {
+        id: "first",
+        status: state.job,
+        createdAt: "2026-01-02T00:00:00Z",
+        totalFragments: 3,
+        readyFragments: 1,
+        duration: 12,
+        hasAudio: true,
+      };
+      return Response.json(
+        init.method === "GET"
+          ? { jobs: [job], active: state.job === "synthesizing" ? "first" : undefined }
+          : job,
+      );
+    }
+    if (url.endsWith("/jobs/plan")) {
       requests.push({ url, method: init.method });
+      return Response.json({
+        characters: 1200,
+        fingerprint: "approved-input",
+        totalFragments: 3,
+        readyFragments: 1,
+        newFragments: 2,
+      });
+    }
+    if (url.endsWith("/jobs")) {
+      if (init.method === "GET") return Response.json({ jobs: [] });
+      requests.push({ url, method: init.method });
+      if (JSON.parse(String(init.body)).fingerprint !== "approved-input")
+        throw new Error("Missing fingerprint");
       document.body.dataset.failed = "yes";
       return Response.json({ message: "Синхронизация не завершена." }, { status: 422 });
     }
@@ -136,15 +184,29 @@ Object.assign(window, {
     return { ok: result.ok, requests: [...requests] };
   },
 });
-createRoot(document.getElementById("app")!).render(
+const root = createRoot(document.getElementById("app")!);
+Object.assign(window, {
+  openOtherProject() {
+    root.render(
+      <>
+        <ToastViewport />
+        <div>Второй проект</div>
+      </>,
+    );
+  },
+});
+root.render(
   document.body.dataset.controls ? (
-    <NarrationControls
-      visible
-      project={{ projectId: "variant", revision: "v1", previewUrl: "/preview/index.html" }}
-      onUpdated={(project) => {
-        document.body.dataset.updated = project.projectId;
-      }}
-    />
+    <>
+      <ToastViewport />
+      <NarrationControls
+        visible
+        project={{ projectId: "variant", revision: "v1", previewUrl: "/preview/index.html" }}
+        onUpdated={(project) => {
+          document.body.dataset.updated = project.projectId;
+        }}
+      />
+    </>
   ) : (
     <NarrationSettings />
   ),
