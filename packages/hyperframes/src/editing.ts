@@ -330,14 +330,13 @@ export function withNarration(
       (node) => node !== previous,
     );
   const durationAttribute = root.attrs.find((entry) => entry.name === "data-duration");
-  if (timing)
-    retimeMeasuredClips(
-      root,
-      Number(durationAttribute?.value),
-      duration,
-      timing.cueStarts,
-      Boolean(previous),
-    );
+  retimeMeasuredClips(
+    root,
+    Number(durationAttribute?.value),
+    duration,
+    timing?.cueStarts,
+    Boolean(previous),
+  );
   if (durationAttribute) durationAttribute.value = String(duration);
   else root.attrs.push({ name: "data-duration", value: String(duration) });
   const audio = parseFragment("<audio></audio>").childNodes[0];
@@ -385,7 +384,7 @@ function retimeMeasuredClips(
   root: Element,
   authoredDuration: number,
   duration: number,
-  cues: ReadonlyMap<string, number>,
+  cues: ReadonlyMap<string, number> | undefined,
   replacing: boolean,
 ) {
   const scale = !replacing && authoredDuration > 0 ? duration / authoredDuration : 1;
@@ -397,11 +396,11 @@ function retimeMeasuredClips(
     >();
     for (const element of parent.childNodes) {
       if (!("attrs" in element)) continue;
-      const start = clipStart(element);
+      const pinned = pinnedPosition(element);
+      const start = cues || pinned ? clipStart(element) : undefined;
       if (start !== undefined) {
-        const pinned = pinnedPosition(element);
         const phrase = pinned ? undefined : attribute(element, "data-bestgen-cue")?.trim();
-        const measured = phrase ? cues.get(phrase) : undefined;
+        const measured = phrase ? cues?.get(phrase) : undefined;
         if (phrase && measured === undefined) {
           throw new Error(`Не найдена метка времени: ${timedEvent(element)}.`);
         }
