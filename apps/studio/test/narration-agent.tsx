@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { createTabsController } from "@ui-sdk/react/tabs";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { BriefPanel } from "@/features/video-brief/brief-panel";
 import { PauseControl } from "@/features/narration/pause-control";
@@ -66,6 +67,8 @@ Object.assign(window, {
       if (init.method === "PUT") script = JSON.parse(String(init.body)).text;
       return Response.json({ text: script, version: "v1" });
     }
+    if (document.body.dataset.issue === "conflict" && url.endsWith("/fragments"))
+      return fragments();
     if (document.body.dataset.fragments) {
       if (url.endsWith("/fragments")) return fragments();
       if (url.endsWith("/jobs/plan"))
@@ -149,6 +152,13 @@ Object.assign(window, {
           state.issue === "fit" && state.job === "failed"
             ? { requiredSpeed: 95 / 60, targetDuration: 60, limit: 1.15 }
             : undefined,
+        timingIssue:
+          ["timing", "conflict"].includes(state.issue ?? "") && state.job === "failed"
+            ? {
+                message: "Событие «title» · фраза «Цены растут»",
+                canRecognize: state.issue === "timing",
+              }
+            : undefined,
         pauseIssue:
           state.issue === "pause" && state.job === "failed"
             ? { message: "Нужны границы слов.", canRecognize: true }
@@ -206,10 +216,17 @@ Object.assign(window, {
     if (url.endsWith("/pending"))
       return Response.json({
         pending:
-          !document.body.dataset.failed || document.body.dataset.updated
-            ? null
-            : { file: "assets/pending.wav", duration: 1.75, message: "Не удалось получить метки." },
+          document.body.dataset.issue === "timing"
+            ? { file: "assets/pending.wav", jobId: "first", duration: 12, message: "Нет меток" }
+            : !document.body.dataset.failed || document.body.dataset.updated
+              ? null
+              : {
+                  file: "assets/pending.wav",
+                  duration: 1.75,
+                  message: "Не удалось получить метки.",
+                },
         canTranscribe: Boolean(document.body.dataset.updated),
+        hasTranscript: Boolean(document.body.dataset.fragments),
         source: "assets/active.wav",
       });
     if (url.endsWith("/retry-timing")) {
@@ -221,6 +238,13 @@ Object.assign(window, {
       requests.push(body);
       return Response.json({
         text: "Привет!",
+        discrepancies: document.body.dataset.fragments
+          ? [
+              { kind: "missing", expected: "Начало", start: 0 },
+              { kind: "number", expected: "10", actual: "20", start: 2.1, fragmentId: "1" },
+              { kind: "repeated", actual: "Конец", start: 4.5 },
+            ]
+          : [],
         words: body.mode === "words" ? [{ word: "Привет", start: 0.14, end: 1.75 }] : undefined,
       });
     }
@@ -303,6 +327,7 @@ Object.assign(window, {
     return { ok: result.ok, requests: [...requests] };
   },
 });
+const tabs = createTabsController();
 const root = createRoot(document.getElementById("app")!);
 Object.assign(window, {
   openOtherProject() {
@@ -332,9 +357,10 @@ root.render(
       <ToastViewport />
       <NarrationControls
         renderDocument={
-          document.body.dataset.fragments
+          document.body.dataset.fragments || document.body.dataset.issue === "conflict"
             ? (fragments, onDirty) => (
                 <BriefPanel
+                  controller={tabs}
                   field="narration"
                   projectId="variant"
                   revision="v1"
@@ -345,6 +371,10 @@ root.render(
               )
             : undefined
         }
+        showFragments={() => {
+          tabs.select("fragments");
+          tabs.focus();
+        }}
         editText={() => {
           document.body.dataset.editing = "yes";
         }}

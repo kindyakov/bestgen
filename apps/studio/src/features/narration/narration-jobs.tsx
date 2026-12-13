@@ -104,6 +104,7 @@ export function useNarrationJobs(path: string, name: string, visible: boolean) {
 export type ResumeOptions =
   paths["/projects/{id}/narration/jobs/{job}/{action}"]["post"]["requestBody"]["content"]["application/json"];
 export function JobPanel({
+  showFragments,
   editText,
   changeDuration,
   job,
@@ -112,6 +113,7 @@ export function JobPanel({
   prepare,
   run,
 }: {
+  showFragments: () => void;
   editText: () => void;
   changeDuration: () => void;
   job: Job;
@@ -122,8 +124,8 @@ export function JobPanel({
 }) {
   const [prompt, setPrompt] = useState(false);
   const [declined, setDeclined] = useState(false);
-  const { fit, pauseIssue } = job;
-  const decision = job.status === "failed" && (fit || pauseIssue);
+  const { fit, pauseIssue, timingIssue } = job;
+  const decision = job.status === "failed" && (fit || pauseIssue || timingIssue);
   const [deleting, setDeleting] = useState(false);
   const active = running(job);
   const stage = active && job.cancelling ? "Останавливаем озвучку" : stages[job.status];
@@ -217,6 +219,22 @@ export function JobPanel({
               ухудшиться. Разрешение действует только для этой сборки.
             </p>
           )}
+          {timingIssue && (
+            <div className="grid gap-1 wrap-anywhere">
+              {timingIssue.message !== job.message && <p>{timingIssue.message}</p>}
+              <p>
+                Монтаж не изменён.{" "}
+                {timingIssue.canRecognize
+                  ? "Синхронизацию можно повторить по сохранённой записи без нового синтеза."
+                  : "Проверьте привязку фразы и закреплённые позиции или выберите другой дубль. Затем соберите дорожку заново."}
+              </p>
+              {timingIssue.canRecognize && !declined && (
+                <p className="text-subtle">
+                  Распознавание может быть платным. Для получения меток отправим запись провайдеру.
+                </p>
+              )}
+            </div>
+          )}
           {!declined && pauseIssue && (
             <p className="text-subtle">
               {pauseIssue.message !== job.message && pauseIssue.message}{" "}
@@ -297,7 +315,11 @@ export function JobPanel({
                     </ActionButton>
                   </>
                 )}
-                {declined ? (
+                {timingIssue && !timingIssue.canRecognize ? (
+                  <ActionButton disabled={disabled} onClick={showFragments}>
+                    Выбрать другой дубль
+                  </ActionButton>
+                ) : declined ? (
                   <ActionButton onClick={() => setDeclined(false)}>Показать варианты</ActionButton>
                 ) : (
                   <>
@@ -308,6 +330,15 @@ export function JobPanel({
                         onClick={() => run("resume", { approvedSpeed: fit.requiredSpeed })}
                       >
                         Ускорить эту сборку
+                      </ActionButton>
+                    )}
+                    {timingIssue?.canRecognize && (
+                      <ActionButton
+                        disabled={disabled}
+                        data-agent-confirm="Распознавание может быть платным"
+                        onClick={() => run("resume", { allowTimingRecognition: true })}
+                      >
+                        Распознать и синхронизировать
                       </ActionButton>
                     )}
                     {pauseIssue?.canRecognize && (

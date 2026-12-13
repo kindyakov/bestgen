@@ -68,6 +68,10 @@ export function ProjectDocumentDialogs({
                 />
               )}
 
+              showFragments={() => {
+                narrationTabs.select("fragments");
+                narrationTabs.focus();
+              }}
               editText={() => {
                 narrationTabs.select("edit");
                 narrationTabs.focus();

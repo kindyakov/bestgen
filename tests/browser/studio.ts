@@ -303,7 +303,9 @@ export async function checkFragments(browser: Browser) {
   try {
     await page.setRequestInterception(true);
     page.on("request", (request) => {
-      if (request.url().endsWith("/fragments/1/takes/b/audio"))
+      if (request.url().endsWith("/assets/active.wav"))
+        void request.respond({ contentType: "audio/mpeg", body: Buffer.from(silentMp3(300)) });
+      else if (request.url().endsWith("/fragments/1/takes/b/audio"))
         void request.respond({ contentType: "audio/mpeg", body: Buffer.from(silentMp3(115)) });
       else void request.abort();
     });
@@ -311,12 +313,32 @@ export async function checkFragments(browser: Browser) {
       '<base href="http://127.0.0.1/"><body data-controls="true" data-fragments="yes"><div id="app"></div></body>',
     );
     await page.addScriptTag({ content: await agentScript("narration-agent.tsx"), type: "module" });
+    await page.waitForSelector("text/Используем готовое распознавание");
+    const press = (label: string) =>
+      page.evaluate((name) => Reflect.get(window, "actOnNarration")(name), label);
+    assert.deepEqual(await press("Проверить текст"), { ok: true, requests: [{ mode: "words" }] });
+    await page.waitForSelector("text/Возможные расхождения");
+    await page.waitForSelector("text/Пропуск · Начало");
+    await page.waitForSelector("text/Число · 10 → 20");
+    await page.waitForSelector("text/Повтор · Конец");
+    await press("Слушать с 2.10 с");
+    const source = 'audio[src$="/assets/active.wav"]';
+    await page.waitForFunction(() => {
+      const audio = document.querySelector<HTMLAudioElement>('audio[src$="/assets/active.wav"]');
+      return audio && !audio.paused && audio.currentTime >= 2.1 && audio.currentTime < 3;
+    });
+    await page.$eval(source, (el) => (el as HTMLAudioElement).pause());
+    assert.deepEqual((await press("Переозвучить в 2.10 с")).requests, [{ mode: "words" }]);
+    await page.waitForSelector('article[aria-label="Фрагмент 2"] ::-p-text(Записать дубль)');
+    assert.equal((await press("Записать дубль")).ok, false);
+    await press("Отмена");
     await page.locator("text/Текст").click();
     await page
       .locator('textarea[aria-label="Текст диктора"]')
       .fill("Начало.\n\nТеперь иначе.\n\nКонец.");
     await page.locator("text/Сохранить").click();
     await page.waitForSelector("text/Сохранено в папке проекта");
+    assert.equal(await page.$("text/Возможные расхождения"), null);
     await page.locator("text/Фрагменты").click();
     await page.waitForSelector("text/Теперь иначе.");
     assert.deepEqual(
@@ -325,8 +347,6 @@ export async function checkFragments(browser: Browser) {
       ),
       [false, true, false],
     );
-    const press = (label: string) =>
-      page.evaluate((name) => Reflect.get(window, "actOnNarration")(name), label);
     const active = () =>
       page.$$eval("article header", (nodes) => nodes.map((node) => node.innerText));
     const [first, , last] = await active();
@@ -559,11 +579,25 @@ export async function checkGemini(browser: Browser) {
     });
     await page.waitForSelector('body[data-updated="variant"]');
     await page.waitForSelector('audio[src$="assets/pending.wav"]', { hidden: true });
+    await page.evaluate(() => {
+      delete document.body.dataset.approved;
+    });
     assert.ok((await press("Проверить текст")).ok);
+    await page.waitForSelector("text/Распознавание может быть платным");
+    assert.equal((await press("Распознать и проверить")).ok, false);
+    assert.equal((await press("Отмена")).requests.length, 3);
+    await page.waitForSelector("text/Распознать и проверить", { hidden: true });
+    await press("Проверить текст");
+    await page.evaluate(() => {
+      document.body.dataset.approved = "yes";
+    });
+    assert.deepEqual((await press("Распознать и проверить")).requests.slice(3), [
+      { mode: "words", allowRecognition: true },
+    ]);
+    await page.waitForSelector("text/Расхождений не найдено");
+    assert.deepEqual((await press("Проверить текст")).requests.at(-1), { mode: "words" });
+    await page.locator("text/Распознанный текст и границы слов").click();
     await page.waitForSelector("text/Привет!");
-    assert.equal(await page.$("text/0.14"), null);
-    const words = await press("Получить границы слов");
-    assert.deepEqual(words.requests.slice(3), [{ mode: "text" }, { mode: "words" }]);
     await page.waitForSelector("text/0.14 – 1.75 с");
     await page.goto("about:blank");
     await page.setContent(
@@ -763,6 +797,25 @@ export async function checkAssembly(browser: Browser) {
       ]);
       assert.ok(await page.$('input[min="0.75"][max="1.5"]'));
     }
+    await open('data-controls="true" data-job="failed" data-issue="timing"');
+    await page.waitForSelector("text/Событие «title» · фраза «Цены растут»");
+    await page.waitForSelector("text/Распознавание может быть платным");
+    assert.equal(await page.$("text/Повторить синхронизацию"), null);
+    const sync = "Распознать и синхронизировать";
+    assert.deepEqual(await act(sync), { ok: false, requests: [] });
+    assert.deepEqual(await act("Оставить запись"), { ok: true, requests: [] });
+    assert.ok(await page.$('audio[src*="/jobs/first/audio"]'));
+    await act("Показать варианты");
+    await page.evaluate(() => {
+      document.body.dataset.approved = "yes";
+    });
+    assert.deepEqual((await act(sync)).requests, [{ allowTimingRecognition: true }]);
+    await open('data-controls="true" data-job="failed" data-issue="conflict"');
+    await page.waitForSelector("text/Событие «title» · фраза «Цены растут»");
+    await page.waitForSelector("text/Проверьте привязку фразы");
+    assert.equal(await page.$("text/" + sync), null);
+    assert.deepEqual(await act("Выбрать другой дубль"), { ok: true, requests: [] });
+    await page.waitForSelector('article[aria-label="Фрагмент 1"]');
     await open('data-editor="true"');
     const text = 'textarea[aria-label="Текст диктора"]';
     await page.waitForSelector(text);

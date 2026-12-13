@@ -21,6 +21,8 @@ export function FragmentList({
   onPending,
   assembly,
   prepare,
+  target,
+  onTargetShown,
   onChange,
 }: {
   path: string;
@@ -32,6 +34,8 @@ export function FragmentList({
   onPending: (message: string) => void;
   assembly: { speed: number; duration?: number };
   prepare: () => void;
+  target?: string;
+  onTargetShown: () => void;
   onChange: () => void;
 }) {
   const [data, setData] = useState<Fragments>();
@@ -41,6 +45,7 @@ export function FragmentList({
   const [confirm, setConfirm] = useState<{ fragment: string; request: TakeRequest }>();
   const confirmation = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (confirm) confirmation.current?.querySelector("button")?.focus({ preventScroll: true });
     if (confirm) confirmation.current?.scrollIntoView({ block: "center" });
   }, [confirm]);
   useEffect(() => {
@@ -63,6 +68,14 @@ export function FragmentList({
       active = false;
     };
   }, [path, revision, dirty, settingsDirty, jobs.active, jobs.jobs, retry]);
+
+  useEffect(() => {
+    if (!target || !data || dirty || settingsDirty) return;
+    if (data.fragments.some((item) => item.id === target)) {
+      setConfirm({ fragment: target, request: { mode: "new" } });
+    } else setError("Текст изменился. Проверьте запись ещё раз и выберите фрагмент.");
+    onTargetShown();
+  }, [target, data, dirty, settingsDirty, onTargetShown]);
 
   async function run(label: string, operation: () => Promise<void>) {
     if (disabled) return;
@@ -116,7 +129,9 @@ export function FragmentList({
           </ActionButton>
         </div>
         <p className="text-xs text-subtle">
-          Сборка использует выбранные дубли без оплаты. Прежняя дорожка звучит до успешной сборки.
+          Соберём выбранные дубли без нового синтеза. События с привязкой к фразе сдвинутся вместе с
+          речью. Установленные вручную позиции сохранятся. Если понадобятся метки слов, отдельно
+          запросим согласие на распознавание.
         </p>
         {busy && <p role="status">{busy}</p>}
         {error && (

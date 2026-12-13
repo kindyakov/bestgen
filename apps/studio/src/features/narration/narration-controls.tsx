@@ -1,4 +1,5 @@
 "use client";
+import { RecordingCheck } from "./recording-check";
 import { FragmentList } from "./fragment-list";
 import { Pronunciation } from "./pronunciation";
 
@@ -28,6 +29,7 @@ type Recording =
   paths["/projects/{id}/narration/pending"]["get"]["responses"][200]["content"]["application/json"];
 
 export function NarrationControls({
+  showFragments,
   renderDocument,
   editText,
   visible,
@@ -38,6 +40,7 @@ export function NarrationControls({
     fragments: React.ReactNode,
     onDirty: (dirty: boolean) => void,
   ) => React.ReactNode;
+  showFragments: () => void;
   editText: () => void;
   visible: boolean;
   project: Pick<OpenProject, "projectId" | "revision" | "previewUrl"> &
@@ -62,6 +65,7 @@ export function NarrationControls({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
+  const [target, setTarget] = useState<string>();
   const [recording, setRecording] = useState<Recording>();
   const [recognized, setRecognized] = useState<{
     transcript: Transcript;
@@ -92,7 +96,10 @@ export function NarrationControls({
   useEffect(() => {
     if (jobs.published) published();
   }, [jobs.published]);
-  const unfinished = recording?.pending;
+  const unfinished =
+    recording?.pending?.jobId && jobs.jobs?.some((job) => job.id === recording.pending?.jobId)
+      ? null
+      : recording?.pending;
   const assembly = { speed: Number(speed), ...(duration && { duration: Number(duration) }) };
   const cannotStart =
     dirty ||
@@ -126,16 +133,24 @@ export function NarrationControls({
     };
   }, [visible, project.revision, path, refresh]);
 
-  async function transcribe(mode: "text" | "words") {
+  useEffect(() => {
+    if (dirty && recognized) setRecognized(undefined);
+  }, [dirty, recognized]);
+
+  async function transcribe(allowRecognition: boolean) {
     setError("");
     setMessage("");
-    setPending("Распознаём речь…");
+    setPending("Проверяем запись…");
     try {
       setRecognized({
         revision: project.revision,
         source: recording?.source,
-        transcript: await apiRequest<Transcript>(path + "/transcribe", "POST", { mode }),
+        transcript: await apiRequest<Transcript>(path + "/transcribe", "POST", {
+          mode: "words",
+          ...(allowRecognition && { allowRecognition }),
+        }),
       });
+      setRefresh((count) => count + 1);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Не удалось распознать речь.");
     } finally {
@@ -241,6 +256,8 @@ export function NarrationControls({
 
   const documentPanel = renderDocument?.(
     <FragmentList
+      target={target}
+      onTargetShown={() => setTarget(undefined)}
       path={path + "/fragments"}
       revision={project.revision}
       dirty={dirty}
@@ -250,7 +267,10 @@ export function NarrationControls({
       onPending={setPending}
       assembly={assembly}
       prepare={() => prepare()}
-      onChange={() => setPlan(undefined)}
+      onChange={() => {
+        setPlan(undefined);
+        setSections(["audio"]);
+      }}
     />,
     setDirty,
   );
@@ -391,6 +411,7 @@ export function NarrationControls({
                     Boolean(pending) ||
                     Boolean(jobs.active && !running(job))
                   }
+                  showFragments={showFragments}
                   editText={editText}
                   changeDuration={() => {
                     durationRef.current?.focus();
@@ -426,7 +447,8 @@ export function NarrationControls({
                   WAV сохранён отдельно · {unfinished.duration.toFixed(2)} с
                 </p>
                 <p className="text-subtle">
-                  {unfinished.message} Синхронизацию можно повторить без нового синтеза.
+                  {unfinished.message} Синхронизацию можно повторить без нового синтеза. Если нет
+                  готовых меток, отправим запись провайдеру. Распознавание может быть платным.
                 </p>
                 <audio
                   aria-label="Запись без синхронизации"
@@ -438,46 +460,27 @@ export function NarrationControls({
                 <ActionButton
                   className="justify-self-start"
                   disabled={Boolean(pending) || jobs.active}
+                  data-agent-confirm="Распознавание может быть платным"
                   onClick={() => run("retry-timing")}
                 >
                   Повторить синхронизацию
                 </ActionButton>
               </div>
             )}
-            {recording?.canTranscribe && (
-              <div className="grid gap-2 sm:col-span-2 border-t border-edge pt-3 text-sm">
-                <p className="font-semibold">Распознавание речи</p>
-                <p className="text-subtle wrap-anywhere">
-                  По вашему запросу Studio отправит запись {recording.source} в Google Gemini.
-                  Распознавание расходует квоту API.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <ActionButton disabled={Boolean(pending)} onClick={() => transcribe("text")}>
-                    Проверить текст
-                  </ActionButton>
-                  <ActionButton disabled={Boolean(pending)} onClick={() => transcribe("words")}>
-                    Получить границы слов
-                  </ActionButton>
-                </div>
-                {transcript && (
-                  <div
-                    role="status"
-                    className="max-h-60 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-md bg-canvas p-3"
-                  >
-                    <p>{transcript.text}</p>
-                    {transcript.words && (
-                      <p className="mt-2 tabular-nums">
-                        {transcript.words
-                          .map(
-                            ({ start, end, word }) =>
-                              start.toFixed(2) + " – " + end.toFixed(2) + " с  " + word,
-                          )
-                          .join("\n")}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
+            {recording && (recording.hasTranscript || recording.canTranscribe) && (
+              <RecordingCheck
+                key={project.revision + recording.source}
+                recording={recording}
+                previewUrl={project.previewUrl}
+                transcript={transcript}
+                disabled={Boolean(cannotStart)}
+                check={transcribe}
+                rerecord={(fragment) => {
+                  if (!fragment) return prepare(true);
+                  setTarget(fragment);
+                  showFragments();
+                }}
+              />
             )}
           </AccordionPanel>
         </AccordionItem>
