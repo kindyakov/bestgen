@@ -201,10 +201,13 @@ test("deleting a variant waits for its paid narration job to release the variant
   const requested = Promise.withResolvers<void>();
   const response = Promise.withResolvers<Response>();
   const transport = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(() => {
-      requested.resolve();
-      return response.promise;
-    }, { preconnect: fetch.preconnect }),
+    Object.assign(
+      () => {
+        requested.resolve();
+        return response.promise;
+      },
+      { preconnect: fetch.preconnect },
+    ),
   );
   try {
     await withNarrationFixture(async ({ path }) => {

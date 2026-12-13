@@ -26,24 +26,22 @@ export function isRecoverableProjectPath(path: string) {
 }
 
 function editablePath(path: string, recovering: boolean) {
-  return path
-    .split("/")
-    .every(
-      (part, index, parts) =>
-        part &&
-        part !== "." &&
-        part !== ".." &&
-        !/[\\:]/.test(part) &&
-        (isProjectInput(part.toLowerCase()) ||
-          // Old agent snapshots admitted mixed-case notes. Permit only plain-text
-          // leaves here, so aliases of data files and service directories stay excluded.
-          (recovering &&
-            index === parts.length - 1 &&
-            isProjectInput(part) &&
-            /^\.bestgen-[\p{L}\p{N} _.-]+\.txt$/iu.test(part))) &&
-        part.toLowerCase() !== ".codex" &&
-        (process.platform !== "win32" || !/[. ]$/.test(part)),
-    );
+  return path.split("/").every(
+    (part, index, parts) =>
+      part &&
+      part !== "." &&
+      part !== ".." &&
+      !/[\\:]/.test(part) &&
+      (isProjectInput(part.toLowerCase()) ||
+        // Old agent snapshots admitted mixed-case notes. Permit only plain-text
+        // leaves here, so aliases of data files and service directories stay excluded.
+        (recovering &&
+          index === parts.length - 1 &&
+          isProjectInput(part) &&
+          /^\.bestgen-[\p{L}\p{N} _.-]+\.txt$/iu.test(part))) &&
+      part.toLowerCase() !== ".codex" &&
+      (process.platform !== "win32" || !/[. ]$/.test(part)),
+  );
 }
 
 async function regularPath(folder: string, file: string) {
