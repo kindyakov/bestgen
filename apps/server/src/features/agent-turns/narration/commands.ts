@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { voiceDialogueInput } from "../narration/narration-dialogue-plan";
+import { voiceDialogueInput } from "../../narration/narration-dialogue-plan";
 import {
   chooseNarrationTake,
   createDraftNarrationTake,
@@ -8,36 +8,36 @@ import {
   listNarrationJobs,
   narrationJobInput,
   planNarrationJob,
-} from "../narration/narration-jobs";
+} from "../../narration/narration-jobs";
 import {
   createVoiceDialogue,
   pendingNarration,
   transcribeNarration,
-} from "../narration/narration.service";
+} from "../../narration/narration.service";
 import {
   narrationPronunciation,
   pronunciationDictionary,
   readPronunciationDictionary,
   writePronunciationDictionary,
-} from "../narration/narration-storage";
+} from "../../narration/narration-storage";
 import {
   narrationFragmentId,
   narrationFragmentSelection,
   narrationTakeInput,
-} from "../narration/narration-takes";
-import { narrationSettings } from "../narration/speech-provider";
+} from "../../narration/narration-takes";
+import { narrationSettings } from "../../narration/speech-provider";
 import {
   saveVariantNarration,
   variantNarration,
   variantNarrationUpdate,
-} from "../narration/variant-narration";
-import type { TurnFile } from "./turn-files";
+} from "../../narration/variant-narration";
+import type { TurnFile } from "../turn-files";
 
 export type AgentNarrationDraft = {
   originalSource: string;
   originalTextVersion: string;
   changes: () => Promise<TurnFile[]>;
-  stagedAudio: Set<string>;
+  onStagedAudio: (file: string) => void;
 };
 
 const assemblyOptions = narrationJobInput.omit({
@@ -149,7 +149,7 @@ export function agentNarration(
             originalTextVersion: draft.originalTextVersion,
             changes: await draft.changes(),
             workspaceState: true,
-            onStagedAudio: (file: string) => draft.stagedAudio.add(file),
+            onStagedAudio: draft.onStagedAudio,
           };
           const file = await createNarration(inputs, input.duration, signal, staging, {
             readyOnly: true,
