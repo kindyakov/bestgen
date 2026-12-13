@@ -11,10 +11,18 @@ export const problems = {
   422: problem("Операция озвучки недоступна"),
 };
 
+export function rejectRemoteNarrationRequest(
+  c: Context,
+  message = "Откройте озвучку в Bestgen.",
+  noStore = true,
+) {
+  if (noStore) c.header("Cache-Control", "no-store");
+  if (!allowsLocalRequest(c.req.header("Origin"))) return c.json({ message }, 403);
+}
+
 export async function localOperation<T>(c: Context, operation: () => Promise<T>) {
-  c.header("Cache-Control", "no-store");
-  if (!allowsLocalRequest(c.req.header("Origin")))
-    return c.json({ message: "Откройте озвучку в Bestgen." }, 403);
+  const rejected = rejectRemoteNarrationRequest(c);
+  if (rejected) return rejected;
   try {
     return await operation();
   } catch (error) {

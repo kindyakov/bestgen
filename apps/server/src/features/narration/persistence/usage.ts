@@ -1,6 +1,6 @@
 import { lstat, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { settingsDirectory } from "../providers/settings";
+import { settingsDirectory } from "../providers/settings/studio";
 import { registeredNarrationRoots } from "./variant";
 
 async function fileSizes(directory: string): Promise<number> {

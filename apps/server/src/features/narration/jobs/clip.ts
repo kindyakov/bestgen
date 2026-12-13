@@ -6,13 +6,14 @@ import {
   type NarrationFragmentPlan,
   type NarrationPronunciation,
 } from "../fragments/plan";
-import { digest } from "../persistence/pending";
+import { digest } from "../persistence/digests";
 import { stageNarrationAudio } from "../recording/publication";
-import { speechModelFor, speechProvider } from "../providers/settings";
+import type { speechProvider } from "../providers/settings/studio";
 import { synthesisInstructions } from "../providers/synthesis";
-import { effectiveSpeechSelection } from "../providers/variant";
+import { effectiveSpeechSelection } from "../providers/settings/variant";
 import type { StoredJob } from "../persistence/job-record";
-import { type Lock, activeJobs, ownJob } from "./active";
+import type { NarrationLock } from "../persistence/variant";
+import { withActiveJob } from "./active";
 import { jobLocation, saveJob, savedJobs } from "../persistence/jobs";
 import { generateJobAudio, recordJobFailure } from "./execution";
 
@@ -28,7 +29,7 @@ export async function createNarrationClip({
 }: {
   folder: string;
   variant: string;
-  lock: Lock;
+  lock: NarrationLock;
   settings: Awaited<ReturnType<typeof speechProvider>>;
   text: string;
   pronunciation: NarrationPronunciation[];
@@ -38,8 +39,7 @@ export async function createNarrationClip({
   const selection = effectiveSpeechSelection(settings);
   const plan = planNarrationFragments({
     ...selection,
-    ...synthesisInstructions(settings),
-    audioTags: speechModelFor(settings)?.capabilities.audioTags,
+    ...synthesisInstructions(settings, selection),
     text,
     pronunciation,
   });
@@ -68,7 +68,7 @@ export async function createPlannedNarrationClip({
 }: {
   folder: string;
   variant: string;
-  lock: Lock;
+  lock: NarrationLock;
   text: string;
   selection: StoredJob["selection"];
   plan: NarrationFragmentPlan;
@@ -92,19 +92,18 @@ export async function createPlannedNarrationClip({
   job.status = "queued";
   job.message = undefined;
   await saveJob(variant, job);
-  const active = ownJob(job, signal);
-  try {
-    const audio = await generateJobAudio(variant, active, false, true, fetcher);
-    active.signal.throwIfAborted();
-    if (audio.pauseIssue) throw new NarrationFragmentError("local", audio.pauseIssue.message);
-    const file = await stageNarrationAudio(folder, audio.path, audio.source?.extension ?? "wav");
-    active.signal.throwIfAborted();
-    await rm(jobLocation(variant, job.id), { recursive: true, force: true });
-    return { file, duration: audio.duration, takes: audio.takes };
-  } catch (error) {
-    await recordJobFailure(variant, active, error);
-    throw error;
-  } finally {
-    activeJobs.delete(job.variantId);
-  }
+  return withActiveJob(job, signal, async (active) => {
+    try {
+      const audio = await generateJobAudio(variant, active, { sourceOnly: true, fetcher });
+      active.signal.throwIfAborted();
+      if (audio.pauseIssue) throw new NarrationFragmentError("local", audio.pauseIssue.message);
+      const file = await stageNarrationAudio(folder, audio.path, audio.source?.extension ?? "wav");
+      active.signal.throwIfAborted();
+      await rm(jobLocation(variant, job.id), { recursive: true, force: true });
+      return { file, duration: audio.duration, takes: audio.takes };
+    } catch (error) {
+      await recordJobFailure(variant, active, error);
+      throw error;
+    }
+  });
 }

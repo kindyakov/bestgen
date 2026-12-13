@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { voiceDialogueInput } from "../narration/fragments/dialogue";
+import { voiceDialogueInput } from "../narration/fragments/dialogue-contract";
 import { chooseNarrationTake, listNarrationFragments } from "../narration/takes/selection";
 import { createDraftNarrationTake } from "../narration/takes/rerecord";
 import { createNarration, listNarrationJobs } from "../narration/jobs/lifecycle";
@@ -18,12 +18,12 @@ import {
   narrationFragmentSelection,
   narrationTakeInput,
 } from "../narration/takes/catalogue";
-import { narrationSettings } from "../narration/providers/settings";
+import { narrationSettings } from "../narration/providers/settings/studio";
 import {
   saveVariantNarration,
   variantNarration,
   variantNarrationUpdate,
-} from "../narration/providers/variant";
+} from "../narration/providers/settings/variant";
 import type { TurnFile } from "./turn-files";
 
 export type AgentNarrationDraft = {

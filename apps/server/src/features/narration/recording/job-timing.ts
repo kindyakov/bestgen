@@ -3,7 +3,7 @@ import { inspectFragment, type FragmentTakeAudio } from "../persistence/takes";
 import { spokenNarrationText } from "../fragments/script";
 import type { PendingNarration } from "../persistence/pending";
 import { retryNarrationTiming as retrySavedTiming } from "./publication";
-import { speechProvider } from "../providers/settings";
+import { speechProvider } from "../providers/settings/studio";
 import type { StoredJob } from "../persistence/job-record";
 import { fragmentOptions, loadJob, compositionJob } from "../persistence/jobs";
 import { verifyAgainstSnapshot } from "../jobs/input";

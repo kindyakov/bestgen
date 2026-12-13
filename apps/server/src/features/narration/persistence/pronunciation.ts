@@ -2,7 +2,7 @@ import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { writeProjectFile } from "../../projects/project-files";
-import { settingsDirectory } from "../providers/settings";
+import { settingsDirectory } from "../providers/settings/studio";
 
 const dictionaryName = ".bestgen-pronunciation.json";
 const dictionaryLimit = 256 * 1024;

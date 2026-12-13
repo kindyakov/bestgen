@@ -3,16 +3,16 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "@hono/zod-openapi";
-import userFiles from "../../../infrastructure/user-files.json";
-import { speechAdapters } from "./adapters";
+import userFiles from "../../../../infrastructure/user-files.json";
+import { speechAdapters } from "../adapters/registry";
 import { deleteSpeechCredential, readSpeechCredential, storeSpeechCredential } from "./credentials";
 import {
   catalogStatusSchema,
   describeSpeechCatalog,
   speechModelSchema,
   type LiveSpeechCatalog,
-} from "./catalog";
-import { withSpeechSettingsLock } from "./settings-lock";
+} from "../catalog/models";
+import { withSpeechSettingsLock } from "./lock";
 export const speechProviderId = z.enum(["routerai", "polza", "gemini"]);
 export type SpeechProviderId = z.infer<typeof speechProviderId>;
 

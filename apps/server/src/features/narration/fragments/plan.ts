@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import type { NarrationDialogueSnapshot } from "./dialogue";
+import { digest } from "../persistence/digests";
+import type { NarrationDialogueSnapshot } from "./dialogue-contract";
 import { NarrationFragmentError } from "../providers/request-error";
 import {
   firstUnchangedFragment,
@@ -37,8 +37,8 @@ export type NarrationFragmentPlan = Voice & {
 const sentences = new Intl.Segmenter("ru", { granularity: "sentence" });
 const words = new Intl.Segmenter("ru", { granularity: "word" });
 
-function digest(...values: unknown[]) {
-  return createHash("sha256").update(JSON.stringify(values)).digest("hex");
+function hashPlanInputs(...values: unknown[]) {
+  return digest(JSON.stringify(values));
 }
 
 export function pronunciationResolver(rules: readonly NarrationPronunciation[]) {
@@ -218,11 +218,11 @@ export function planNarrationFragments({
         "text",
         "Произношение слова превышает предел длины фрагмента. Сократите правило в словаре.",
       );
-    const fingerprint = digest(settings, spoken.synthesisText);
+    const fingerprint = hashPlanInputs(settings, spoken.synthesisText);
     const occurrence = occurrences.get(fingerprint) ?? 0;
     occurrences.set(fingerprint, occurrence + 1);
-    const id = digest(fingerprint, occurrence);
-    const takeKey = forceNew ? digest(id, forceNew) : (previousTakes.get(id) ?? id);
+    const id = hashPlanInputs(fingerprint, occurrence);
+    const takeKey = forceNew ? hashPlanInputs(id, forceNew) : (previousTakes.get(id) ?? id);
     if (!pauses.length) return [{ id, takeKey, text: part, ...spoken }];
     const span = firstUnchangedFragment(script, part, cursor);
     if (!span)
@@ -275,8 +275,8 @@ export function planNarrationFragments({
     source === script &&
     fragments.every(({ spokenText }) => !spokenText) &&
     spokenNarrationText(source) === source
-      ? digest(settings, source, effective.synthesisText)
-      : digest(
+      ? hashPlanInputs(settings, source, effective.synthesisText)
+      : hashPlanInputs(
           settings,
           source,
           fragments.map(({ synthesisText }) => synthesisText),

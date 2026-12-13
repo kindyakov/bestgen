@@ -1,5 +1,5 @@
-import { speechModelFor, speechProvider } from "./settings";
-import { effectiveSpeechSelection } from "./variant";
+import { speechModelFor, speechProvider } from "./settings/studio";
+import { effectiveSpeechSelection } from "./settings/variant";
 type Settings = Awaited<ReturnType<typeof speechProvider>>;
 type SynthesisInstructions = {
   instructions?: string;
@@ -12,15 +12,22 @@ export function ensureSynthesisAvailable({ adapter, token, voice }: Settings) {
   return token;
 }
 
-export function synthesisInstructions(settings: Settings): SynthesisInstructions {
-  const { instructions } = effectiveSpeechSelection(settings);
-  const parameters = speechModelFor(settings)?.capabilities.parameters;
+export function synthesisInstructions(
+  settings: Settings,
+  { instructions } = effectiveSpeechSelection(settings),
+) {
+  const capabilities = speechModelFor(settings)?.capabilities;
+  const parameters = capabilities?.parameters;
   const instructionField = parameters?.includes("speech_metadata.style")
     ? "speech_metadata.style"
     : parameters?.includes("instructions")
       ? "instructions"
       : undefined;
-  return { instructions, instructionField: instructions ? instructionField : undefined };
+  return {
+    instructions,
+    instructionField: instructions ? instructionField : undefined,
+    audioTags: capabilities?.audioTags,
+  } satisfies SynthesisInstructions & { audioTags?: boolean };
 }
 
 export async function synthesizeSpeech(

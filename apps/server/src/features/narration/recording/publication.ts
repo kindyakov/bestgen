@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { narrationCueEvents, withNarration } from "@bestgen/hyperframes/editing";
@@ -9,19 +7,19 @@ import { readBriefField } from "../../video-brief/brief.service";
 import { NarrationTimingIssue } from "../timing/assembly";
 import {
   clearPendingNarration,
-  digest,
   loadPendingNarration,
   pendingMessage,
   savedNarrationPath,
   savePendingNarration,
   type PendingNarration,
 } from "../persistence/pending";
+import { digest, fileDigest } from "../persistence/digests";
 import { requireNarrationLock } from "../persistence/variant";
 import { readSpeechWords, recognizeSpeechWords, storeSpeechWords } from "../timing/word-cache";
-import type { TimedWord } from "../providers/adapters";
-import { speechProvider, type NarrationSelection } from "../providers/settings";
+import type { TimedWord } from "../providers/adapters/contract";
+import { speechProvider, type NarrationSelection } from "../providers/settings/studio";
 import { resolveSpeechCues, speechWords } from "../timing/cues";
-import { narrationRecording } from "../providers/variant";
+import { narrationRecording } from "../providers/settings/variant";
 export type NarrationDraft = {
   variantFolder: string;
   originalSource: string;
@@ -48,12 +46,6 @@ export async function stageNarrationAudio(
   const filename = `assets/narration/${await fileDigest(source)}.${extension}`;
   await stageAudioFile(folder, source, filename);
   return filename;
-}
-
-async function fileDigest(source: string) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(source)) hash.update(chunk);
-  return hash.digest("hex");
 }
 
 async function stageAudioFile(folder: string, source: string, filename: string) {

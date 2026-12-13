@@ -2,13 +2,16 @@ import { randomUUID } from "node:crypto";
 import { z } from "@hono/zod-openapi";
 import { inspectNarrationFragments } from "../fragments/synthesis";
 import { planNarrationFragments } from "../fragments/plan";
-import { digest } from "../persistence/pending";
-import { requireNarrationLock, trackNarrationStorage } from "../persistence/variant";
+import { digest } from "../persistence/digests";
+import {
+  requireNarrationLock,
+  trackNarrationStorage,
+  type NarrationLock,
+} from "../persistence/variant";
 import { requireFragment, requireTake, takeCatalogue, type narrationTakeInput } from "./catalogue";
-import { speechModelFor, speechProvider } from "../providers/settings";
+import { speechModelFor, speechProvider } from "../providers/settings/studio";
 import { ensureSynthesisAvailable } from "../providers/synthesis";
 import type { StoredJob } from "../persistence/job-record";
-import { type Lock, ownJob, releaseJob } from "../jobs/active";
 import { fragmentOptions, saveJob } from "../persistence/jobs";
 import { jobView } from "../jobs/view";
 import { runJob, launchJob } from "../jobs/execution";
@@ -19,7 +22,7 @@ type TakeInput = z.infer<typeof narrationTakeInput>;
 async function prepareNarrationTake(
   folder: string,
   variant: string,
-  lock: Lock,
+  lock: NarrationLock,
   fragmentId: string,
   { mode, originalTake }: TakeInput,
 ) {
@@ -116,12 +119,12 @@ export async function createDraftNarrationTake(
   const lock = requireNarrationLock(variant);
   try {
     const job = await prepareNarrationTake(folder, variant, lock, fragmentId, input);
-    await runJob(variant, ownJob(job, signal), false);
+    await runJob(variant, job, { signal });
     return {
       job: jobView(job),
       take: job.plan.fragments[0]?.selectedTake?.id,
     };
   } finally {
-    releaseJob(lock);
+    lock.unlock();
   }
 }

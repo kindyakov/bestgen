@@ -1,6 +1,7 @@
 import { lstat, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { copyProjectFile } from "../../projects/project-files";
+import { copyVariantNarration } from "../providers/settings/variant";
 import { copyReadyNarrationTakes } from "./takes";
 import {
   readNarrationVariantId,
@@ -13,7 +14,8 @@ import { copyNarrationSelections } from "../takes/catalogue";
 import { inProgress } from "./job-record";
 import { jobLocation, saveJob, savedJobs, publishedAudio, findAssembledAudio } from "./jobs";
 
-export async function copyNarrationHistory(source: string, destination: string) {
+export async function copyNarrationVariant(source: string, destination: string) {
+  await copyVariantNarration(source, destination);
   if (!readNarrationVariantId(source)) return;
   const original = requireNarrationLock(source);
   try {

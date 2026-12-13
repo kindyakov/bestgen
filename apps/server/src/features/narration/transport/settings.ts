@@ -1,5 +1,4 @@
 import { type OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
-import { allowsLocalRequest } from "../../../infrastructure/local-origin";
 import { jsonBody, jsonResponse, problem } from "../../../infrastructure/openapi";
 import { findProject, tryLockProject } from "../../projects/project.service";
 import {
@@ -17,14 +16,16 @@ import {
   speechProviderId,
   saveNarrationSettings,
   SpeechCredentialError,
-} from "../providers/settings";
+} from "../providers/settings/studio";
 import {
   saveVariantNarration,
   variantNarration,
   variantNarrationOutput,
   variantNarrationUpdate,
-} from "../providers/variant";
-import { params } from "./request";
+} from "../providers/settings/variant";
+import { params, rejectRemoteNarrationRequest } from "./request";
+
+const openSettings = "Откройте настройки озвучки в Bestgen.";
 
 export function registerSettingsRoutes(api: OpenAPIHono) {
   const settingsPath = "/narration/settings";
@@ -34,9 +35,8 @@ export function registerSettingsRoutes(api: OpenAPIHono) {
     500: problem("Настройки озвучки недоступны"),
   };
   api.use(settingsPath, async (c, next) => {
-    c.header("Cache-Control", "no-store");
-    if (!allowsLocalRequest(c.req.header("Origin")))
-      return c.json({ message: "Откройте настройки озвучки в Bestgen." }, 403);
+    const rejected = rejectRemoteNarrationRequest(c, openSettings);
+    if (rejected) return rejected;
     await next();
   });
   api.openapi(
@@ -58,9 +58,8 @@ export function registerSettingsRoutes(api: OpenAPIHono) {
       responses: variantResponses,
     }),
     async (c) => {
-      c.header("Cache-Control", "no-store");
-      if (!allowsLocalRequest(c.req.header("Origin")))
-        return c.json({ message: "Откройте настройки озвучки в Bestgen." }, 403);
+      const rejected = rejectRemoteNarrationRequest(c, openSettings);
+      if (rejected) return rejected;
       const project = findProject(c.req.valid("param").id);
       if (!project) return c.json({ message: "Откройте вариант заново." }, 404);
       try {
@@ -82,9 +81,8 @@ export function registerSettingsRoutes(api: OpenAPIHono) {
       },
     }),
     async (c) => {
-      c.header("Cache-Control", "no-store");
-      if (!allowsLocalRequest(c.req.header("Origin")))
-        return c.json({ message: "Откройте настройки озвучки в Bestgen." }, 403);
+      const rejected = rejectRemoteNarrationRequest(c, openSettings);
+      if (rejected) return rejected;
       const { id } = c.req.valid("param");
       const project = findProject(id);
       if (!project) return c.json({ message: "Откройте вариант заново." }, 404);
@@ -150,9 +148,8 @@ export function registerSettingsRoutes(api: OpenAPIHono) {
       },
     }),
     async (c) => {
-      c.header("Cache-Control", "no-store");
-      if (!allowsLocalRequest(c.req.header("Origin")))
-        return c.json({ message: "Откройте настройки озвучки в Bestgen." }, 403);
+      const rejected = rejectRemoteNarrationRequest(c, openSettings);
+      if (rejected) return rejected;
       try {
         return c.json(await checkNarrationSettings(c.req.valid("json"), c.req.raw.signal), 200);
       } catch (error) {
@@ -176,9 +173,8 @@ export function registerSettingsRoutes(api: OpenAPIHono) {
       },
     }),
     async (c) => {
-      c.header("Cache-Control", "no-store");
-      if (!allowsLocalRequest(c.req.header("Origin")))
-        return c.json({ message: "Откройте настройки озвучки в Bestgen." }, 403);
+      const rejected = rejectRemoteNarrationRequest(c, openSettings);
+      if (rejected) return rejected;
       try {
         return c.json(await playNarrationSample(c.req.valid("json"), c.req.raw.signal), 200);
       } catch (error) {
@@ -202,9 +198,8 @@ export function registerSettingsRoutes(api: OpenAPIHono) {
       responses: { ...settingsResponses, 400: problem("Недопустимый провайдер озвучки") },
     }),
     async (c) => {
-      c.header("Cache-Control", "no-store");
-      if (!allowsLocalRequest(c.req.header("Origin")))
-        return c.json({ message: "Откройте настройки озвучки в Bestgen." }, 403);
+      const rejected = rejectRemoteNarrationRequest(c, openSettings);
+      if (rejected) return rejected;
       return c.json(
         await refreshNarrationCatalog(c.req.valid("json").provider, c.req.raw.signal),
         200,

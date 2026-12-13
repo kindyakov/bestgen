@@ -3,16 +3,18 @@ import { readBriefField } from "../../video-brief/brief.service";
 import { inspectNarrationFragments } from "../fragments/synthesis";
 import { planNarrationFragments, type NarrationFragmentPlan } from "../fragments/plan";
 import { inspectFragment } from "../persistence/takes";
-import { digest } from "../persistence/pending";
+import { digest } from "../persistence/digests";
 import { readComposition, type NarrationDraft } from "../recording/publication";
 import { narrationPronunciation } from "../persistence/pronunciation";
-import { readNarrationVariantId, trackNarrationStorage } from "../persistence/variant";
+import {
+  readNarrationVariantId,
+  trackNarrationStorage,
+  type NarrationLock,
+} from "../persistence/variant";
 import { withSelectedTakes } from "../takes/catalogue";
-import { speechModelFor } from "../providers/settings";
 import { ensureSynthesisAvailable, synthesisInstructions } from "../providers/synthesis";
-import { effectiveSpeechSelection, variantSpeechProvider } from "../providers/variant";
+import { effectiveSpeechSelection, variantSpeechProvider } from "../providers/settings/variant";
 import type { StoredJob } from "../persistence/job-record";
-import type { Lock } from "./active";
 import type { JobInput } from "./contract";
 import { fragmentOptions, loadJob, saveJob, savedJobs, compositionJob } from "../persistence/jobs";
 
@@ -48,8 +50,7 @@ export async function readInputs(
   const planned = text.trim()
     ? planNarrationFragments({
         ...selection,
-        ...synthesisInstructions(settings),
-        audioTags: speechModelFor(settings)?.capabilities.audioTags,
+        ...synthesisInstructions(settings, selection),
         text,
         pronunciation,
         previous,
@@ -87,7 +88,7 @@ export async function planNarrationJob(folder: string, input: JobInput, variant 
 export async function prepareJob(
   folder: string,
   input: JobInput,
-  lock: Lock,
+  lock: NarrationLock,
   draft?: NarrationDraft,
   localOnly = false,
 ) {
@@ -145,7 +146,7 @@ export function verifyAgainstSnapshot(
     const snapshotText =
       snapshotFolder === folder ? text : (await readBriefField(snapshotFolder, "narration")).text;
     const selection = effectiveSpeechSelection(current);
-    const speech = synthesisInstructions(current);
+    const speech = synthesisInstructions(current, selection);
     if (
       selection.provider === job.selection.provider &&
       selection.model === job.selection.model &&
@@ -159,7 +160,6 @@ export function verifyAgainstSnapshot(
     const plan = planNarrationFragments({
       ...selection,
       ...speech,
-      audioTags: speechModelFor(current)?.capabilities.audioTags,
       text: snapshotText,
       pronunciation,
       previous: job.plan,

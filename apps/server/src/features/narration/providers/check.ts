@@ -1,4 +1,4 @@
-import { speechProviderForSettings, type NarrationSettingsInput } from "./settings";
+import { speechProviderForSettings, type NarrationSettingsInput } from "./settings/studio";
 import { synthesizeSpeech } from "./synthesis";
 
 export async function checkNarrationSettings(

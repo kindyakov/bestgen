@@ -1,10 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { lstat, readFile, rm, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import { renameFile } from "../../../infrastructure/rename-file";
-import { digest, narrationRecordingLimit } from "../persistence/pending";
-import type { TimedWord } from "../providers/adapters";
+import { digest, fileDigest } from "../persistence/digests";
+import { narrationRecordingLimit } from "../persistence/pending";
+import type { TimedWord } from "../providers/adapters/contract";
 const storedWords = z.object({
   audio: z.hash("sha256"),
   words: z
@@ -23,16 +23,10 @@ export async function readSpeechWords(path: string) {
   if (!(await lstat(cache, { throwIfNoEntry: false }))?.isFile()) return;
   try {
     const saved = storedWords.parse(JSON.parse(await readFile(cache, "utf8")));
-    if (saved.audio === (await audioDigest(path))) return saved.words;
+    if (saved.audio === (await fileDigest(path))) return saved.words;
   } catch {
     // Missing or damaged cached recognition requires the author's approval to replace.
   }
-}
-
-async function audioDigest(path: string) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest("hex");
 }
 
 async function saveWords(path: string, audio: string, words: TimedWord[]) {
@@ -49,7 +43,7 @@ async function saveWords(path: string, audio: string, words: TimedWord[]) {
 }
 
 export async function storeSpeechWords(path: string, words: TimedWord[]) {
-  return saveWords(path, await audioDigest(path), words);
+  return saveWords(path, await fileDigest(path), words);
 }
 
 export async function recognizeSpeechWords(

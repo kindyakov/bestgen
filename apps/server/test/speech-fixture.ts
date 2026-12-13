@@ -4,7 +4,7 @@ import { join } from "node:path";
 import {
   type NarrationSettingsInput,
   saveNarrationSettings,
-} from "../src/features/narration/providers/settings";
+} from "../src/features/narration/providers/settings/studio";
 export function fixtureMp3(frames = 8) {
   const bytes = new Uint8Array(417 * frames);
   for (let frame = 0; frame < frames; frame++) {

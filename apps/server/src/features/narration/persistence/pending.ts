@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import { readFile, lstat, realpath, rm } from "node:fs/promises";
 import { z } from "zod";
 import { isProjectInput, projectPath, writeProjectFile } from "../../projects/project-files";
-import { narrationSelection } from "../providers/settings";
+import { narrationSelection } from "../providers/settings/studio";
+import { digest } from "./digests";
 const pendingPath = ".bestgen-narration-pending.json";
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const projectFileName = z
@@ -41,10 +41,6 @@ const recording = z.object({
 export type PendingNarration = z.infer<typeof recording>;
 export const narrationRecordingLimit = 50 * 1024 * 1024;
 export const pendingMessage = "Запись сохранена. Синхронизация по фразам ещё не завершена.";
-
-export function digest(data: string | Uint8Array) {
-  return createHash("sha256").update(data).digest("hex");
-}
 
 export async function savedNarrationPath(folder: string, file: string) {
   const path = projectPath(folder, file);

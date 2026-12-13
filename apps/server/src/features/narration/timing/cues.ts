@@ -1,5 +1,5 @@
-import type { TimedWord } from "../providers/adapters";
-import { speechProvider } from "../providers/settings";
+import type { TimedWord } from "../providers/adapters/contract";
+import { speechProvider } from "../providers/settings/studio";
 export async function speechWords(
   audio: Uint8Array<ArrayBuffer>,
   fetcher: typeof fetch = fetch,

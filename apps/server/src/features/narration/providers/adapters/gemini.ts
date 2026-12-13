@@ -1,15 +1,15 @@
 import { speechAudioInfo } from "@bestgen/hyperframes/media";
 import { z } from "zod";
-import type { NarrationDialogueSnapshot } from "../fragments/dialogue";
+import type { NarrationDialogueSnapshot } from "../../fragments/dialogue-contract";
 import {
   NarrationFragmentError,
   speechRejection,
   speechRejectionReason,
   unknownSpeechOutcome,
-} from "./request-error";
-import { wrapNarrationPcm } from "../audio/wave";
-import type { SpeechAudio, SpeechInput, SpeechTransport } from "./adapters";
-import { geminiSpeechModels, type LiveSpeechCatalog } from "./catalog";
+} from "../request-error";
+import { wrapNarrationPcm } from "../../audio/wave";
+import type { SpeechAudio, SpeechInput, SpeechTransport } from "./contract";
+import { geminiSpeechModels, type LiveSpeechCatalog } from "../catalog/models";
 const endpoint = "https://generativelanguage.googleapis.com/v1beta";
 const modelName = z.string().regex(/^(?:models\/)?[a-zA-Z0-9][a-zA-Z0-9._-]*$/);
 const audioPart = z.object({ data: z.string().optional(), mime_type: z.string().optional() });

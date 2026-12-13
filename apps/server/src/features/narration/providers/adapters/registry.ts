@@ -1,56 +1,23 @@
 import { speechAudioInfo } from "@bestgen/hyperframes/media";
 import { logger } from "@bestgen/logging";
 import { z } from "zod";
+import { speechWord, type SpeechAdapter, type SpeechTransport } from "./contract";
 import {
   checkGeminiConnection,
   geminiSpeech,
   geminiTranscribe,
   listGeminiSpeechModels,
 } from "./gemini";
-import { speechRejection, speechRejectionReason, unknownSpeechOutcome } from "./request-error";
-import { wrapNarrationPcm } from "../audio/wave";
+import { speechRejection, speechRejectionReason, unknownSpeechOutcome } from "../request-error";
+import { wrapNarrationPcm } from "../../audio/wave";
 import {
   builtInSpeechModels,
   defaultGeminiSpeechModel,
   geminiSpeechModels,
   parseSpeechCatalog,
-  type LiveSpeechCatalog,
-  type SpeechModel,
-} from "./catalog";
+} from "../catalog/models";
 const log = logger("narration");
-const word = z.object({ word: z.string(), start: z.number().min(0), end: z.number().min(0) });
-const timestamped = z.object({ words: z.array(word).min(1) });
-export type TimedWord = z.infer<typeof word>;
-
-export type SpeechTransport = { token: string; fetcher: typeof fetch; signal?: AbortSignal };
-export type SpeechInput = SpeechTransport & {
-  model: string;
-  voice: string;
-  text: string;
-  instructions?: string;
-  instructionField?: "instructions" | "speech_metadata.style";
-};
-type TranscriptionInput = SpeechTransport & {
-  audio: Uint8Array<ArrayBuffer>;
-  extension?: "wav" | "mp3";
-};
-
-export type SpeechAudio = {
-  bytes: Uint8Array<ArrayBuffer>;
-  extension: "mp3" | "wav";
-  duration: number;
-};
-
-export type SpeechAdapter = {
-  name: string;
-  tokenName: string;
-  defaultModel: string;
-  models: readonly SpeechModel[];
-  synthesize: (input: SpeechInput) => Promise<SpeechAudio>;
-  transcribe: (input: TranscriptionInput) => Promise<TimedWord[]>;
-  catalog: (transport: SpeechTransport) => Promise<LiveSpeechCatalog | undefined>;
-  checkConnection?: (model: string, transport: SpeechTransport) => Promise<void>;
-};
+const timestamped = z.object({ words: z.array(speechWord).min(1) });
 
 function jsonBody(value: object) {
   return { body: JSON.stringify(value), headers: { "content-type": "application/json" } };

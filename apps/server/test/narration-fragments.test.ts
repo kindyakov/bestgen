@@ -158,7 +158,8 @@ if (crashPhase) {
     await fixture(async (directory) => {
       const { runNarrationFragments, inspectNarrationFragments } =
         await import("../src/features/narration/fragments/synthesis");
-      const { speechAdapters } = await import("../src/features/narration/providers/adapters");
+      const { speechAdapters } =
+        await import("../src/features/narration/providers/adapters/registry");
       const plan = planNarrationFragments({ ...voice, provider: "routerai", text: "Проверка." });
       const sent: number[] = [];
       const job = {

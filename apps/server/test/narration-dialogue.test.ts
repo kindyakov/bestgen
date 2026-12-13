@@ -6,7 +6,7 @@ import { createVoiceDialogue } from "../src/features/narration/takes/voices";
 import {
   copyVariantNarration,
   saveVariantNarration,
-} from "../src/features/narration/providers/variant";
+} from "../src/features/narration/providers/settings/variant";
 import { writePronunciationDictionary } from "../src/features/narration/persistence/pronunciation";
 const dialogue = {
   id: "interview",

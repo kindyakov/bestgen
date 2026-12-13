@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { FragmentTakeAudio } from "../persistence/takes";
 import { readSpeechWords, recognizeSpeechWords } from "./word-cache";
-import type { TimedWord } from "../providers/adapters";
-import type { speechProvider } from "../providers/settings";
+import type { TimedWord } from "../providers/adapters/contract";
+import type { speechProvider } from "../providers/settings/studio";
 import { speechWords } from "./cues";
 export const assemblyTiming = z.object({
   sourceIndex: z.number().int().nonnegative(),

@@ -1,9 +1,9 @@
 import { z } from "@hono/zod-openapi";
 import { assemblyTiming } from "../timing/assembly";
-import { narrationDialogueSnapshot } from "../fragments/dialogue";
+import { narrationDialogueSnapshot } from "../fragments/dialogue-contract";
 import { narrationId } from "./variant";
 import { narrationFragmentId, narrationTakeReference } from "../takes/catalogue";
-import { narrationSelection } from "../providers/settings";
+import { narrationSelection } from "../providers/settings/studio";
 
 export const jobStatus = z.enum([
   "queued",

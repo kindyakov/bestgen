@@ -1,11 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, open, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { renameFile } from "../../../infrastructure/rename-file";
 import type { NarrationFragment, NarrationTakeReference } from "../fragments/plan";
-import type { SpeechAudio } from "../providers/adapters";
+import type { SpeechAudio } from "../providers/adapters/contract";
+import { digest, fileDigest } from "./digests";
 const audioInfo = z.object({
   extension: z.enum(["wav", "mp3"]),
   duration: z.number().positive(),
@@ -74,12 +74,6 @@ async function durableWrite(path: string, value: string | Uint8Array) {
   }
 }
 
-async function attemptHash(path: string) {
-  const digest = createHash("sha256");
-  for await (const chunk of createReadStream(path)) digest.update(chunk);
-  return digest.digest("hex");
-}
-
 class FragmentAttempt {
   constructor(
     private readonly directory: string,
@@ -114,7 +108,7 @@ class FragmentAttempt {
       return (
         file?.isFile() &&
         file.size === size &&
-        (this.record.state === "ready" || (await attemptHash(candidate)) === sha256)
+        (this.record.state === "ready" || (await fileDigest(candidate)) === sha256)
       );
     };
     if (!(await exact(path))) {
@@ -157,7 +151,7 @@ class FragmentAttempt {
       extension,
       duration,
       size: bytes.byteLength,
-      sha256: createHash("sha256").update(bytes).digest("hex"),
+      sha256: digest(bytes),
     });
     await this.update("sending", audio);
     const path = join(this.directory, `${this.id}.${extension}`);

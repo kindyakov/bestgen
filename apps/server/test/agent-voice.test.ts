@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { api } from "../src/api";
 import { startAgentVoice } from "../src/features/agent-turns/agent-voice";
 import { createVoiceClips } from "../src/features/narration/takes/voices";
-import { saveNarrationSettings } from "../src/features/narration/providers/settings";
+import { saveNarrationSettings } from "../src/features/narration/providers/settings/studio";
 import { fixtureMp3 } from "./speech-fixture";
 
 test.each([

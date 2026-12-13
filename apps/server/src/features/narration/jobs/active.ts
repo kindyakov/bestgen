@@ -1,19 +1,24 @@
 import type { NarrationFragmentProgress } from "../fragments/synthesis";
-import { requireNarrationLock } from "../persistence/variant";
 import type { StoredJob } from "../persistence/job-record";
 
-export type Lock = ReturnType<typeof requireNarrationLock>;
-
-export type ActiveJob = {
+export type ActiveNarrationJob = {
   job: StoredJob;
   controller: AbortController;
   signal: AbortSignal;
   progress?: NarrationFragmentProgress;
 };
 
-export const activeJobs = new Map<string, ActiveJob>();
+const activeJobs = new Map<string, ActiveNarrationJob>();
 
-export function ownJob(job: StoredJob, signal?: AbortSignal): ActiveJob {
+export function activeJob(variantId: string) {
+  return activeJobs.get(variantId);
+}
+
+export async function withActiveJob<T>(
+  job: StoredJob,
+  signal: AbortSignal | undefined,
+  run: (active: ActiveNarrationJob) => Promise<T>,
+) {
   const controller = new AbortController();
   const active = {
     job,
@@ -21,10 +26,9 @@ export function ownJob(job: StoredJob, signal?: AbortSignal): ActiveJob {
     signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
   };
   activeJobs.set(job.variantId, active);
-  return active;
-}
-
-export function releaseJob(lock: Lock) {
-  activeJobs.delete(lock.variantId);
-  lock.unlock();
+  try {
+    return await run(active);
+  } finally {
+    activeJobs.delete(job.variantId);
+  }
 }

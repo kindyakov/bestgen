@@ -10,7 +10,7 @@ import {
 import { assembleFragmentAudio } from "../audio/assembly";
 import { locateNarrationPauses, NarrationPauseIssue } from "../timing/pauses";
 import { scheduleNarrationRequest, slowNarrationProvider } from "../providers/queue";
-import type { SpeechAudio, TimedWord } from "../providers/adapters";
+import type { SpeechAudio, TimedWord } from "../providers/adapters/contract";
 type FragmentJob = FragmentStore & { jobDirectory: string; plan: NarrationFragmentPlan };
 type LocalAssembly = {
   readyOnly?: boolean;

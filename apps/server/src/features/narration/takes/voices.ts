@@ -1,13 +1,10 @@
-import {
-  planNarrationDialogue,
-  voiceDialogueInput,
-  type VoiceDialogueInput,
-} from "../fragments/dialogue";
+import { planNarrationDialogue } from "../fragments/dialogue";
+import { voiceDialogueInput, type VoiceDialogueInput } from "../fragments/dialogue-contract";
 import { createNarrationClip, createPlannedNarrationClip } from "../jobs/clip";
-import { defaultSpeechVoice, speechModelFor } from "../providers/settings";
+import { defaultSpeechVoice, speechModelFor } from "../providers/settings/studio";
 import { narrationPronunciation } from "../persistence/pronunciation";
 import { requireNarrationLock, trackNarrationStorage } from "../persistence/variant";
-import { effectiveSpeechSelection, variantSpeechProvider } from "../providers/variant";
+import { effectiveSpeechSelection, variantSpeechProvider } from "../providers/settings/variant";
 
 export async function createVoiceClips(
   folder: string,

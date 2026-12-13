@@ -2,17 +2,17 @@ import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { narrationTrack } from "@bestgen/hyperframes/editing";
 import { z } from "@hono/zod-openapi";
-import { writeProjectFile } from "../../projects/project-files";
+import { writeProjectFile } from "../../../projects/project-files";
 import {
   readPronunciationDictionary,
   writePronunciationDictionary,
-} from "../persistence/pronunciation";
+} from "../../persistence/pronunciation";
 import {
   narrationSelection,
   speechModelFor,
   speechProvider,
   type NarrationSelection,
-} from "./settings";
+} from "./studio";
 const settingsFile = ".bestgen-narration-settings.json";
 const inherited = z.object({ mode: z.literal("inherit") }).strict();
 const custom = z.object({ mode: z.literal("custom"), settings: narrationSelection }).strict();

@@ -1,20 +1,14 @@
 import { rm } from "node:fs/promises";
-import { z } from "@hono/zod-openapi";
 import {
   assembleNarrationFragments,
   inspectNarrationFragments,
   type NarrationFragmentProgress,
 } from "../fragments/synthesis";
 import { readComposition, type NarrationDraft } from "../recording/publication";
-import { requireNarrationLock, tryNarrationLock } from "../persistence/variant";
+import { requireNarrationLock, tryNarrationLock, type NarrationLock } from "../persistence/variant";
 import { inProgress, type StoredJob } from "../persistence/job-record";
-import {
-  assemblyDecision,
-  narrationJobDecision,
-  type NarrationJob,
-  type JobInput,
-} from "./contract";
-import { type Lock, activeJobs, ownJob, releaseJob } from "./active";
+import type { AssemblyDecision, JobDecision, NarrationJob, JobInput } from "./contract";
+import { activeJob } from "./active";
 import { interruptedMessage, runJob, launchJob } from "./execution";
 import {
   jobLocation,
@@ -39,7 +33,7 @@ async function jobViewOnDisk(
   current: string | undefined,
   locked: boolean,
 ) {
-  const running = activeJobs.get(job.variantId);
+  const running = activeJob(job.variantId);
   if (running?.job.id === job.id) {
     const activeStatus = inProgress.has(running.job.status) ? running.job.status : "publishing";
     return {
@@ -119,7 +113,7 @@ export async function createNarration(
   requestedDuration?: number,
   signal?: AbortSignal,
   draft?: NarrationDraft,
-  assembly: z.infer<typeof assemblyDecision> & { speed?: number; readyOnly?: boolean } = {},
+  assembly: AssemblyDecision & { speed?: number; readyOnly?: boolean } = {},
 ) {
   const variant = draft?.variantFolder ?? folder;
   const lock = tryNarrationLock(variant);
@@ -132,18 +126,22 @@ export async function createNarration(
       draft,
       assembly.readyOnly,
     );
-    return await runJob(folder, ownJob(job, signal), false, draft, false, {
-      ...assembly,
-      allowTimingRecognition: assembly.allowTimingRecognition ?? true,
+    return await runJob(folder, job, {
+      signal,
+      draft,
+      decision: {
+        ...assembly,
+        allowTimingRecognition: assembly.allowTimingRecognition ?? true,
+      },
     });
   } finally {
-    releaseJob(lock);
+    lock.unlock();
   }
 }
 
 export async function cancelNarrationJob(folder: string, id: string) {
   const job = await requireJob(folder, id);
-  const active = activeJobs.get(job.variantId);
+  const active = activeJob(job.variantId);
   if (!active || active.job.id !== id) {
     const state = await listNarrationJobs(folder);
     if (state.active === id) throw new Error("Сборка выполняется в другом экземпляре Studio.");
@@ -153,11 +151,7 @@ export async function cancelNarrationJob(folder: string, id: string) {
   return { ...jobView(active.job, active.progress), cancelling: true };
 }
 
-export async function resumeNarrationJob(
-  folder: string,
-  id: string,
-  decision: z.infer<typeof narrationJobDecision>,
-) {
+export async function resumeNarrationJob(folder: string, id: string, decision: JobDecision) {
   const lock = requireNarrationLock(folder);
   try {
     const job = await requireJob(folder, id);
@@ -196,7 +190,11 @@ export async function resumeNarrationJob(
   }
 }
 
-function releaseAfterRecovery(lock: Lock, job: StoredJob, progress: NarrationFragmentProgress) {
+function releaseAfterRecovery(
+  lock: NarrationLock,
+  job: StoredJob,
+  progress: NarrationFragmentProgress,
+) {
   lock.unlock();
   return jobView(job, progress);
 }
@@ -208,10 +206,10 @@ export async function applyNarrationJob(folder: string, id: string) {
     if (job.kind === "clip") throw new Error("Реплика доступна в чате и для прослушивания.");
     if (job.pauseIssue) throw new Error(job.pauseIssue.message);
     if (!job.assembled) throw new Error("Сначала завершите сборку записи.");
-    await runJob(folder, ownJob(job), false, undefined, true);
+    await runJob(folder, job, { apply: true });
     return jobView(job);
   } finally {
-    releaseJob(lock);
+    lock.unlock();
   }
 }
 

@@ -5,7 +5,7 @@ import { writeProjectFile } from "../../projects/project-files";
 import type { NarrationFragment, NarrationFragmentPlan } from "../fragments/plan";
 import { savedNarrationTakes, type SavedNarrationTake } from "../persistence/takes";
 import { narrationId, narrationState } from "../persistence/variant";
-import { narrationSelection } from "../providers/settings";
+import { narrationSelection } from "../providers/settings/studio";
 export const narrationFragmentId = z.hash("sha256");
 export const narrationTakeReference = z.object({
   fragmentId: narrationFragmentId,

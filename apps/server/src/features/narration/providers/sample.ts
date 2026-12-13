@@ -2,10 +2,14 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "@hono/zod-openapi";
 import { writeProjectFile } from "../../projects/project-files";
-import { digest } from "../persistence/pending";
+import { digest } from "../persistence/digests";
 import { synthesizeSpeech } from "./synthesis";
-import { narrationSettingsInput, settingsDirectory, speechProviderForSettings } from "./settings";
-import { effectiveSpeechSelection } from "./variant";
+import {
+  narrationSettingsInput,
+  settingsDirectory,
+  speechProviderForSettings,
+} from "./settings/studio";
+import { effectiveSpeechSelection } from "./settings/variant";
 export const narrationSampleInput = narrationSettingsInput.extend({
   text: z.string().trim().max(1000).optional(),
   allowSynthesis: z.boolean().optional(),

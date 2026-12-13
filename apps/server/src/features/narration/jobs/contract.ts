@@ -10,7 +10,7 @@ import {
   pauseIssue,
 } from "../persistence/job-record";
 
-export const assemblyDecision = z.object({
+const assemblyDecision = z.object({
   allowPauseRecognition: z.boolean().optional(),
   allowTimingRecognition: z.boolean().optional(),
   approvedSpeed: approvedSpeed.optional(),
@@ -70,3 +70,5 @@ export const narrationJobsOutput = z
 export type NarrationJob = z.infer<typeof narrationJobOutput>;
 
 export type JobInput = z.infer<typeof narrationJobInput>;
+export type AssemblyDecision = z.infer<typeof assemblyDecision>;
+export type JobDecision = z.infer<typeof narrationJobDecision>;

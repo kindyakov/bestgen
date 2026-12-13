@@ -5,7 +5,7 @@ import {
   readPronunciationDictionary,
   writePronunciationDictionary,
 } from "../persistence/pronunciation";
-import { settingsDirectory } from "../providers/settings";
+import { settingsDirectory } from "../providers/settings/studio";
 import { localOperation, params, problems, projectOperation } from "./request";
 
 const dictionary = z.object({ entries: pronunciationDictionary }).openapi("NarrationDictionary");

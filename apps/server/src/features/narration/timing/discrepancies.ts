@@ -1,4 +1,4 @@
-import type { TimedWord } from "../providers/adapters";
+import type { TimedWord } from "../providers/adapters/contract";
 import { speechTokens } from "./cues";
 type ScriptPart = { text: string; fragmentId?: string };
 type Discrepancy = {

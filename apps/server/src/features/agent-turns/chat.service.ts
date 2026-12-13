@@ -20,7 +20,8 @@ import { errorKind, logger } from "@bestgen/logging";
 import { describeExport, findExport, startExport } from "../exports/export.service";
 import { compositionSnapshot, publishComposition } from "../compositions/composition-revisions";
 import { kind, libraryFolder, putMaterial } from "../library/library.service";
-import { clearPendingNarration, digest } from "../narration/persistence/pending";
+import { clearPendingNarration } from "../narration/persistence/pending";
+import { digest } from "../narration/persistence/digests";
 import { createNarration } from "../narration/jobs/lifecycle";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import {

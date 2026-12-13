@@ -1,5 +1,4 @@
 import { type OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
-import { allowsLocalRequest } from "../../../infrastructure/local-origin";
 import { binary, jsonBody, jsonResponse, problem } from "../../../infrastructure/openapi";
 import { openProjectSchema } from "../../projects/project.contract";
 import { findProject, openProject, tryLockProject } from "../../projects/project.service";
@@ -7,7 +6,7 @@ import { attachNarration } from "../recording/import";
 import { createNarration } from "../jobs/lifecycle";
 import { pendingNarration, transcribeNarration } from "../recording/transcription";
 import { retryNarrationTiming } from "../recording/job-timing";
-import { params } from "./request";
+import { params, rejectRemoteNarrationRequest } from "./request";
 
 const duration = z.coerce.number().finite().positive().max(7200).optional();
 const request = { params, query: z.object({ duration }) };
@@ -90,9 +89,8 @@ export function registerRecordingRoutes(api: OpenAPIHono) {
       responses: { 200: jsonResponse(pendingResponse, "Сохранённая запись"), ...readResponses },
     }),
     async (c) => {
-      c.header("Cache-Control", "no-store");
-      if (!allowsLocalRequest(c.req.header("Origin")))
-        return c.json({ message: "Откройте озвучку в Bestgen." }, 403);
+      const rejected = rejectRemoteNarrationRequest(c);
+      if (rejected) return rejected;
       const project = findProject(c.req.valid("param").id);
       if (!project) return c.json({ message: "Откройте проект заново." }, 404);
       try {
@@ -121,9 +119,8 @@ export function registerRecordingRoutes(api: OpenAPIHono) {
       },
     }),
     async (c) => {
-      c.header("Cache-Control", "no-store");
-      if (!allowsLocalRequest(c.req.header("Origin")))
-        return c.json({ message: "Откройте озвучку в Bestgen." }, 403);
+      const rejected = rejectRemoteNarrationRequest(c);
+      if (rejected) return rejected;
       const project = findProject(c.req.valid("param").id);
       if (!project) return c.json({ message: "Откройте проект заново." }, 404);
       try {
@@ -146,8 +143,8 @@ export function registerRecordingRoutes(api: OpenAPIHono) {
     },
   );
   api.post("/projects/:id/narration/:operation", async (c) => {
-    if (!allowsLocalRequest(c.req.header("Origin")))
-      return c.json({ message: "Откройте озвучку в Bestgen." }, 403);
+    const rejected = rejectRemoteNarrationRequest(c, undefined, false);
+    if (rejected) return rejected;
     const id = c.req.param("id");
     const project = findProject(id);
     if (!project) return c.json({ message: "Откройте проект заново." }, 404);

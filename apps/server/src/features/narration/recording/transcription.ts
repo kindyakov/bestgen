@@ -5,9 +5,9 @@ import { loadPendingNarration, savedNarrationPath } from "../persistence/pending
 import { narrationScript, spokenNarrationText } from "../fragments/script";
 import { narrationDiscrepancies } from "../timing/discrepancies";
 import { readSpeechWords, recognizeSpeechWords, storeSpeechWords } from "../timing/word-cache";
-import { speechProvider } from "../providers/settings";
+import { speechProvider } from "../providers/settings/studio";
 import { requireNarrationLock } from "../persistence/variant";
-import { recordingSpeechSelection, variantSpeechProvider } from "../providers/variant";
+import { recordingSpeechSelection, variantSpeechProvider } from "../providers/settings/variant";
 import { readComposition } from "./publication";
 
 async function narrationForTranscription(folder: string) {

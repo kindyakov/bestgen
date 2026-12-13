@@ -4,7 +4,7 @@ import { lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { isArchivedProjectFolder, projectPath } from "../../projects/project-files";
-import { settingsDirectory } from "../providers/settings";
+import { settingsDirectory } from "../providers/settings/studio";
 
 const stateName = ".bestgen-narration";
 const variantBusy = "Для этого варианта уже выполняется сборка озвучки.";
@@ -85,6 +85,8 @@ export function requireNarrationLock(folder: string) {
   if (!lock) throw new Error(variantBusy);
   return lock;
 }
+
+export type NarrationLock = ReturnType<typeof requireNarrationLock>;
 
 export function readNarrationVariantId(folder: string) {
   const state = narrationState(folder, false);

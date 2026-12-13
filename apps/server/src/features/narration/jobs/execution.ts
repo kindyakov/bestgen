@@ -1,7 +1,6 @@
 import { basename } from "node:path";
-import { z } from "@hono/zod-openapi";
 import { readBriefField } from "../../video-brief/brief.service";
-import { geminiDialogue } from "../providers/gemini";
+import { geminiDialogue } from "../providers/adapters/gemini";
 import { NarrationTimingIssue } from "../timing/assembly";
 import {
   assembleNarrationFragments,
@@ -12,11 +11,12 @@ import { NarrationFragmentError } from "../providers/request-error";
 import { pronunciationResolver } from "../fragments/plan";
 import { narrationScript, spokenNarrationText } from "../fragments/script";
 import { publishNarration, readComposition, type NarrationDraft } from "../recording/publication";
-import { speechProvider } from "../providers/settings";
+import { speechProvider } from "../providers/settings/studio";
 import { ensureSynthesisAvailable, synthesizeSpeech } from "../providers/synthesis";
-import { audioPath, type fit, type StoredJob } from "../persistence/job-record";
-import { assemblyDecision, narrationJobDecision } from "./contract";
-import { type Lock, type ActiveJob, ownJob, releaseJob } from "./active";
+import { audioPath, type StoredJob } from "../persistence/job-record";
+import type { NarrationLock } from "../persistence/variant";
+import type { JobDecision } from "./contract";
+import { type ActiveNarrationJob, withActiveJob } from "./active";
 import { StaleNarration, verifyAgainstSnapshot } from "./input";
 import { fragmentOptions, saveJob, findAssembledAudio } from "../persistence/jobs";
 import { jobView } from "./view";
@@ -26,11 +26,18 @@ export const interruptedMessage = "Озвучка прервана. Готовы
 
 export async function generateJobAudio(
   variant: string,
-  active: ActiveJob,
-  allowUncertain: boolean,
-  sourceOnly = false,
-  fetcher: typeof fetch = fetch,
-  allowPauseRecognition = false,
+  active: ActiveNarrationJob,
+  {
+    allowUncertain = false,
+    sourceOnly = false,
+    fetcher = fetch,
+    allowPauseRecognition = false,
+  }: {
+    allowUncertain?: boolean;
+    sourceOnly?: boolean;
+    fetcher?: typeof fetch;
+    allowPauseRecognition?: boolean;
+  } = {},
 ) {
   const { job, signal } = active;
   const options = fragmentOptions(variant, job);
@@ -82,7 +89,11 @@ export async function generateJobAudio(
   });
 }
 
-export async function recordJobFailure(variant: string, active: ActiveJob, error: unknown) {
+export async function recordJobFailure(
+  variant: string,
+  active: ActiveNarrationJob,
+  error: unknown,
+) {
   const { job, signal } = active;
   job.status =
     error instanceof StaleNarration
@@ -102,13 +113,27 @@ export async function recordJobFailure(variant: string, active: ActiveJob, error
   await saveJob(variant, job).catch(() => undefined);
 }
 
-export async function runJob(
+export function runJob(
   folder: string,
-  active: ActiveJob,
-  allowUncertain: boolean,
-  draft?: NarrationDraft,
-  apply = false,
-  decision: z.infer<typeof assemblyDecision> = {},
+  job: StoredJob,
+  options: {
+    signal?: AbortSignal;
+    draft?: NarrationDraft;
+    apply?: boolean;
+    decision?: JobDecision;
+  } = {},
+) {
+  return withActiveJob(job, options.signal, (active) => executeJob(folder, active, options));
+}
+
+async function executeJob(
+  folder: string,
+  active: ActiveNarrationJob,
+  {
+    draft,
+    apply = false,
+    decision = {},
+  }: { draft?: NarrationDraft; apply?: boolean; decision?: JobDecision },
 ) {
   const { job, signal } = active;
   const variant = draft?.variantFolder ?? folder;
@@ -122,9 +147,7 @@ export async function runJob(
       job,
     );
     if (!audio) {
-      const assembled: Awaited<ReturnType<typeof generateJobAudio>> & {
-        fit?: z.infer<typeof fit>;
-      } = apply
+      const assembled = apply
         ? await assembleNarrationFragments({
             ...fragmentOptions(variant, job),
             requestedDuration: job.requestedDuration,
@@ -132,14 +155,7 @@ export async function runJob(
             approvedSpeed: job.approvedSpeed,
             signal,
           })
-        : await generateJobAudio(
-            variant,
-            active,
-            allowUncertain,
-            false,
-            fetch,
-            decision.allowPauseRecognition,
-          );
+        : await generateJobAudio(variant, active, decision);
       audio = assembled;
       job.fit = assembled.fit;
       job.pauseIssue = assembled.pauseIssue;
@@ -209,12 +225,11 @@ export async function runJob(
 export function launchJob(
   folder: string,
   job: StoredJob,
-  lock: Lock,
-  decision: z.infer<typeof narrationJobDecision> = {},
+  lock: NarrationLock,
+  decision: JobDecision = {},
 ) {
-  const active = ownJob(job);
-  void runJob(folder, active, Boolean(decision.allowUncertain), undefined, false, decision)
+  void runJob(folder, job, { decision })
     .catch(() => undefined)
-    .finally(() => releaseJob(lock));
+    .finally(() => lock.unlock());
   return jobView(job);
 }

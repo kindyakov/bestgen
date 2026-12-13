@@ -3,7 +3,7 @@ import type { FragmentAudio } from "../persistence/takes";
 import { narrationRecordingLimit } from "../persistence/pending";
 import { spokenNarrationText } from "../fragments/script";
 import { readSpeechWords, recognizeSpeechWords } from "./word-cache";
-import type { TimedWord } from "../providers/adapters";
+import type { TimedWord } from "../providers/adapters/contract";
 import { speechTokens } from "./cues";
 type Recognize = (
   bytes: Uint8Array<ArrayBuffer>,
