@@ -1,5 +1,4 @@
 import { childEnvironment } from "@bestgen/child-env";
-import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, open, rename, rm, stat, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { NarrationFragmentError } from "./narration-fragment-error";
@@ -15,7 +14,8 @@ export type FragmentPause = { at: number; duration: number; resumeAt?: number };
 type AssemblySource = FragmentAudio & { pauses?: FragmentPause[] };
 type PcmFile = { path: string; offset: number; samples: number };
 type AudioRange = { start: number; end: number; pause: number };
-type Fragment = { pcm: PcmFile; ranges: AudioRange[] };
+type Fragment = { pcm: PcmFile; ranges: AudioRange[]; level?: PcmLevel };
+type PcmLevel = { first: number; last: number; gain: number };
 type AssemblyTiming = {
   sourceIndex: number;
   start: number;
@@ -94,20 +94,89 @@ async function preparePcm(source: FragmentAudio, scratch: string, signal?: Abort
 function speechRanges(source: AssemblySource, pcm: PcmFile): AudioRange[] {
   const ranges = [];
   let start = 0;
-  const position = (time: number) => time === source.duration
-    ? pcm.samples
-    : Math.min(pcm.samples, Math.round(time * sampleRate));
+  const position = (time: number) =>
+    time === source.duration ? pcm.samples : Math.min(pcm.samples, Math.round(time * sampleRate));
   for (const { at, duration, resumeAt = at } of source.pauses ?? []) {
     const end = position(at);
     const next = position(resumeAt);
-    if (!Number.isFinite(end) || end < start || !Number.isFinite(next) || next < end ||
-        !Number.isFinite(duration) || duration <= 0)
+    if (
+      at < 0 ||
+      resumeAt > source.duration ||
+      !Number.isFinite(end) ||
+      end < start ||
+      !Number.isFinite(next) ||
+      next < end ||
+      !Number.isFinite(duration) ||
+      duration <= 0
+    )
       throw new Error("Указана неверная граница точной паузы.");
     ranges.push({ start, end, pause: Math.round(duration * sampleRate) });
     start = next;
   }
   ranges.push({ start, end: pcm.samples, pause: 0 });
   return ranges;
+}
+
+function hasEdgePause(source: AssemblySource | undefined, atEnd: boolean) {
+  return source?.pauses?.some(({ at }) => at === (atEnd ? source.duration : 0));
+}
+
+async function* pcmBlocks(pcm: PcmFile, start: number, end: number, signal?: AbortSignal) {
+  const file = await open(pcm.path, "r");
+  const buffer = Buffer.allocUnsafe(blockSize);
+  try {
+    for (let cursor = start; cursor < end;) {
+      signal?.throwIfAborted();
+      const { bytesRead } = await file.read(
+        buffer,
+        0,
+        Math.min(buffer.length, (end - cursor) * 2),
+        pcm.offset + cursor * 2,
+      );
+      if (!bytesRead || bytesRead % 2 !== 0)
+        throw new Error("Фрагмент озвучки содержит неполную запись.");
+      yield buffer.subarray(0, bytesRead);
+      cursor += bytesRead / 2;
+    }
+  } finally {
+    await file.close();
+  }
+}
+
+async function measureLevel(pcm: PcmFile, signal?: AbortSignal): Promise<PcmLevel | undefined> {
+  const windowSamples = sampleRate / 100;
+  const edgeSilenceRms = 32;
+  const targetRms = 3277;
+  const peakLimit = 29_200;
+  let peak = 0;
+  let squareSum = 0;
+  let windowLength = 0;
+  let sample = 0;
+  let first = pcm.samples;
+  let last = 0;
+  let activeSquares = 0;
+  let activeSamples = 0;
+  for await (const chunk of pcmBlocks(pcm, 0, pcm.samples, signal)) {
+    for (let byte = 0; byte < chunk.length; byte += 2) {
+      const value = chunk.readInt16LE(byte);
+      peak = Math.max(peak, Math.abs(value));
+      squareSum += value * value;
+      windowLength++;
+      sample++;
+      if (windowLength < windowSamples && sample !== pcm.samples) continue;
+      if (squareSum >= edgeSilenceRms ** 2 * windowLength) {
+        first = Math.min(first, sample - windowLength);
+        last = sample;
+        activeSquares += squareSum;
+        activeSamples += windowLength;
+      }
+      squareSum = 0;
+      windowLength = 0;
+    }
+  }
+  if (!activeSamples) return;
+  const rms = Math.sqrt(activeSquares / activeSamples);
+  return { first, last, gain: Math.min(8, targetRms / rms, peakLimit / peak) };
 }
 
 async function writeSilence(file: FileHandle, samples: number, signal?: AbortSignal) {
@@ -119,29 +188,39 @@ async function writeSilence(file: FileHandle, samples: number, signal?: AbortSig
   }
 }
 
-async function copyPcm(file: FileHandle, pcm: PcmFile, start: number, end: number, signal?: AbortSignal) {
+async function copyPcm(
+  file: FileHandle,
+  pcm: PcmFile,
+  start: number,
+  end: number,
+  signal?: AbortSignal,
+  level?: PcmLevel,
+) {
   if (start === end) return;
-  const stream = createReadStream(pcm.path, {
-    start: pcm.offset + start * 2,
-    end: pcm.offset + end * 2 - 1,
-    highWaterMark: blockSize,
-    signal,
-  });
-  for await (const chunk of stream) await file.writeFile(chunk);
+  const fade = Math.min(sampleRate / 200, Math.floor((end - start) / 2));
+  let cursor = start;
+  for await (const chunk of pcmBlocks(pcm, start, end, signal)) {
+    if (level && fade) {
+      for (let byte = 0; byte < chunk.length; byte += 2) {
+        const ramp = Math.min(1, (cursor - start) / fade, (end - 1 - cursor) / fade);
+        const sample = Math.round(chunk.readInt16LE(byte) * level.gain * ramp);
+        chunk.writeInt16LE(sample, byte);
+        cursor++;
+      }
+    }
+    await file.writeFile(chunk);
+  }
 }
 
-async function isSilentAfter(path: string, start: number, end: number, signal?: AbortSignal) {
-  if (start >= end) return true;
-  const stream = createReadStream(path, {
-    start: start * 2,
-    end: end * 2 - 1,
-    highWaterMark: blockSize,
-    signal,
-  });
-  for await (const chunk of stream) {
-    if (chunk.some((value: number) => value !== 0)) return false;
+async function overrun(path: string, target: number, samples: number, signal?: AbortSignal) {
+  let cursor = 0;
+  let end = 0;
+  for await (const chunk of pcmBlocks({ path, offset: 0, samples }, target, samples, signal)) {
+    const last = chunk.findLastIndex((value) => value !== 0);
+    if (last !== -1) end = cursor + Math.floor(last / 2) + 1;
+    cursor += chunk.length / 2;
   }
-  return true;
+  return end;
 }
 
 async function stretch(
@@ -160,19 +239,30 @@ async function stretch(
     const factor = tempo ** (1 / stages);
     const filters = [`apad=pad_len=${tail}`, ...Array(stages).fill(`atempo=${factor}`)];
     const result = ffmpeg(
-      ["-f", "s16le", "-ar", String(sampleRate), "-ac", "1", "-i", input,
-        "-af", filters.join(","), "-f", "s16le", output],
+      [
+        "-f",
+        "s16le",
+        "-ar",
+        String(sampleRate),
+        "-ac",
+        "1",
+        "-i",
+        input,
+        "-af",
+        filters.join(","),
+        "-f",
+        "s16le",
+        output,
+      ],
       signal,
     );
-    if ((await result.exited) !== 0)
-      throw new Error("FFmpeg не смог изменить скорость озвучки.");
+    if ((await result.exited) !== 0) throw new Error("FFmpeg не смог изменить скорость озвучки.");
     const samples = (await stat(output)).size / 2;
-    if (await isSilentAfter(output, target, samples, signal)) return Math.min(samples, target);
+    const excess = samples > target ? await overrun(output, target, samples, signal) : 0;
+    if (!excess) return Math.min(samples, target);
     // atempo does not promise a sample-exact length. Correct its timing while
     // keeping the source and using pitch-preserving tempo in every pass.
-    const inputSamples = (await stat(input)).size / 2;
-    tempo *= 1 + Math.max(24, samples - target - tail / tempo) / target;
-    if (tempo > inputSamples) break;
+    tempo *= 1 + (excess + 120 * (attempt + 1)) / target;
   }
   throw new Error("Не удалось подогнать длительность озвучки без обрезки речи.");
 }
@@ -192,7 +282,7 @@ async function writeWave(
   let renderedSpeech = 0;
   try {
     await file.writeFile(waveHeader(0));
-    for (const [sourceIndex, { pcm, ranges }] of fragments.entries()) {
+    for (const [sourceIndex, { pcm, ranges, level }] of fragments.entries()) {
       for (const range of ranges) {
         signal?.throwIfAborted();
         if (range.start < range.end) {
@@ -200,13 +290,13 @@ async function writeWave(
           const next = Math.round(speech / speed);
           const expected = next - renderedSpeech;
           if (speed === 1) {
-            await copyPcm(file, pcm, range.start, range.end, signal);
+            await copyPcm(file, pcm, range.start, range.end, signal, level);
           } else {
             const inputPath = join(scratch, "tempo-in.pcm");
             const outputPath = join(scratch, "tempo-out.pcm");
             const input = await open(inputPath, "w");
             try {
-              await copyPcm(input, pcm, range.start, range.end, signal);
+              await copyPcm(input, pcm, range.start, range.end, signal, level);
             } finally {
               await input.close();
             }
@@ -278,11 +368,25 @@ export async function assembleFragmentAudio({
       signal?.throwIfAborted();
       const pcm = await preparePcm(audio, join(scratch, `${index}.pcm`), signal);
       const ranges = speechRanges(audio, pcm);
-      fragments.push({ pcm, ranges });
-      for (const { start, end, pause } of ranges) {
-        speech += end - start;
-        silence += pause;
+      const level = await measureLevel(pcm, signal);
+      const margin = Math.round(sampleRate * 0.06);
+      const exactStart = hasEdgePause(audio, false) || hasEdgePause(sources[index - 1], true);
+      const exactEnd = hasEdgePause(audio, true) || hasEdgePause(sources[index + 1], false);
+      const trimStart =
+        level && (index > 0 || exactStart)
+          ? Math.max(0, level.first - (exactStart ? 0 : margin))
+          : 0;
+      const trimEnd =
+        level && (index < sources.length - 1 || exactEnd)
+          ? Math.min(pcm.samples, level.last + (exactEnd ? 0 : margin))
+          : pcm.samples;
+      for (const range of ranges) {
+        range.start = Math.min(range.end, Math.max(range.start, trimStart));
+        range.end = Math.max(range.start, Math.min(range.end, trimEnd));
+        speech += range.end - range.start;
+        silence += range.pause;
       }
+      fragments.push({ pcm, ranges, level });
     }
     let target = 0;
     let fit: DurationFit | undefined;
@@ -299,7 +403,7 @@ export async function assembleFragmentAudio({
         }
       }
     }
-    waveHeader((Math.max(target, Math.round(speech / speed) + silence)) * 2);
+    waveHeader(Math.max(target, Math.round(speech / speed) + silence) * 2);
     const temporary = join(scratch, "assembly.wav");
     const result = await writeWave(temporary, scratch, fragments, speed, target, signal);
     signal?.throwIfAborted();
