@@ -460,10 +460,9 @@ export function ProjectHeader({
               Отмена
             </AlertDialogClose>
             <ActionButton
-              intent="secondary"
+              intent="danger"
               disabled={saving}
               onClick={() => void submit()}
-              className="border-danger/40 text-danger enabled:hover:bg-danger/10"
             >
               {saving && (
                 <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />

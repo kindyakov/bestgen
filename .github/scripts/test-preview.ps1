@@ -36,12 +36,13 @@ function gh {
         'api repos/owner/repo/branches/main --jq .commit.sha' { 'merged' }
         'api --paginate *' { $catalog }
         'api -X POST repos/owner/repo/git/refs -f ref=refs/tags/v0.1.0-preview.9 -f sha=merged --silent' { $calls.Add('tag') }
-        'api -X POST repos/owner/repo/actions/workflows/windows.yml/dispatches -f ref=v0.1.0-preview.9' { $calls.Add('dispatch') }
+        'api -X POST repos/owner/repo/actions/workflows/windows.yml/dispatches -f ref=v0.1.0-preview.9 -f inputs`[verified_run`]=123' { $calls.Add('dispatch') }
         default { throw "Unexpected request $request" }
     }
 }
 
 $env:GITHUB_EVENT_NAME = 'pull_request'
+$env:GITHUB_RUN_ID = '123'
 $env:GITHUB_REPOSITORY = 'owner/repo'
 $env:GITHUB_EVENT_PATH = [IO.Path]::GetTempFileName()
 try {
@@ -86,6 +87,59 @@ try {
     Assert-Equal ($calls -join ',') 'dispatch'
 } finally {
     Remove-Item -LiteralPath $env:GITHUB_EVENT_PATH
+}
+& {
+    $env:GITHUB_EVENT_NAME = 'workflow_dispatch'
+    $env:GITHUB_REF = 'refs/tags/v0.1.0-preview.9'
+    $env:VERIFIED_RUN = '123'
+    $tree = 'a' * 40
+    $source = @{
+        path='.github/workflows/windows.yml'; head_repository=@{full_name='owner/repo'}
+        event='pull_request'; head_branch='develop'; head_sha='tested'
+    }
+    $desktop = @{name='desktop';conclusion='success'}
+    $marker = @{name="verified-$tree";expired=$false}
+    function git { if ("$args" -ne 'rev-parse HEAD^{tree}') { throw 'Unexpected Git command' }; $tree }
+    function gh {
+        switch ($args[1]) {
+            'repos/owner/repo/actions/runs/123' { $source | ConvertTo-Json }
+            'repos/owner/repo/git/commits/merged' {
+                @{tree=@{sha=$tree};parents=@(@{sha='base'},@{sha='tested'})} | ConvertTo-Json -Depth 4
+            }
+            'repos/owner/repo/actions/runs/123/jobs' {
+                @{jobs=@(@{name='build';conclusion='success'},$desktop)} | ConvertTo-Json -Depth 4
+            }
+            'repos/owner/repo/actions/runs/123/artifacts' { @{artifacts=@($marker)} | ConvertTo-Json -Depth 4 }
+            default { throw 'Unexpected API request' }
+        }
+    }
+    Assert-Equal (Test-VerifiedPreview) $true
+    $env:VERIFIED_RUN = ''
+    Assert-Equal (Test-VerifiedPreview) $false
+    $env:VERIFIED_RUN = '123'
+    $source.head_repository.full_name = 'fork/repo'
+    Assert-Equal (Test-VerifiedPreview) $false
+    $source.head_repository.full_name = 'owner/repo'
+    $source.path = '.github/workflows/other.yml'
+    Assert-Equal (Test-VerifiedPreview) $false
+    $source.path = '.github/workflows/windows.yml'
+    $desktop.conclusion = 'failure'
+    Assert-Equal (Test-VerifiedPreview) $false
+    $desktop.conclusion = 'success'
+    $source.head_sha = 'another'
+    Assert-Equal (Test-VerifiedPreview) $false
+    $source.head_sha = 'merged'
+    $source.head_branch = 'main'
+    $source.event = 'push'
+    Assert-Equal (Test-VerifiedPreview) $true
+    $marker.expired = $true
+    Assert-Equal (Test-VerifiedPreview) $false
+    $marker.expired = $false
+    $marker.name = 'verified-wrong-tree'
+    Assert-Equal (Test-VerifiedPreview) $false
+    $marker.name = "verified-$tree"
+    $env:GITHUB_REF = 'refs/tags/v0.1.0'
+    Assert-Equal (Test-VerifiedPreview) $false
 }
 & {
     . "$PSScriptRoot/wait-release-draft.ps1"

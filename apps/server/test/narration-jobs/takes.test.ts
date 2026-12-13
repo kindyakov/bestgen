@@ -363,4 +363,4 @@ test("an active or pending job keeps its narration history until it is no longer
   } finally {
     transport.mockRestore();
   }
-});
+}, 30_000); // Four sequential jobs, including publication and deletion on disk.
