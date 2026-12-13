@@ -133,6 +133,8 @@ export async function saveVariantNarration(
 ) {
   if (input.mode === "inherit") {
     await writeVariantSelection(folder, input);
+  } else if (input.settings) {
+    await writeVariantSelection(folder, { mode: "custom", settings: input.settings });
   } else {
     const current = await variantSpeechProvider(folder);
     const snapshot = {
@@ -141,7 +143,7 @@ export async function saveVariantNarration(
       voice: current.voice,
       instructions: current.instructions,
     };
-    await writeVariantSelection(folder, { mode: "custom", settings: input.settings ?? snapshot });
+    await writeVariantSelection(folder, { mode: "custom", settings: snapshot });
   }
   return variantNarration(folder);
 }

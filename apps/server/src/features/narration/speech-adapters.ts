@@ -119,7 +119,6 @@ function aggregator({
     models: builtInSpeechModels[id],
     async synthesize({ model, voice, text, instructions, instructionField, ...transport }) {
       const started = performance.now();
-      const format = id === "routerai" && model.startsWith("google/gemini-") ? "pcm" : speechFormat;
       const response = await request(
         "/audio/speech",
         transport,
@@ -129,7 +128,7 @@ function aggregator({
             model,
             voice,
             input: text,
-            ...(format && { response_format: format }),
+            ...(speechFormat && { response_format: speechFormat }),
             ...(instructions && instructionField === "instructions" && { instructions }),
             ...(instructions &&
               instructionField === "speech_metadata.style" && {

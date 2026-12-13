@@ -24,6 +24,12 @@ test.each([
     voice: "sal",
     url: "https://routerai.ru/api/v1/audio/speech",
   },
+  {
+    provider: "routerai",
+    model: "google/gemini-3.8-flash-tts",
+    voice: "Kore",
+    url: "https://routerai.ru/api/v1/audio/speech",
+  },
 ] as const)(
   "$provider replays an exact sample locally after one confirmed request",
   async ({ url, ...settings }) => {
@@ -31,8 +37,9 @@ test.each([
     const previous = process.env.BESTGEN_STATE_DIR;
     process.env.BESTGEN_STATE_DIR = state;
     const text = "Проверьте, как звучит этот голос.";
-    const instructions =
-      settings.provider === "routerai" ? "" : "Медленно, с доброжелательной интонацией";
+    const instructions = settings.model.startsWith("x-ai/")
+      ? ""
+      : "Медленно, с доброжелательной интонацией";
     const apiKey = "sample-fixture-key";
     const audio = wrapNarrationPcm(new Uint8Array(24_000)).bytes;
     const transport = spyOn(globalThis, "fetch").mockImplementation(
@@ -76,7 +83,15 @@ test.each([
             voice: settings.voice,
             input: text,
           });
-          expect(payload.instructions).toBe(instructions || undefined);
+          if (settings.model.startsWith("google/")) {
+            expect(payload).toMatchObject({
+              provider: {
+                options: { "google-ai-studio": { speech_metadata: { style: instructions } } },
+              },
+            });
+          } else {
+            expect(payload.instructions).toBe(instructions || undefined);
+          }
           return new Response(audio, { headers: { "content-type": "audio/wav" } });
         },
         { preconnect: fetch.preconnect },
@@ -96,8 +111,13 @@ test.each([
     try {
       expect(await play()).toMatchObject({ status: "confirmation-required" });
       expect(transport).not.toHaveBeenCalled();
-      const generated = await play({ allowSynthesis: true });
-      expect(generated).toMatchObject({ status: "ready", cached: false, audioMime: "audio/wav" });
+      const [generated, parallel] = await Promise.all([
+        play({ allowSynthesis: true }),
+        play({ allowSynthesis: true }),
+      ]);
+      expect(generated).toMatchObject({ status: "ready", audioMime: "audio/wav" });
+      expect(parallel).toMatchObject({ status: "ready", audioBase64: generated.audioBase64 });
+      expect([generated.cached, parallel.cached]).toContain(false);
       expect(await play({ apiKey: undefined })).toMatchObject({
         status: "ready",
         cached: true,

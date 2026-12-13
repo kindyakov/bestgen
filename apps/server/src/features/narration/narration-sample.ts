@@ -32,7 +32,7 @@ export const narrationSampleOutput = z
   ])
   .openapi("NarrationSample");
 
-const activeSamples = new Map<string, Promise<SampleAudio>>();
+const activeSamples = new Map<string, Promise<SampleAudio & { cached: boolean }>>();
 const defaultText = "Проверка озвучки.";
 
 async function loadSample(directory: string, file: string) {
@@ -58,14 +58,19 @@ export async function playNarrationSample(
   const { model, voice } = settings;
   const text = customText || defaultText;
   const file = `narration-samples/${digest(JSON.stringify({ ...effectiveSpeechSelection(settings), text }))}.json`;
-  const cached = await loadSample(directory, file);
-  if (cached) return { status: "ready", model, voice, cached: true, ...cached } as const;
-  if (!allowSynthesis) return { status: "confirmation-required", model, voice } as const;
+  if (!allowSynthesis) {
+    const cached = await loadSample(directory, file);
+    return cached
+      ? ({ status: "ready", model, voice, cached: true, ...cached } as const)
+      : ({ status: "confirmation-required", model, voice } as const);
+  }
 
   const cachePath = join(directory, file);
   let task = activeSamples.get(cachePath);
   if (!task) {
     task = (async () => {
+      const cached = await loadSample(directory, file);
+      if (cached) return { ...cached, cached: true };
       const { bytes, extension } = await synthesizeSpeech(
         text,
         fetch,
@@ -78,9 +83,9 @@ export async function playNarrationSample(
       };
       if (!(await writeProjectFile(directory, file, JSON.stringify(audio))))
         throw new Error("Не удалось сохранить образец голоса.");
-      return audio;
+      return { ...audio, cached: false };
     })().finally(() => activeSamples.delete(cachePath));
     activeSamples.set(cachePath, task);
   }
-  return { status: "ready", model, voice, cached: false, ...(await task) } as const;
+  return { status: "ready", model, voice, ...(await task) } as const;
 }

@@ -35,6 +35,28 @@ const legacyCapabilities: SpeechCapabilities = {
   audioTags: false,
   transcription: true,
 };
+const geminiVoices = Object.keys(geminiVoiceDescriptions);
+
+// RouterAI documents these options independently of the fields exposed by /models.
+const routerGemini: Partial<SpeechCapabilities> = {
+  parameters: ["voice", "response_format", "speech_metadata.style"],
+  instructions: true,
+  audioTags: true,
+};
+const routerGeminiDialogue: Partial<SpeechCapabilities> = {
+  ...routerGemini,
+  parameters: ["voice", "response_format", "speech_metadata.style", "speech_metadata.speakers"],
+  dialogue: true,
+};
+const routerGeminiModels: [string, string, Partial<SpeechCapabilities>][] = [
+  ["google/gemini-3.8-flash-tts", "Gemini 3.8 Flash TTS", routerGeminiDialogue],
+  ["google/gemini-3.8-flash-lite-tts", "Gemini 3.8 Flash-Lite TTS", routerGemini],
+  [
+    "google/gemini-3.1-flash-tts-preview",
+    "Gemini 3.1 Flash TTS Preview",
+    { ...routerGeminiDialogue, audioTags: false },
+  ],
+];
 
 function builtIn(
   id: string,
@@ -70,6 +92,9 @@ export const builtInSpeechModels: Record<LegacyProvider, SpeechModel[]> = {
       },
     ),
     builtIn("qwen/qwen-audio-3.1-tts-flash", "Qwen Audio 3.1 TTS Flash", qwenFlash),
+    ...routerGeminiModels.map(([id, label, capabilities]) =>
+      builtIn(id, label, geminiVoices, "Kore", capabilities),
+    ),
   ],
   polza: [
     builtIn(
@@ -100,7 +125,6 @@ export const builtInSpeechModels: Record<LegacyProvider, SpeechModel[]> = {
   ],
 };
 
-const geminiVoices = Object.keys(geminiVoiceDescriptions);
 export const defaultGeminiSpeechModel = "gemini-3.8-flash-tts";
 export const geminiSpeechModels = (
   [
@@ -164,21 +188,8 @@ function isTtsModel(model: z.infer<typeof providerModel>, known: boolean) {
   return output?.length === 1 && output[0] === "audio";
 }
 
-// RouterAI documents these options independently of the fields exposed by /models.
-const routerGemini: Partial<SpeechCapabilities> = {
-  parameters: ["voice", "response_format", "speech_metadata.style"],
-  instructions: true,
-  audioTags: true,
-};
-const routerGeminiDialogue: Partial<SpeechCapabilities> = {
-  ...routerGemini,
-  parameters: ["voice", "response_format", "speech_metadata.style", "speech_metadata.speakers"],
-  dialogue: true,
-};
 const routerCapabilities = new Map<string, Partial<SpeechCapabilities>>([
-  ["google/gemini-3.8-flash-tts", routerGeminiDialogue],
-  ["google/gemini-3.8-flash-lite-tts", routerGemini],
-  ["google/gemini-3.1-flash-tts-preview", { ...routerGeminiDialogue, audioTags: false }],
+  ...routerGeminiModels.map(([id, _label, capabilities]) => [id, capabilities] as const),
   [
     "microsoft/mai-voice-2",
     { parameters: ["voice", "response_format", "speed", "style", "styledegree"] },
