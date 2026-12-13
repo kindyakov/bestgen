@@ -321,8 +321,8 @@ export function NarrationControls({
               return job.status === "completed" ? (
                 <details key={job.id} className="sm:col-span-2 text-sm">
                   <summary className="cursor-pointer">
-                    Готовая запись · {job.duration.toFixed(1)} с ·{" "}
-                    {new Date(job.createdAt).toLocaleString("ru-RU")}
+                    {job.kind === "clip" ? "Реплика из чата" : "Готовая запись"} ·{" "}
+                    {job.duration.toFixed(1)} с · {new Date(job.createdAt).toLocaleString("ru-RU")}
                   </summary>
                   {panel}
                 </details>

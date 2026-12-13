@@ -538,6 +538,29 @@ export async function checkGemini(browser: Browser) {
     });
     await page.waitForSelector("text/Озвучка готова");
     assert.equal(await page.$("body[data-updated]"), null);
+    await page.goto("about:blank");
+    await page.setContent(
+      '<body data-controls="true" data-kind="clip" data-job="uncertain"><div id="app"></div></body>',
+    );
+    await page.addScriptTag({ content, type: "module" });
+    await page.waitForSelector("text/Возможно повторное списание");
+    assert.ok(await page.$("text/Реплика из чата"));
+    assert.equal((await press("Повторить с риском списания")).ok, false);
+    await page.evaluate(() => {
+      document.body.dataset.approved = "yes";
+    });
+    assert.deepEqual((await press("Повторить с риском списания")).requests, [
+      { allowUncertain: true },
+    ]);
+    await page.evaluate(() => {
+      document.body.dataset.job = "completed";
+    });
+    await page.waitForSelector("summary");
+    assert.match(await page.$eval("summary", (node) => node.textContent), /Реплика из чата/);
+    await page.click("summary");
+    await page.waitForSelector("text/Попросите агента");
+    assert.equal(await page.$("text/Применить запись"), null);
+    assert.equal(await page.$("body[data-updated]"), null);
     process.stdout.write(
       "PASS Narration recovery, consent, cancellation, progress and stale recording\n",
     );
