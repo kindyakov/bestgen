@@ -31,12 +31,12 @@ export async function checkFragments({ page, open, act, approve }: NarrationPage
   await page.locator("text/Текст").click();
   await page
     .locator('textarea[aria-label="Текст диктора"]')
-    .fill("Начало.\n\nТеперь иначе.\n\nКонец.");
+    .fill("Начало.\n\nГде мы?\nУ м.\n\nКонец.");
   await page.locator("text/Сохранить").click();
   await page.waitForSelector("text/Сохранено в папке проекта");
   assert.equal(await page.$("text/Возможные расхождения"), null);
   await page.locator("text/Фрагменты").click();
-  await page.waitForSelector("text/Теперь иначе.");
+  await page.waitForSelector("text/У м.");
   assert.deepEqual(
     await page.$$eval("article > header", (nodes) =>
       nodes.map((node) => node.textContent?.includes("Изменён")),
@@ -62,6 +62,12 @@ export async function checkFragments({ page, open, act, approve }: NarrationPage
   await page.locator("text/Дубли (2)").click();
   await page.waitForSelector("text/Середина.");
   const playback = 'audio[src$="/takes/b/audio"]';
+  const card = `section:has(> ${playback})`;
+  assert.match(await page.$eval(card, (el) => el.textContent!), /Где мы\?\nУ м\./);
+  const lines = await page.$$eval(card + " li", (items) => items.map((item) => item.textContent));
+  assert.match(lines[0]!, /Иван.*Puck.*Тихо.*Где мы\?/s);
+  assert.match(lines[1]!, /Анна.*Kore.*Бодро.*У метро\./s);
+  assert.equal((await act("Повторить дубль 1 фрагмента 2 с исходными настройками")).ok, false);
   await page.$eval(playback, (audio) => (audio as HTMLAudioElement).play());
   await page.waitForFunction(
     (selector) => (document.querySelector<HTMLAudioElement>(selector)?.currentTime ?? 0) > 0,
@@ -72,12 +78,21 @@ export async function checkFragments({ page, open, act, approve }: NarrationPage
   assert.ok((await act("Новый дубль фрагмента 2")).ok);
   assert.deepEqual((await act("Записать дубль")).requests.at(-1), { mode: "new" });
   await page.waitForSelector("text/Дубль 3");
+  await page.waitForSelector("text/gemini · gemini-3.8-flash-tts · Kore · Бодро");
   assert.deepEqual((await act("Собрать дорожку")).requests.at(-1), { assembly: { speed: 1 } });
   await page.waitForSelector("text/Дорожка · 8.0 с");
   assert.match((await active())[2]!, /6.00 – 8.00 с/);
   assert.deepEqual((await act("Выбрать дубль 2 фрагмента 2")).requests.at(-1), { take: "b" });
   await page.waitForSelector("text/Выбран дубль 2");
 
+  assert.ok((await act("Повторить дубль 2 фрагмента 2 с исходными настройками")).ok);
+  assert.deepEqual((await act("Записать дубль")).requests.at(-1), {
+    mode: "new",
+    originalTake: "b",
+  });
+  await page.waitForSelector("text/Выбран дубль 3");
+  await act("Выбрать дубль 2 фрагмента 2");
+  await page.waitForSelector("text/Выбран дубль 2");
   await act("Собрать дорожку");
   await page.waitForSelector("text/Сборка не удалась");
   assert.ok(await page.$('audio[src$="/jobs/long/audio"]'));

@@ -15,7 +15,7 @@ const agent = createAgent({
 let custom = false;
 const samples = new Set<string>();
 const requests: object[] = [];
-const paragraphs = ["Начало.", "Середина.", "Конец."];
+const paragraphs = ["Начало.", "Где мы?\nСередина.", "Конец."];
 let script = paragraphs.join("\n\n");
 let recorded = false;
 let selected = "b";
@@ -52,7 +52,24 @@ function fragments() {
           model: "gemini-3.8-flash-tts",
           voice: "Kore",
           instructions: "Бодро",
-          settingsMatch: true,
+          dialogue:
+            middle && take.id !== "c"
+              ? {
+                  speakers: [
+                    { id: "Анна", voice: "Kore" },
+                    { id: "Иван", voice: "Puck" },
+                  ],
+                  lines: [
+                    { speaker: "Иван", text: "Где мы?", instructions: "Тихо" },
+                    {
+                      speaker: "Анна",
+                      text: take.id === "a" ? "Середина." : "У метро.",
+                      instructions: "Бодро",
+                    },
+                  ],
+                }
+              : undefined,
+          settingsMatch: !middle || take.id === "c",
           createdAt: track.createdAt,
         })),
       };
