@@ -8,6 +8,7 @@ import {
   spokenNarrationText,
 } from "./script";
 import { speechTokens } from "../timing/cues";
+import { oversizedPronunciation, segmentNarration } from "./segmentation";
 type Provider = "routerai" | "polza" | "gemini";
 export type NarrationPronunciation = { word: string; pronunciation: string };
 export type NarrationTakeReference = { fragmentId: string; id: string };
@@ -35,9 +36,6 @@ export type NarrationFragmentPlan = Voice & {
   fragments: NarrationFragment[];
   maxTextLength?: number;
 };
-const sentences = new Intl.Segmenter("ru", { granularity: "sentence" });
-const words = new Intl.Segmenter("ru", { granularity: "word" });
-
 function hashPlanInputs(...values: unknown[]) {
   return digest(JSON.stringify(values));
 }
@@ -71,96 +69,6 @@ export function pronunciationResolver(rules: readonly NarrationPronunciation[]) 
     );
     return { synthesisText, pronunciation: [...applied] };
   };
-}
-
-type ScriptPart = { text: string; start: number };
-type CanCut = (offset: number) => boolean;
-
-function splitOnWhitespace(part: ScriptPart, separator: RegExp, canCut: CanCut) {
-  const parts: ScriptPart[] = [];
-  let start = 0;
-  for (const match of part.text.matchAll(separator)) {
-    const end = match.index;
-    const next = end + match[0].length;
-    if (!canCut(part.start + end) || !canCut(part.start + next)) continue;
-    parts.push({ text: part.text.slice(start, end), start: part.start + start });
-    start = next;
-  }
-  parts.push({ text: part.text.slice(start), start: part.start + start });
-  return parts;
-}
-
-function trimPart({ text, start }: ScriptPart) {
-  const left = text.trimStart();
-  return { text: left.trimEnd(), start: start + text.length - left.length };
-}
-
-function anchoredParagraphs(
-  text: string,
-  previous: NarrationFragmentPlan | undefined,
-  breaks: readonly number[],
-  canCut: CanCut,
-) {
-  function partsBetween(from: number, to: number) {
-    const limits = [
-      from,
-      ...breaks.filter((offset) => offset > from && offset < to && canCut(offset)),
-      to,
-    ];
-    return limits.slice(1).flatMap((end, index) => {
-      const start = limits[index]!;
-      return splitOnWhitespace({ text: text.slice(start, end), start }, /\n(?:[\t ]*\n)+/gu, canCut)
-        .map(trimPart)
-        .filter((part) => part.text);
-    });
-  }
-  const parts: ScriptPart[] = [];
-  let end = 0;
-  for (const fragment of previous?.fragments ?? []) {
-    const planningText = fragment.planningText ?? fragment.text;
-    const start = text.indexOf(planningText, end);
-    if (start < 0) continue;
-    const after = start + planningText.length;
-    if (
-      !canCut(start) ||
-      !canCut(after) ||
-      (start && !/\s/u.test(text[start - 1]!)) ||
-      (after < text.length && !/\s/u.test(text[after]!))
-    )
-      continue;
-    parts.push(...partsBetween(end, start), { text: planningText, start });
-    end = after;
-  }
-  return parts.concat(partsBetween(end, text.length));
-}
-
-function segmentSentences(paragraph: ScriptPart, canCut: CanCut) {
-  const parts: ScriptPart[] = [];
-  for (const { index, segment } of sentences.segment(paragraph.text)) {
-    const start = paragraph.start + index;
-    if (canCut(start)) parts.push({ text: segment, start });
-    else parts.at(-1)!.text += segment;
-  }
-  return parts;
-}
-
-function* atomicTextParts({ text, start }: ScriptPart, canCut: CanCut) {
-  let end = start;
-  let part = "";
-  for (const point of text) {
-    part += point;
-    end += point.length;
-    if (!canCut(end)) continue;
-    yield part;
-    part = "";
-  }
-}
-
-function oversizedPronunciation() {
-  return new NarrationFragmentError(
-    "text",
-    "Произношение слова или фразы превышает предел длины фрагмента. Сократите правило в словаре.",
-  );
 }
 
 export function planNarrationFragments({
@@ -208,72 +116,20 @@ export function planNarrationFragments({
     const { synthesisText } = pronunciationFor(value.trim());
     return synthesisText.length <= characterLimit;
   };
-  const target = (value: string) =>
-    fits(value) && [...words.segment(value)].filter(({ isWordLike }) => isWordLike).length <= 130;
-  const parts: string[] = [];
-  if (
-    script.trim() &&
-    !pauses.length &&
-    target(script) &&
-    (!previous || previous.fragments.length < 2)
-  ) {
-    parts.push(script);
-  } else {
-    // Break only between complete matches, including rules that span words or
-    // sentence boundaries. Offsets refer to the unmodified script.
-    const protectedCuts = new Uint8Array(script.length + 1);
-    replacePronunciation(script, (start, end) => protectedCuts.fill(1, start + 1, end));
-    const canCut = (offset: number) => !protectedCuts[offset];
-    for (const paragraph of anchoredParagraphs(
-      script,
-      forceNew ? undefined : previous,
-      pauses.map(({ offset }) => offset),
-      canCut,
-    )) {
-      let pending = "";
-      for (const segment of segmentSentences(paragraph, canCut)) {
-        const sentencePart = trimPart(segment);
-        const sentence = sentencePart.text;
-        if (!sentence) continue;
-        const next = pending + segment.text;
-        if (pending && !target(next)) {
-          parts.push(pending.trim());
-          pending = "";
-        }
-        if (fits(sentence)) {
-          pending += segment.text;
-          continue;
-        }
-        // Split an oversized sentence at word boundaries, or by code point for
-        // a single oversized word. Never split a surrogate pair.
-        for (const wordPart of splitOnWhitespace(sentencePart, /\s+/gu, canCut)) {
-          const word = wordPart.text;
-          const joined = pending ? pending + " " + word : word;
-          if (fits(joined)) {
-            pending = joined;
-            continue;
-          }
-          if (pending) parts.push(pending);
-          pending = "";
-          if (fits(word)) {
-            pending = word;
-            continue;
-          }
-          for (const point of atomicTextParts(wordPart, canCut)) {
-            if (!fits(point)) throw oversizedPronunciation();
-            if (pending && !fits(pending + point)) {
-              parts.push(pending);
-              pending = "";
-            }
-            pending += point;
-          }
-        }
-        if (pending) parts.push(pending.trim());
-        pending = "";
-      }
-      if (pending) parts.push(pending.trim());
-    }
-  }
+  const parts = segmentNarration({
+    script,
+    previous,
+    forceNew,
+    pauseOffsets: pauses.map(({ offset }) => offset),
+    fits,
+    boundaryGuard() {
+      // Break only between complete matches, including rules that span words or
+      // sentence boundaries. Offsets refer to the unmodified script.
+      const protectedCuts = new Uint8Array(script.length + 1);
+      replacePronunciation(script, (start, end) => protectedCuts.fill(1, start + 1, end));
+      return (offset: number) => !protectedCuts[offset];
+    },
+  });
 
   const occurrences = new Map<string, number>();
   const previousTakes = new Map(previous?.fragments.map(({ id, takeKey }) => [id, takeKey]));
