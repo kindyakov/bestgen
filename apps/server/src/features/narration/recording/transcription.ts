@@ -27,8 +27,8 @@ async function narrationForTranscription(folder: string, variant: string) {
   const jobId = source === active ? compositionJob(composition) : pending?.jobId;
   const settings = jobId
     ? undefined
-    : selection
-      ? await speechProvider(selection.provider, selection)
+    : selection || (pending && source !== active)
+      ? await speechProvider(selection?.provider ?? "gemini", selection)
       : await variantSpeechProvider(folder);
   return {
     pending,
