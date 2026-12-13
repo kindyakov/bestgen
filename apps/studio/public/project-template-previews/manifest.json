@@ -1,83 +1,91 @@
 {
   "starter-1080.webp": {
-    "source": "af7585c964fc17307ee20d72c1f0d4911f44fc4d40fac1f97a3334ede38d68d8",
+    "source": "7ff9c6161239a16202b09a1f190192b1c227abd604cd07e0ef1a7d571a97fde5",
     "image": "7ed427dbce3657c8ce22299120033d15c0b89f83a08f14d61c1c16c30121d572"
   },
   "starter-1920.webp": {
-    "source": "c275c28e5b17939e0f73d56abb95bc100c116ccde058be0bfcd23e1298b974bc",
+    "source": "d524d44c9b774595a996f054133f313c25013a18eb32adb2fb47bf3be9c782c1",
     "image": "602bd4ba3f3cafec4ab38af0fc7ce9b5a3d1181ee49cd3dfab2c2d2c04e29dd2"
   },
   "bold-signal-1080.webp": {
-    "source": "a6b69f0052a0b0d5839fcad290c8e46b418b60522efebcea3a30c2d5cdf89596",
+    "source": "52c2d74e3b3991b3941d0c4bf085234bc6518092e6a9a3d7d0afa467a929dea0",
     "image": "66a7acfc534f6f69ed9a05ebf0746780b714457d72f87ab15d168df0a1e78cab"
   },
   "bold-signal-1920.webp": {
-    "source": "faa138c03e4e55f9b900a27def77c8538fef21e21edb9b3b717cc359304531f4",
+    "source": "a9560b2c0b06ad9c6bc0847797fbc4b741ff981c65e2a982a8ee8b9abc371704",
     "image": "9d8345873518319aef025d0445584193249a30b02e6f474bd5a5b3039f09e185"
   },
   "light-leak-cinema-1080.webp": {
-    "source": "a0e4f698050ec971d1ec5c684127926c53413efd9da0cf46a81680b52bc4ffab",
+    "source": "c295a109ffdac46e77f21743418bfd0946a5df82b2751624e08f44eb4f4e66a0",
     "image": "ecec4ad814612bdb778855cbbfe6f457f6b99113632de6d26752fd0b4945230a"
   },
   "light-leak-cinema-1920.webp": {
-    "source": "d6753ed161cdefe165a3481dae953ebffd1e760beb435bf0b8c77a6180322948",
+    "source": "22444bbe60838ca6adcbfba26a49d5c1270d99c3972308ae5b0556b34c21ccc1",
     "image": "38907b5bea8117422d2a32fec7662b095c5afcb4a3849132ce61d74cbf1e78d6"
   },
   "glitch-title-1080.webp": {
-    "source": "bb7a5948f56ebb2afc2c30238c7201fd021b357dd03bfefb6eb92efbb4aa74c8",
+    "source": "d5a53d5e810c781f7f8d4241c34f6e966855ab5b75f8eb70c6e5e83dcbdce4ca",
     "image": "c3bb5a7a5e0e104b48693779d8fb68a8a6d7087aaee089ac2b83f6f3fc62d576"
   },
   "glitch-title-1920.webp": {
-    "source": "9eb89d07c2e72a0c7158edd7f8807086778427ec1dbba9c19c24d7ac78de9328",
+    "source": "ae352b07418e1b3064180cdf84127531d4174b297034220ec46c8012ce232321",
     "image": "f711da6daaecd8c113037053e0f0e7ae21c104f2f5e1550c01b5fe3ac87802a3"
   },
   "liquid-hero-1080.webp": {
-    "source": "23e5a1518039b3573a0cea34fa40df20cbbd5a60e80dd0ae0c7e65e14488f2b8",
+    "source": "b845f893cecc4ccaabd04cc50ab651a0cb2b8466555a04d43314597be80dc8d5",
     "image": "b8b2c9a2cc9749fd6d229234d90d2d457051b18f2b6679a05477d209eb00b330"
   },
   "liquid-hero-1920.webp": {
-    "source": "3b542dcabcbf367a64d6f7dcfb9c592a0408f841d87cda1a600181ea39fd29d6",
+    "source": "f276c09f8dc1faaff21087c1a535a573450ab57f47b256e439d262be20fe9dce",
     "image": "2ac9976542f35950e0b1e57965ab5d065e2e9e03cbcf23869c0e0c532971773e"
   },
   "editorial-chart-1080.webp": {
-    "source": "44f1aea7ef8dd9589994e531676ad4971b33a96308cd581339827e5df238c7c7",
+    "source": "80ba803da28f863887bb5f2fb1618aa75c2af5ffd252aba361d065b227f28c20",
     "image": "3869ea66c5f1d565c718e3282b80290835a8483359a026cdcbecaa60cc87e126"
   },
   "editorial-chart-1920.webp": {
-    "source": "c9bb935b935d97609ddfd6e7efb2955054253863821337a4d18a787955607577",
+    "source": "4240c877abc62272d8eead95d818e62ec4b99ec2dbd1c3acdf70956f10e11a08",
     "image": "d76f666369dc2e55f60363e0b0a7116f84d1db99a9b2bfb4974d214b96bdbf41"
   },
   "swiss-grid-1080.webp": {
-    "source": "a75b6799bf026c0d746d09a56be4ec96e6d7c8c18960ed55876a8524d818c664",
+    "source": "79215d8d807598324cac5b33a189f045dfc557efcc647f1036ee734d41a2a65f",
     "image": "390c64dd9ebd513a63e9537e9b91a6c46cda9b3105c6875801724858265580b2"
   },
   "swiss-grid-1920.webp": {
-    "source": "762124e1bb52bdd0b79d76b849de68415d3cf699ae8f8e0507deeca27f3e0af7",
+    "source": "f5a962e4dd12eb4c0057fb8b645fae733617795d0d2c1df049ec68161c1473f5",
     "image": "a828b4027b09a56c15087f583cd7ea8cc7cca6ec46ecc6d79e16d89e0c9ddbf4"
   },
   "bold-poster-1080.webp": {
-    "source": "aae5386f8aa146e1ad813d06fb00add79ce31ad72c67cf478ad422c4886622dc",
+    "source": "baf7ea824c71041a9b706ad42dcc63f03ac7c96aba5a0a1339deea8dbb360afc",
     "image": "c88c771a95a8465b3f288a8c2c2debdd7312227d5f7a150a4648bc7e8f9416dd"
   },
   "bold-poster-1920.webp": {
-    "source": "dde66217e136d5612c096bc28b93474a352c4bb0264fbe9bcabe18eae125266d",
+    "source": "661c9bf0f75f04f53047065b7a14239997148b94c161eac0051ffd6cfbe76c77",
     "image": "a7b9534dbf8ca442e8e8d84d4aa43506a46f697940ea87258025427f16631f5c"
   },
   "text-cursor-1080.webp": {
-    "source": "2438c5b24ea9fe96d30a17b2549eb6e6e163f83747783c8d3c7c8bb018530df1",
+    "source": "bd81de7abde7122b0e1ddbf4a504bb93df9deb148444ed45f8a2092b89c7b70e",
     "image": "0573ddd8a7cf6460b804bde03399cb63a7e16a7d1c2c6dc0a3839ecc64729105"
   },
   "text-cursor-1920.webp": {
-    "source": "bf24d5ef1d8de75b1e57edb3db5ead032d283937969762230f6abdfb274e25aa",
+    "source": "c417eaab9341020219050e59f1e7c866c66a6165bf0ad639211dde24746b151e",
     "image": "e3e4bc4d18e39a9f0e9e5bcbe829aba979895133c9f2e214ad262c2ec30c15b5"
   },
   "logo-outro-1080.webp": {
-    "source": "f9f51da2eef0fc5358bc17e62dc6a4e9debe4198a1a3f85f3006fc2510273a57",
+    "source": "8f5066bf0fc7413ab2ed75cd671958154e894503878cae738cc9133de64db7e9",
     "image": "0a9a274dfa23eb78a30b365229f7da2f6a6792cfeecb907f89c5de65feeb589f"
   },
   "logo-outro-1920.webp": {
-    "source": "194c006a12476e4cf0d897c255e0c98751db85002d223e56ea4b79722bb36216",
+    "source": "1ff867723d728ea759f3aada8f31ce1384c8e36c46fc19b22dabcd5b106c0ca7",
     "image": "bead3e49156e28a98a347235b164f092fe83a5c8a4724081f1387e65198acaef"
+  },
+  "lesson-player-1080.webp": {
+    "source": "ff614ed9d09c14212e9042e81dbebfa068349c3896ad8bfc2b6626cabe81c41b",
+    "image": "48b4dce31024f1763694a5cc92b2adda74d6ebd8823884f47997bedba9efc114"
+  },
+  "lesson-player-1920.webp": {
+    "source": "e169f49eeafff05f7895c60df79f2754340dca1b41b9687927e8d990de7a5202",
+    "image": "2a640283c5d35a9b638a7eaae50bb5a6b0d9b7fef40c10b2c02877447a62ad8b"
   },
   "title-1080.webp": {
     "source": "f61b8c0348a63148e67ad16cf8e6c34299ed5e601006ae992844177becee3f82",

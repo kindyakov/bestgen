@@ -10,12 +10,24 @@ import {
   stampHfIdsInPlace,
 } from "@hyperframes/parsers";
 import { DOMParser as SourceParser } from "linkedom";
+import { parse as parseDocument, parseFragment, serialize } from "parse5";
+
+import { applyHtmlChanges, attribute, find, htmlElements, type Element } from "./html-source";
+import { sceneSequence } from "./scene-sequence";
+import { legacySections, moveSceneChildren, sceneModel } from "./scene-model";
 import {
-  parse as parseDocument,
-  parseFragment,
-  serialize,
-  type DefaultTreeAdapterTypes,
-} from "parse5";
+  type Clock,
+  isFullSpan,
+  layerTiming,
+  relativeStart,
+  sceneClock,
+  seconds,
+} from "./scene-timing";
+export { maxTimelineSeconds } from "./scene-timing";
+
+export function editableScenes(html: string) {
+  return sceneSequence(html, parseEditableTimeline(html).elements);
+}
 
 function parseWithDom<T>(operation: () => T) {
   if (typeof globalThis.DOMParser !== "undefined") return operation();
@@ -99,41 +111,72 @@ export function parseEditableTimeline(html: string) {
     }
   }
   const timeline = parseHtml(normalized ? serialize(document) : source);
+  // The upstream parser can omit inline composition hosts and typed scene elements.
+  const parsedIds = new Set(timeline.elements.map((clip) => clip.id));
+  const root = find(document, (e) => attribute(e, "data-composition-id") !== undefined);
+  const explicit: SceneClip[] = [];
+  for (const [id, element] of authored) {
+    if (element === root || parsedIds.has(id)) continue;
+    const name =
+      attribute(element, "data-bestgen-scene") ?? attribute(element, "data-bestgen-group");
+    if (name === undefined) continue;
+    const startTime = clipStart(element);
+    const duration = Number(attribute(element, "data-duration"));
+    const zIndex = Number(attribute(element, "data-track-index") ?? 0);
+    if (
+      startTime !== undefined &&
+      Number.isFinite(duration) &&
+      duration > 0 &&
+      Number.isInteger(zIndex)
+    )
+      explicit.push({
+        ...(attribute(element, "data-hidden") !== undefined ? { hidden: true } : {}),
+        id,
+        type: "scene",
+        name: name.trim() || attribute(element, "id") || id,
+        startTime,
+        duration,
+        zIndex,
+      });
+  }
   return {
     ...timeline,
-    elements: timeline.elements.map(
-      (
-        clip,
-      ): (TimelineElement | SceneClip) & {
-        playbackStart?: number;
-        playbackRate?: number;
-        hidden?: boolean;
-      } => {
-        const element = authored.get(clip.id);
-        if (!element) return clip;
-        const visibility = attribute(element, "data-hidden") !== undefined ? { hidden: true } : {};
-        if (clip.type === "text") {
-          const text = editableTextElement(element);
-          if (scenes.has(clip.id) || !text) {
-            const { id, startTime, duration, zIndex } = clip;
-            const name = attribute(element, "data-bestgen-scene")?.trim() || clip.name;
-            return { id, type: "scene", name, startTime, duration, zIndex, ...visibility };
+    elements: timeline.elements
+      .map(
+        (
+          clip,
+        ): (TimelineElement | SceneClip) & {
+          playbackStart?: number;
+          playbackRate?: number;
+          hidden?: boolean;
+        } => {
+          const element = authored.get(clip.id);
+          if (!element) return clip;
+          const visibility =
+            attribute(element, "data-hidden") !== undefined ? { hidden: true } : {};
+          if (clip.type === "text") {
+            const text = editableTextElement(element);
+            if (scenes.has(clip.id) || !text) {
+              const { id, startTime, duration, zIndex } = clip;
+              const name = attribute(element, "data-bestgen-scene")?.trim() || clip.name;
+              return { id, type: "scene", name, startTime, duration, zIndex, ...visibility };
+            }
+            const content = text.childNodes
+              .map((node) => ("value" in node ? node.value : ""))
+              .join("");
+            return { ...clip, content, ...visibility };
           }
-          const content = text.childNodes
-            .map((node) => ("value" in node ? node.value : ""))
-            .join("");
-          return { ...clip, content, ...visibility };
-        }
-        if (clip.type !== "audio" && clip.type !== "video") return { ...clip, ...visibility };
-        const readAttribute = (name: string) => attribute(element, name) ?? null;
-        return {
-          ...clip,
-          ...visibility,
-          playbackStart: readMediaOffsetSeconds(readAttribute),
-          playbackRate: readPlaybackRate(readAttribute),
-        };
-      },
-    ),
+          if (clip.type !== "audio" && clip.type !== "video") return { ...clip, ...visibility };
+          const readAttribute = (name: string) => attribute(element, name) ?? null;
+          return {
+            ...clip,
+            ...visibility,
+            playbackStart: readMediaOffsetSeconds(readAttribute),
+            playbackRate: readPlaybackRate(readAttribute),
+          };
+        },
+      )
+      .concat(explicit),
   };
 }
 export function extractCompositionMetadata(html: string) {
@@ -158,21 +201,35 @@ export function updateElementInHtml(
     playbackStart?: number;
     hidden?: boolean;
   },
+  explicitMoves: ReadonlySet<string> = new Set(),
 ) {
   const source = stampHfIdsInPlace(html);
+  const document = parseDocument(source, { sourceCodeLocationInfo: true });
   const target = find(
-    parseDocument(source, { sourceCodeLocationInfo: true }),
+    document,
     (element) => attribute(element, "data-hf-id") === id || attribute(element, "id") === id,
   );
   const location = target?.sourceCodeLocation;
   if (!target || !location?.startTag) throw new Error("Не найден исходный HTML элемента.");
   const replacements: { start: number; end: number; text: string }[] = [];
+  const start = clipStart(target);
+  if (start !== undefined && updates.startTime !== undefined && start !== updates.startTime) {
+    replacements.push(...moveSceneChildren(target, start, updates.startTime, explicitMoves));
+  }
   const endOfTag =
     location.startTag.endOffset - (source[location.startTag.endOffset - 2] === "/" ? 2 : 1);
   const timingChanged =
     (updates.startTime !== undefined && updates.startTime !== clipStart(target)) ||
     (updates.duration !== undefined &&
       updates.duration !== Number(attribute(target, "data-duration")));
+  if (timingChanged) {
+    const root = find(document, (e) => !!attribute(e, "data-composition-id"));
+    if (root)
+      for (const node of legacySections(root)) {
+        const at = node.sourceCodeLocation!.startTag!.endOffset - 1;
+        replacements.push({ start: at, end: at, text: ' data-bestgen-scene=""' });
+      }
+  }
   if (timingChanged && !pinnedPosition(target)) {
     replacements.push({ start: endOfTag, end: endOfTag, text: " data-bestgen-pinned" });
   }
@@ -219,31 +276,6 @@ export function updateElementInHtml(
   return applyHtmlChanges(source, replacements);
 }
 
-function applyHtmlChanges(html: string, changes: { start: number; end: number; text: string }[]) {
-  return changes
-    .sort((left, right) => right.start - left.start)
-    .reduce(
-      (result, change) => result.slice(0, change.start) + change.text + result.slice(change.end),
-      html,
-    );
-}
-
-type Node = DefaultTreeAdapterTypes.Node;
-type Element = DefaultTreeAdapterTypes.Element;
-
-function* htmlElements(node: Node): Generator<Element> {
-  if ("attrs" in node) yield node;
-  if ("childNodes" in node) {
-    for (const child of node.childNodes) yield* htmlElements(child);
-  }
-}
-
-function find(node: Node, test: (element: Element) => boolean): Element | undefined {
-  for (const element of htmlElements(node)) {
-    if (test(element)) return element;
-  }
-}
-
 function editableTextElement(element: Element): Element | undefined {
   if (element.childNodes.every((node) => node.nodeName === "#text")) return element;
   const isCaption = element.tagName === "p" || attribute(element, "data-type") === "text";
@@ -259,10 +291,6 @@ function editableTextElement(element: Element): Element | undefined {
   ) {
     return wrapper;
   }
-}
-
-function attribute(element: Element, name: string) {
-  return element.attrs.find((attribute) => attribute.name === name)?.value;
 }
 
 export function narrationCues(source: string) {
@@ -325,13 +353,26 @@ export function withNarration(
     root,
     (element) => element.tagName === "audio" && attribute(element, "id") === "bestgen-narration",
   );
+  const { shots } = sceneModel(source, parseEditableTimeline(source).elements, root);
+  // Generated IDs depend on authored timing. Keep motion targets stable across narration edits.
+  for (const shot of shots) {
+    for (const layer of shot.group) {
+      for (const { element, id } of [layer, ...layer.children]) {
+        if (id && !attribute(element, "data-hf-id"))
+          element.attrs.push({ name: "data-hf-id", value: id });
+      }
+    }
+  }
   if (previous?.parentNode)
     previous.parentNode.childNodes = previous.parentNode.childNodes.filter(
       (node) => node !== previous,
     );
   const durationAttribute = root.attrs.find((entry) => entry.name === "data-duration");
+  for (const node of legacySections(root))
+    node.attrs.push({ name: "data-bestgen-scene", value: "" });
   retimeMeasuredClips(
     root,
+    shots,
     Number(durationAttribute?.value),
     duration,
     timing?.cueStarts,
@@ -354,7 +395,23 @@ export function withNarration(
   if (recording) audio.attrs.push({ name: "data-bestgen-recording", value: recording });
   audio.parentNode = root;
   root.childNodes.push(audio);
-  return serialize(document);
+  const updated = serialize(document);
+  if (shots.length) {
+    const sequence = editableScenes(updated);
+    const ordered = shots.every((shot, index) => {
+      const previous = shots[index - 1];
+      return (
+        !previous || seconds(previous.startTime + previous.duration) <= seconds(shot.startTime)
+      );
+    });
+    sequence.validate(ordered);
+    if (
+      sequence.scenes.length !== shots.length ||
+      (ordered && sequence.scenes.some((scene, index) => scene.id !== shots[index]!.id))
+    )
+      throw new Error("Проверьте порядок сцен после синхронизации с озвучкой.");
+  }
+  return updated;
 }
 
 function clipStart(element: Element) {
@@ -382,6 +439,7 @@ const TIMING_EPSILON = 0.001;
 
 function retimeMeasuredClips(
   root: Element,
+  shots: ReturnType<typeof sceneModel>["shots"],
   authoredDuration: number,
   duration: number,
   cues: ReadonlyMap<string, number> | undefined,
@@ -389,7 +447,48 @@ function retimeMeasuredClips(
 ) {
   const scale = !replacing && authoredDuration > 0 ? duration / authoredDuration : 1;
 
-  function visit(parent: Element) {
+  const global = { start: 0, placed: 0, end: authoredDuration, until: duration };
+
+  // Resolve scene cuts before tracks. A cue on a partial layer or a sibling never owns a cut.
+  const starts = shots.map((shot) => {
+    const layer = shot.group[0]!;
+    if (shot.group.length === 1 && isFullSpan(layer, shot)) {
+      if (pinnedPosition(layer.element)) return shot.startTime;
+      const phrase = attribute(layer.element, "data-bestgen-cue")?.trim();
+      if (phrase && cues?.has(phrase)) return cues.get(phrase)!;
+    }
+    return seconds(shot.startTime * scale);
+  });
+  const owned = new Map<Element, ReturnType<typeof layerTiming>>();
+  for (const [index, shot] of shots.entries()) {
+    const placed = starts[index]!;
+    const end = seconds(shot.startTime + shot.duration);
+    const next = shots[index + 1];
+    const until =
+      next && seconds(next.startTime) === end
+        ? starts[index + 1]!
+        : end === seconds(authoredDuration)
+          ? duration
+          : seconds(placed + shot.duration * scale);
+    const length = seconds(until - placed);
+    const clock = sceneClock(shot, placed, length);
+    for (const layer of shot.group) {
+      owned.set(layer.element, layerTiming(layer, clock, scale));
+      if (layer.groupKey && !attribute(layer.element, "data-bestgen-group"))
+        layer.element.attrs.push({ name: "data-bestgen-group", value: layer.groupKey });
+    }
+    if (!shot.group[0]!.groupKey) continue;
+    for (const [name, value] of [
+      ["data-bestgen-scene-start", placed],
+      ["data-bestgen-scene-duration", length],
+    ] as const) {
+      const attr = shot.anchor.attrs.find((a) => a.name === name);
+      if (attr) attr.value = String(value);
+      else shot.anchor.attrs.push({ name, value: String(value) });
+    }
+  }
+  function visit(parent: Element, clock: Clock, inside = false) {
+    const children = new Map<Element, Clock>();
     const tracks = new Map<
       string,
       { element: Element; start: number; end: number; placed: number; pinned: boolean }[]
@@ -397,17 +496,18 @@ function retimeMeasuredClips(
     for (const element of parent.childNodes) {
       if (!("attrs" in element)) continue;
       const pinned = pinnedPosition(element);
-      const start = cues || pinned ? clipStart(element) : undefined;
+      const start = cues || pinned || inside || owned.has(element) ? clipStart(element) : undefined;
       if (start !== undefined) {
         const phrase = pinned ? undefined : attribute(element, "data-bestgen-cue")?.trim();
         const measured = phrase ? cues?.get(phrase) : undefined;
-        if (phrase && measured === undefined) {
+        if (cues && phrase && measured === undefined) {
           throw new Error(`Не найдена метка времени: ${timedEvent(element)}.`);
         }
-        const placed =
-          pinned || (replacing && !phrase)
-            ? start
-            : (measured ?? Math.min(Math.max(0, duration - TIMING_EPSILON), start * scale));
+        const placed = pinned
+          ? start
+          : (measured ??
+            owned.get(element)?.startTime ??
+            relativeStart(start, clock.start, clock.placed, scale));
         if (!Number.isFinite(placed) || placed < 0 || placed >= duration) {
           throw new Error(`За пределами длительности ролика: ${timedEvent(element)}.`);
         }
@@ -417,7 +517,6 @@ function retimeMeasuredClips(
         clips.push({ element, start, end: start + length, placed, pinned });
         tracks.set(track, clips);
       }
-      if (!attribute(element, "data-composition-id")) visit(element);
     }
 
     for (const track of tracks.values()) {
@@ -433,18 +532,21 @@ function retimeMeasuredClips(
         const adjacent = next && Math.abs(clip.end - next.start) < TIMING_EPSILON;
         let end = clip.end;
         if (!clip.pinned) {
-          if (adjacent) {
+          const layer = owned.get(clip.element);
+          if (layer && layer.startTime === clip.placed) {
+            end = seconds(layer.startTime + layer.duration);
+          } else if (adjacent) {
             end = next.placed;
             if (end <= clip.placed) {
               throw new Error(
                 `Конфликт соседних клипов: ${timedEvent(clip.element)} и ${timedEvent(next.element)}.`,
               );
             }
-          } else if (Math.abs(clip.end - authoredDuration) < TIMING_EPSILON) {
-            end = duration;
+          } else if (Math.abs(clip.end - clock.end) < TIMING_EPSILON) {
+            end = clock.until;
           } else {
-            end = clip.placed + Number(length.value) * scale;
-            if (!replacing) end = Math.min(duration, end);
+            end = seconds(clip.placed + Number(length.value) * scale);
+            if (!replacing && !inside) end = Math.min(duration, end);
           }
         }
         if (end > duration + TIMING_EPSILON || end <= clip.placed) {
@@ -462,12 +564,24 @@ function retimeMeasuredClips(
           );
         }
         if (end !== clip.end || clip.placed !== clip.start)
-          length.value = String(end - clip.placed);
+          length.value = String(seconds(end - clip.placed));
+        children.set(clip.element, {
+          start: clip.start,
+          placed: clip.placed,
+          end: clip.end,
+          until: end,
+        });
       }
+    }
+    // A child's offset uses the resolved parent position. Subcompositions run on local time.
+    for (const element of parent.childNodes) {
+      if (!("attrs" in element) || attribute(element, "data-composition-id") !== undefined)
+        continue;
+      visit(element, children.get(element) ?? clock, inside || owned.has(element));
     }
   }
 
-  visit(root);
+  visit(root, global);
 }
 
 export type CanvasChange = {

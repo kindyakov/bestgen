@@ -1,6 +1,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { narrationCueEvents, withNarration } from "@bestgen/hyperframes/editing";
+import { reconcileSceneTransitions } from "../../compositions/motion/source";
+import { narrationCueEvents, withNarration as retimeNarration } from "@bestgen/hyperframes/editing";
 import type { TurnIdentity } from "../../agent-turns/turn-receipt";
 import {
   fileContents,
@@ -371,4 +372,8 @@ export async function retryNarrationTiming(
   } finally {
     unlock();
   }
+}
+
+export function withNarration(...args: Parameters<typeof retimeNarration>) {
+  return reconcileSceneTransitions(args[0], retimeNarration(...args));
 }

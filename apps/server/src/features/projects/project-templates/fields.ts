@@ -151,6 +151,9 @@ export const templateTextSlots: Partial<Record<ProjectTemplateId, TextSlot[]>> =
     slot("line-two", "Вторая строка", "Создай историю.", 38),
     slot("caption", "Подпись", "Каждое большое видео начинается с первых слов.", 100),
   ],
+  "lesson-player": [
+    slot("topic", "Тема", "Линейные уравнения", 48),
+  ],
   "logo-outro": [
     slot("headline", "Название", "Точка света", 50),
     slot("caption", "Подпись", "Истории, которые остаются с вами.", 85),

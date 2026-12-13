@@ -1,9 +1,8 @@
-import { withNarration } from "@bestgen/hyperframes/editing";
 import { projectPath, writeProjectFile } from "../../projects/project-files";
 import { digest } from "../../../infrastructure/digests";
 import { narrationRecordingLimit } from "../persistence/pending";
 import { narrationRecording } from "../providers/settings/variant";
-import { publishCompositionAudio, readComposition } from "./publication";
+import { publishCompositionAudio, readComposition, withNarration } from "./publication";
 import { audioDuration } from "../audio/duration";
 
 async function writeAudio(folder: string, bytes: Uint8Array, extension: "wav" | "mp3") {
