@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Textarea } from "@ui-sdk/react/textarea";
+import { BriefPanel } from "@/features/video-brief/brief-panel";
 import { PauseControl } from "@/features/narration/pause-control";
 import { ToastViewport } from "@/shared/ui/toast";
 import { createAgent } from "@ui-sdk/react/agent";
@@ -13,9 +14,92 @@ const agent = createAgent({
 let custom = false;
 const samples = new Set<string>();
 const requests: object[] = [];
+const paragraphs = ["Начало.", "Середина.", "Конец."];
+let script = paragraphs.join("\n\n");
+let recorded = false;
+let selected = "b";
+const track = {
+  id: "track",
+  status: "completed",
+  duration: 7,
+  createdAt: "2026-01-02T00:00:00Z",
+  totalFragments: 3,
+  readyFragments: 3,
+  hasAudio: true,
+};
+function fragments() {
+  return Response.json({
+    fragments: script.split("\n\n").map((text, index) => {
+      const middle = index === 1;
+      const midpoint = recorded ? (selected === "b" ? 5 : 6) : 4;
+      const changed = text !== paragraphs[index];
+      const takes = [{ id: "a", text: paragraphs[index], duration: 2, compatible: !changed }];
+      if (middle && recorded) takes.push({ id: "b", text, duration: 3, compatible: true });
+      if (middle && newTake) takes.push({ id: "c", text, duration: 4, compatible: true });
+      return {
+        id: String(index),
+        text,
+        synthesisText: text,
+        status: changed && !recorded ? "changed" : "ready",
+        activeTake: middle && recorded ? selected : changed ? undefined : "a",
+        start: index === 2 ? midpoint : index * 2,
+        end: index === 0 ? 2 : index === 1 ? midpoint : midpoint + 2,
+        duration: middle ? midpoint - 2 : 2,
+        takes: takes.map((take) => ({
+          ...take,
+          provider: "gemini",
+          model: "gemini-3.8-flash-tts",
+          voice: "Kore",
+          instructions: "Бодро",
+          settingsMatch: true,
+          createdAt: track.createdAt,
+        })),
+      };
+    }),
+  });
+}
+let newTake = false;
 const dictionaries = new Map<string, object>();
 Object.assign(window, {
   fetch: async (url: string, init: RequestInit) => {
+    if (url.endsWith("/brief/narration")) {
+      if (init.method === "PUT") script = JSON.parse(String(init.body)).text;
+      return Response.json({ text: script, version: "v1" });
+    }
+    if (document.body.dataset.fragments) {
+      if (url.endsWith("/fragments")) return fragments();
+      if (url.endsWith("/jobs/plan"))
+        return Response.json({
+          characters: 25,
+          fingerprint: "test",
+          totalFragments: 3,
+          readyFragments: 2,
+          newFragments: 1,
+        });
+      if (url.endsWith("/jobs")) {
+        if (init.method === "GET") return Response.json({ jobs: recorded ? [track] : [] });
+        recorded = true;
+        return Response.json(track);
+      }
+      if (url.endsWith("/fragments/1/takes")) {
+        requests.push(JSON.parse(String(init.body)));
+        selected = "c";
+        newTake = true;
+        return Response.json({ ...track, id: "clip", kind: "clip", fragment: "1", duration: 4 });
+      }
+      if (url.endsWith("/fragments/1/selection")) {
+        const body = JSON.parse(String(init.body));
+        requests.push(body);
+        selected = body.take;
+        return fragments();
+      }
+      if (url.endsWith("/fragments/assemble")) {
+        requests.push({ assembly: JSON.parse(String(init.body)) });
+        return selected === "c"
+          ? Response.json({ ...track, id: "long", duration: 8 })
+          : Response.json({ message: "Сборка не удалась" }, { status: 422 });
+      }
+    }
     if (url.endsWith("/settings/pronunciation")) {
       if (init.method === "PUT") {
         const body = JSON.parse(String(init.body));
@@ -247,6 +331,20 @@ root.render(
     <>
       <ToastViewport />
       <NarrationControls
+        renderDocument={
+          document.body.dataset.fragments
+            ? (fragments, onDirty) => (
+                <BriefPanel
+                  field="narration"
+                  projectId="variant"
+                  revision="v1"
+                  visible
+                  fragments={fragments}
+                  onDirty={onDirty}
+                />
+              )
+            : undefined
+        }
         editText={() => {
           document.body.dataset.editing = "yes";
         }}

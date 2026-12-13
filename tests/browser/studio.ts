@@ -129,6 +129,8 @@ async function fixtureResponse(
   }
   if (path === "/narration/settings/storage")
     return Response.json({ samplesBytes: 0, intermediateBytes: 0 });
+  if (request.method() === "GET" && path.endsWith("/narration/fragments"))
+    return Response.json({ fragments: [] });
   if (request.method() === "GET" && path.endsWith("/narration/jobs"))
     return Response.json({ jobs: [] });
   if (request.method() === "GET" && path.endsWith("/narration/pending"))
@@ -293,6 +295,82 @@ async function agentScript(entry: string) {
   const [script] = bundle.outputs;
   assert.ok(script);
   return script.text();
+}
+
+export async function checkFragments(browser: Browser) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(12000);
+  try {
+    await page.setRequestInterception(true);
+    page.on("request", (request) => {
+      if (request.url().endsWith("/fragments/1/takes/b/audio"))
+        void request.respond({ contentType: "audio/mpeg", body: Buffer.from(silentMp3(115)) });
+      else void request.abort();
+    });
+    await page.setContent(
+      '<base href="http://127.0.0.1/"><body data-controls="true" data-fragments="yes"><div id="app"></div></body>',
+    );
+    await page.addScriptTag({ content: await agentScript("narration-agent.tsx"), type: "module" });
+    await page.locator("text/Текст").click();
+    await page
+      .locator('textarea[aria-label="Текст диктора"]')
+      .fill("Начало.\n\nТеперь иначе.\n\nКонец.");
+    await page.locator("text/Сохранить").click();
+    await page.waitForSelector("text/Сохранено в папке проекта");
+    await page.locator("text/Фрагменты").click();
+    await page.waitForSelector("text/Теперь иначе.");
+    assert.deepEqual(
+      await page.$$eval("article > header", (nodes) =>
+        nodes.map((node) => node.textContent?.includes("Изменён")),
+      ),
+      [false, true, false],
+    );
+    const press = (label: string) =>
+      page.evaluate((name) => Reflect.get(window, "actOnNarration")(name), label);
+    const active = () =>
+      page.$$eval("article header", (nodes) => nodes.map((node) => node.innerText));
+    const [first, , last] = await active();
+    await page.locator("text/Подготовка озвучки").click();
+    assert.ok((await press("Озвучить изменения")).ok);
+    await page.waitForSelector("text/Готово 2 из 3 · новых 1");
+    assert.equal((await press("Запустить озвучку")).ok, false);
+    await page.evaluate(() => {
+      document.body.dataset.approved = "yes";
+    });
+    await press("Запустить озвучку");
+    await page.waitForSelector("text/Дорожка · 7.0 с");
+    const updated = await active();
+    assert.equal(updated[0], first);
+    assert.match(updated[1]!, /Дубль 2/);
+    assert.match(last!, /4.00 – 6.00 с/);
+    assert.match(updated[2]!, /5.00 – 7.00 с/);
+    assert.match(updated[2]!, /Дубль 1/);
+    await page.locator("text/Дубли (2)").click();
+    await page.waitForSelector("text/Середина.");
+    const playback = 'audio[src$="/takes/b/audio"]';
+    await page.$eval(playback, (audio) => (audio as HTMLAudioElement).play());
+    await page.waitForFunction(
+      (selector) => (document.querySelector<HTMLAudioElement>(selector)?.currentTime ?? 0) > 0,
+      {},
+      playback,
+    );
+    await page.$eval(playback, (audio) => (audio as HTMLAudioElement).pause());
+    assert.ok((await press("Новый дубль фрагмента 2")).ok);
+    assert.deepEqual((await press("Записать дубль")).requests.at(-1), { mode: "new" });
+    await page.waitForSelector("text/Дубль 3");
+    assert.deepEqual((await press("Собрать дорожку")).requests.at(-1), { assembly: { speed: 1 } });
+    await page.waitForSelector("text/Дорожка · 8.0 с");
+    assert.match((await active())[2]!, /6.00 – 8.00 с/);
+    assert.deepEqual((await press("Выбрать дубль 2 фрагмента 2")).requests.at(-1), { take: "b" });
+    await page.waitForSelector("text/Выбран дубль 2");
+
+    await press("Собрать дорожку");
+    await page.waitForSelector("text/Сборка не удалась");
+    assert.ok(await page.$('audio[src$="/jobs/long/audio"]'));
+    process.stdout.write("PASS Narration fragments, takes and local assembly\n");
+  } finally {
+    await page.close();
+  }
 }
 
 export async function checkNarrationKey(browser: Browser) {
@@ -704,6 +782,7 @@ export async function checkAssembly(browser: Browser) {
 }
 export async function checkStudio(browser: Browser, origin: string, folder: string) {
   await checkUpdateConfirmation(browser);
+  await checkFragments(browser);
   await checkNarrationKey(browser);
   await checkAssembly(browser);
   await checkGemini(browser);

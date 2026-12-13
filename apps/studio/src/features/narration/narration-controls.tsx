@@ -1,4 +1,5 @@
 "use client";
+import { FragmentList } from "./fragment-list";
 import { Pronunciation } from "./pronunciation";
 
 import {
@@ -27,17 +28,23 @@ type Recording =
   paths["/projects/{id}/narration/pending"]["get"]["responses"][200]["content"]["application/json"];
 
 export function NarrationControls({
+  renderDocument,
   editText,
   visible,
   project,
   onUpdated,
 }: {
+  renderDocument?: (
+    fragments: React.ReactNode,
+    onDirty: (dirty: boolean) => void,
+  ) => React.ReactNode;
   editText: () => void;
   visible: boolean;
   project: Pick<OpenProject, "projectId" | "revision" | "previewUrl"> &
     Partial<Pick<OpenProject, "name" | "variant">>;
   onUpdated: (project: Pick<OpenProject, "projectId">) => void;
 }) {
+  const [dirty, setDirty] = useState(false);
   const [dictionaryDirty, setDictionaryDirty] = useState(false);
   const [file, setFile] = useState<File>();
   const [speed, setSpeed] = useState("1");
@@ -46,6 +53,11 @@ export function NarrationControls({
   const [duration, setDuration] = useState("");
   const [pending, setPending] = useState("");
   const [plan, setPlan] = useState<Plan>();
+  const [sections, setSections] = useState(["audio"]);
+  const planRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (plan) planRef.current?.scrollIntoView({ block: "nearest" });
+  }, [plan]);
   const [force, setForce] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -83,6 +95,7 @@ export function NarrationControls({
   const unfinished = recording?.pending;
   const assembly = { speed: Number(speed), ...(duration && { duration: Number(duration) }) };
   const cannotStart =
+    dirty ||
     invalidSpeed ||
     Boolean(pending) ||
     speaker.saving ||
@@ -132,12 +145,13 @@ export function NarrationControls({
 
   useEffect(
     () => setPlan(undefined),
-    [visible, project.revision, duration, speed, dictionaryDirty, speaker.voice],
+    [visible, project.revision, duration, speed, dirty, dictionaryDirty, speaker.voice],
   );
   async function prepare(newTake = false) {
     setError("");
     setMessage("");
     if (cannotStart) return;
+    setSections(["audio"]);
     setPending("Считаем фрагменты…");
     setForce(newTake);
     setPlan(undefined);
@@ -160,7 +174,7 @@ export function NarrationControls({
     setPending("Запускаем озвучку…");
     setPlan(undefined);
     try {
-      await jobs.submit("", {
+      await jobs.submit(path + "/jobs", {
         force,
         fingerprint: plan.fingerprint,
         ...assembly,
@@ -185,7 +199,8 @@ export function NarrationControls({
     setPending("Обновляем сборку…");
     try {
       if (action === "delete") await jobs.remove(id);
-      else await jobs.submit("/" + id + "/" + action, action === "resume" ? options : {});
+      else
+        await jobs.submit(path + "/jobs/" + id + "/" + action, action === "resume" ? options : {});
     } catch (error) {
       setError(error instanceof Error ? error.message : "Сбой озвучки.");
     } finally {
@@ -224,14 +239,29 @@ export function NarrationControls({
     }
   }
 
-  return (
+  const documentPanel = renderDocument?.(
+    <FragmentList
+      path={path + "/fragments"}
+      revision={project.revision}
+      dirty={dirty}
+      settingsDirty={speaker.dirty || dictionaryDirty}
+      disabled={Boolean(cannotStart)}
+      jobs={jobs}
+      onPending={setPending}
+      assembly={assembly}
+      prepare={() => prepare()}
+      onChange={() => setPlan(undefined)}
+    />,
+    setDirty,
+  );
+  const controls = (
     <section
       className="overflow-hidden rounded-xl border border-edge bg-panel"
       aria-label="Подготовка озвучки"
     >
       <VariantVoicePanel state={speaker} disabled={Boolean(pending)} />
       <Pronunciation path={path} disabled={Boolean(pending)} onDirty={setDictionaryDirty} />
-      <Accordion className="block w-full max-w-none" defaultValue={["audio"]}>
+      <Accordion className="block w-full max-w-none" value={sections} onValueChange={setSections}>
         <AccordionItem value="audio">
           <AccordionHeader>
             <AccordionTrigger className="group flex min-h-11 w-full cursor-pointer items-center gap-2 px-4 text-left text-sm font-semibold transition-none hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus">
@@ -321,7 +351,10 @@ export function NarrationControls({
               </div>
             )}
             {plan && (
-              <div className="grid gap-2 sm:col-span-2 border-t border-edge pt-3 text-sm">
+              <div
+                ref={planRef}
+                className="grid gap-2 sm:col-span-2 border-t border-edge pt-3 text-sm"
+              >
                 <p className="font-semibold">
                   {force ? "Новый дубль" : "Озвучка"} по сохранённому тексту · {plan.characters}{" "}
                   знаков
@@ -370,7 +403,7 @@ export function NarrationControls({
               return job.status === "completed" ? (
                 <details key={job.id} className="sm:col-span-2 text-sm">
                   <summary className="cursor-pointer">
-                    {job.kind === "clip" ? "Реплика из чата" : "Готовая запись"} ·{" "}
+                    {job.fragment ? "Дубль" : job.kind === "clip" ? "Реплика из чата" : "Дорожка"} ·{" "}
                     {job.duration.toFixed(1)} с · {new Date(job.createdAt).toLocaleString("ru-RU")}
                   </summary>
                   {panel}
@@ -465,5 +498,11 @@ export function NarrationControls({
         </p>
       )}
     </section>
+  );
+  return (
+    <>
+      {documentPanel}
+      <div className="border-t border-edge p-4">{controls}</div>
+    </>
   );
 }
