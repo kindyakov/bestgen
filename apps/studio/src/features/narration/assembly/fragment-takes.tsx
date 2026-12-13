@@ -43,11 +43,36 @@ export function FragmentTakes({
                 {new Date(take.createdAt).toLocaleString("ru-RU")}
               </time>
             </div>
-            <p>{take.text}</p>
-            <p className="text-subtle">
-              {take.provider} · {take.model} · {take.voice} ·{" "}
-              {take.instructions || "Без инструкции"}
-            </p>
+            {take.dialogue ? (
+              <>
+                <p className="text-subtle">
+                  Диалог · {take.provider} · {take.model}
+                </p>
+                {take.text !== take.dialogue.lines.map((line) => line.text).join("\n") && (
+                  <p className="whitespace-pre-wrap">Текст диктора · {take.text}</p>
+                )}
+                <ol className="grid gap-2">
+                  {take.dialogue.lines.map((line, position) => (
+                    <li key={line.speaker + "-" + position}>
+                      <p className="text-xs whitespace-pre-wrap text-subtle">
+                        <strong>{line.speaker}</strong> ·{" "}
+                        {take.dialogue?.speakers.find(({ id }) => id === line.speaker)?.voice} ·{" "}
+                        {line.instructions || "Без инструкции"}
+                      </p>
+                      <p className="whitespace-pre-wrap">{line.text}</p>
+                    </li>
+                  ))}
+                </ol>
+              </>
+            ) : (
+              <>
+                <p>{take.text}</p>
+                <p className="text-subtle">
+                  {take.provider} · {take.model} · {take.voice} ·{" "}
+                  {take.instructions || "Без инструкции"}
+                </p>
+              </>
+            )}
             {!take.compatible && <p>Текст или произношение изменились.</p>}
             {!take.settingsMatch && <p>Настройки отличаются от текущих.</p>}
             <audio
@@ -69,7 +94,7 @@ export function FragmentTakes({
               )}
               <ActionButton
                 className="whitespace-normal"
-                disabled={disabled}
+                disabled={disabled || (!!take.dialogue && !take.compatible)}
                 intent="quiet"
                 aria-label={
                   "Повторить дубль " + (i + 1) + " фрагмента " + number + " с исходными настройками"
