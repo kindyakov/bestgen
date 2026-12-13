@@ -2,19 +2,19 @@ import { lstat, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { errorKind, logger } from "@bestgen/logging";
 import { z } from "zod";
-import { createVoiceClips } from "../narration/takes/voices";
+import { createVoiceClips } from "../../narration/takes/voices";
 import {
   agentNarration,
   narrationCommands,
   narrationInstructions,
   type AgentNarrationDraft,
-} from "./agent-narration";
-import { writeProjectFile } from "../projects/project-files";
+} from "./commands";
+import { writeProjectFile } from "../../projects/project-files";
 
 const log = logger("agent-voice");
 const requestFile = /^([a-f0-9-]{36})\.request\.json$/;
 const requestLimit = 256 * 1024;
-const lineRequest = z.object({
+const lineRequest = z.strictObject({
   lines: z
     .array(
       z.object({
@@ -29,8 +29,8 @@ const lineRequest = z.object({
 });
 
 const requestSchema = z.union([
-  z.object({ settings: z.literal(true) }),
-  z.object({ variant: z.literal(true) }),
+  z.strictObject({ settings: z.literal(true) }),
+  z.strictObject({ variant: z.literal(true) }),
   lineRequest,
   narrationCommands,
 ]);

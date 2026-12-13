@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isSceneOnlyEdit, locateEditableScene } from "@bestgen/hyperframes/editing";
+import { locateEditableScene } from "@bestgen/hyperframes/editing";
 import {
   agentWorkspace,
   prepareCodexWorkspace,
@@ -18,10 +18,9 @@ import { recordToolCalls, recordToolResults } from "./tool-activity";
 import { chatFileKind, chatFileTypes } from "@bestgen/workerdeck/attachments";
 import { errorKind, logger } from "@bestgen/logging";
 import { describeExport, findExport, startExport } from "../exports/export.service";
-import { compositionSnapshot, publishComposition } from "../compositions/composition-revisions";
+import { compositionSnapshot } from "../compositions/composition-revisions";
 import { kind, libraryFolder, putMaterial } from "../library/library.service";
 import { clearPendingNarration } from "../narration/persistence/pending";
-import { digest } from "../narration/persistence/digests";
 import { createNarration } from "../narration/jobs/lifecycle";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import {
@@ -30,23 +29,14 @@ import {
   openSavedProject,
   tryLockProject,
 } from "../projects/project.service";
-import { briefFiles } from "../video-brief/brief.service";
 import { assistantStream } from "./assistant-stream";
 import { trackAppendedMessages, trackChangedMessages } from "./chat-history";
 import { readChatImage, saveChatAttachments } from "./chat-images";
-import { startAgentVoice } from "./agent-voice";
+import { startAgentVoice } from "./narration/bridge";
 import { startAgentMotion } from "./agent-motion";
 import { chatSkills } from "./chat-skills";
 import { codexCatalog, sessionModel, applyCodexSettings } from "./codex-catalog";
-import {
-  applyFiles,
-  changedFiles,
-  collectFiles,
-  filePrecondition,
-  narrationTurnPaths,
-  prepareAgentWorkspace,
-  type TurnFile,
-} from "./turn-files";
+import { beginTurnEdit, restoreTurnEdit } from "./turn-edit";
 
 export type Engine = "codex" | "claude";
 type Client = Awaited<ReturnType<typeof workerDeck>>;
@@ -196,11 +186,8 @@ async function runAgent(
   const narrate = operation === "narrate" || operation === "narrate-and-export";
   const exportVideo = operation === "export" || operation === "narrate-and-export";
   const voiceEnabled = operation === "edit" && !options.scene;
-  const before = await collectFiles(folder, voiceEnabled);
-  const stagedAudio = new Set<string>();
-  const collectChanges = async () =>
-    changedFiles(before, await collectFiles(workspace, voiceEnabled), stagedAudio);
-  const originalHtml = before.get("index.html")?.bytes.toString("utf8");
+  const edit = await beginTurnEdit(folder, workspace, voiceEnabled);
+  const { originalHtml, narrationDraft } = edit;
   let scene: ReturnType<typeof locateEditableScene>;
   if (options.scene) {
     const snapshot = compositionSnapshot(id, options.scene.revision);
@@ -213,8 +200,7 @@ async function runAgent(
     scene = locateEditableScene(originalHtml, options.scene.id);
     if (!scene) throw new Error("Не удалось найти выбранную сцену в index.html.");
   }
-  if ((await prepareAgentWorkspace(workspace, before)).length)
-    throw new Error("Рабочая папка агента изменилась во время подготовки.");
+  await edit.prepareWorkspace();
   await clearPendingNarration(workspace);
   if (engine === "codex") await prepareCodexWorkspace(workspace);
   const client = await workerDeck();
@@ -285,14 +271,8 @@ async function runAgent(
     attachmentIds.push(attachment.id);
   }
   const turn = randomUUID();
-  const draft = {
-    originalSource: originalHtml ?? "",
-    originalTextVersion: digest(before.get(briefFiles.narration)?.bytes.toString("utf8") ?? ""),
-    changes: collectChanges,
-    stagedAudio,
-  };
   const voice = voiceEnabled
-    ? await startAgentVoice(workspace, turn, undefined, folder, draft)
+    ? await startAgentVoice(workspace, turn, undefined, folder, narrationDraft)
     : undefined;
   const motion =
     operation === "edit" || narrate
@@ -481,64 +461,25 @@ async function runAgent(
   if (narrate) {
     legacyNarration = await createNarration(workspace, options.duration, publication.signal, {
       variantFolder: folder,
-      originalSource: draft.originalSource,
-      originalTextVersion: draft.originalTextVersion,
-      changes: await collectChanges(),
-      onStagedAudio: (file) => stagedAudio.add(file),
+      ...narrationDraft,
+      changes: await narrationDraft.changes(),
     });
   }
-  const changes = await collectChanges();
-  if (
-    scene &&
-    originalHtml !== undefined &&
-    changes.some(
-      (change) =>
-        change.path !== "index.html" ||
-        change.after === null ||
-        !isSceneOnlyEdit(originalHtml, Buffer.from(change.after, "base64").toString("utf8"), scene),
-    )
-  ) {
-    throw new Error("Агент вышел за пределы выбранной сцены. Правка отклонена.");
-  }
-  if (changes.length) {
-    if (changes.some((entry) => entry.path === "index.html" && entry.after === null))
-      throw new Error("Агент удалил index.html. Правки в проект не применены.");
-    await publishComposition(id, workspace, { validation: true });
-    const directory = conversationDirectory(id, engine);
-    await mkdir(join(directory, "turns"), { recursive: true });
-    if (!(await writeProjectFile(directory, `turns/${turn}.json`, JSON.stringify(changes))))
-      throw new Error("Не удалось подготовить отмену правки.");
-  }
-  const preconditions = stagedAudio.size
-    ? [briefFiles.narration, ...narrationTurnPaths]
-        .filter(
-          (path) =>
-            (voiceEnabled || path === briefFiles.narration) &&
-            !changes.some((change) => change.path === path),
-        )
-        .map((path) => filePrecondition(before, path))
-    : [];
-  const savingAt = performance.now();
-  const conflicts = await applyFiles(
-    folder,
-    [...changes, ...preconditions],
-    "apply",
-    false,
-    publication.signal,
-  );
+  const { changed, savingAt, savedAt } = await edit.publish({
+    projectId: id,
+    directory: conversationDirectory(id, engine),
+    turn,
+    scene,
+    signal: publication.signal,
+  });
   chat.canInterrupt = false;
-  const savedAt = performance.now();
-  if (conflicts.length)
-    throw new Error(
-      `Проект менялся во время запроса: ${conflicts.join(", ")}. Повторите команду, чтобы агент увидел актуальные файлы.`,
-    );
   if (legacyNarration) await clearPendingNarration(folder).catch(() => undefined);
-  if (changes.length) {
+  if (changed) {
     chat.undo = turn;
     chat.reload = turn;
   }
 
-  const project = changes.length
+  const project = changed
     ? await openSavedProject(folder, "agent", savingAt, savedAt)
     : await openProject(folder);
   if (options.publish) {
@@ -670,12 +611,12 @@ export async function undoTurn(id: string, engine: Engine, turn: string, force: 
   try {
     const chat = await readChat(id, engine);
     if (chat.undo !== turn) throw new Error("Эта правка уже отменена или появилась более новая.");
-    const entries = JSON.parse(
-      await readFile(join(conversationDirectory(id, engine), "turns", `${turn}.json`), "utf8"),
-    ) as TurnFile[];
-    const savingAt = performance.now();
-    const conflicts = await applyFiles(project.folder, entries, "undo", force);
-    const savedAt = performance.now();
+    const { conflicts, savingAt, savedAt } = await restoreTurnEdit(
+      project.folder,
+      conversationDirectory(id, engine),
+      turn,
+      force,
+    );
     if (conflicts.length) return { conflicts };
     chat.undo = undefined;
     chat.exportId = undefined;

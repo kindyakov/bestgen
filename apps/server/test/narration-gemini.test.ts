@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { childEnvironment } from "@bestgen/child-env";
-import { startAgentVoice } from "../src/features/agent-turns/agent-voice";
+import { startAgentVoice } from "../src/features/agent-turns/narration/bridge";
 import { checkNarrationSettings } from "../src/features/narration/providers/check";
 import { createVoiceClips } from "../src/features/narration/takes/voices";
 import { wrapNarrationPcm } from "../src/features/narration/audio/wave";

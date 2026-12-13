@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { api } from "../src/api";
-import { startAgentVoice } from "../src/features/agent-turns/agent-voice";
+import { startAgentVoice } from "../src/features/agent-turns/narration/bridge";
 import { createVoiceClips } from "../src/features/narration/takes/voices";
 import { saveNarrationSettings } from "../src/features/narration/providers/settings/studio";
 import { fixtureMp3 } from "./speech-fixture";

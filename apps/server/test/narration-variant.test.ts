@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { childEnvironment } from "@bestgen/child-env";
 import { api } from "../src/api";
-import { startAgentVoice } from "../src/features/agent-turns/agent-voice";
+import { startAgentVoice } from "../src/features/agent-turns/narration/bridge";
 
 const json = (method: string, value: object) => ({
   method,

@@ -1,36 +1,36 @@
 import { z } from "zod";
-import { voiceDialogueInput } from "../narration/fragments/dialogue-contract";
-import { chooseNarrationTake, listNarrationFragments } from "../narration/takes/selection";
-import { createDraftNarrationTake } from "../narration/takes/rerecord";
-import { createNarration, listNarrationJobs } from "../narration/jobs/lifecycle";
-import { narrationJobInput } from "../narration/jobs/contract";
-import { planNarrationJob } from "../narration/jobs/input";
-import { createVoiceDialogue } from "../narration/takes/voices";
-import { pendingNarration, transcribeNarration } from "../narration/recording/transcription";
+import { voiceDialogueInput } from "../../narration/fragments/dialogue-contract";
+import { chooseNarrationTake, listNarrationFragments } from "../../narration/takes/selection";
+import { createDraftNarrationTake } from "../../narration/takes/rerecord";
+import { createNarration, listNarrationJobs } from "../../narration/jobs/lifecycle";
+import { narrationJobInput } from "../../narration/jobs/contract";
+import { planNarrationJob } from "../../narration/jobs/input";
+import { createVoiceDialogue } from "../../narration/takes/voices";
+import { pendingNarration, transcribeNarration } from "../../narration/recording/transcription";
 import {
   narrationPronunciation,
   pronunciationDictionary,
   readPronunciationDictionary,
   writePronunciationDictionary,
-} from "../narration/persistence/pronunciation";
+} from "../../narration/persistence/pronunciation";
 import {
   narrationFragmentId,
   narrationFragmentSelection,
   narrationTakeInput,
-} from "../narration/takes/catalogue";
-import { narrationSettings } from "../narration/providers/settings/studio";
+} from "../../narration/takes/catalogue";
+import { narrationSettings } from "../../narration/providers/settings/studio";
 import {
   saveVariantNarration,
   variantNarration,
   variantNarrationUpdate,
-} from "../narration/providers/settings/variant";
-import type { TurnFile } from "./turn-files";
+} from "../../narration/providers/settings/variant";
+import type { TurnFile } from "../turn-files";
 
 export type AgentNarrationDraft = {
   originalSource: string;
   originalTextVersion: string;
   changes: () => Promise<TurnFile[]>;
-  stagedAudio: Set<string>;
+  onStagedAudio: (file: string) => void;
 };
 
 const assemblyOptions = narrationJobInput.omit({
@@ -142,7 +142,7 @@ export function agentNarration(
             originalTextVersion: draft.originalTextVersion,
             changes: await draft.changes(),
             workspaceState: true,
-            onStagedAudio: (file: string) => draft.stagedAudio.add(file),
+            onStagedAudio: draft.onStagedAudio,
           };
           const file = await createNarration(inputs, input.duration, signal, staging, {
             readyOnly: true,
