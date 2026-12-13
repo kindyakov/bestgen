@@ -129,6 +129,19 @@ async function track<T>(root: string, operation: Promise<T>) {
   }
 }
 
+export async function withProjectFileMutation<T>(folder: string, operation: () => Promise<T>) {
+  const root = resolve(folder);
+  while (active.has(root)) await waitForProjectFiles(root);
+  return track(
+    root,
+    withProjectFileLock(root, async () => {
+      if (await readProjectBytes(root, journal))
+        throw new Error("Сначала восстановите прерванное сохранение проекта.");
+      return operation();
+    }),
+  );
+}
+
 export function applyProjectFiles(
   folder: string,
   changes: ProjectFileChange[],
@@ -140,8 +153,7 @@ export function applyProjectFiles(
 ) {
   const root = resolve(folder);
   if (active.has(root)) throw new Error(projectBusy);
-  const commit = () => apply(root, changes, force, durable, signal);
-  return track(root, durable ? withProjectFileLock(root, commit) : commit());
+  return withProjectFileMutation(root, () => apply(root, changes, force, durable, signal));
 }
 
 async function apply(
@@ -169,8 +181,6 @@ async function apply(
   );
   if (!edits.length) return [];
   if (durable) {
-    if (await readProjectBytes(folder, journal))
-      throw new Error("Сначала восстановите прерванное сохранение проекта.");
     if (!(await writeProjectFile(folder, journal, JSON.stringify(edits), undefined, true)))
       throw new Error("Не удалось подготовить сохранение проекта.");
   }

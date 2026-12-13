@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { narrationTrack } from "@bestgen/hyperframes/editing";
 import { z } from "@hono/zod-openapi";
 import { writeProjectFile } from "../../../projects/project-files";
+import { withProjectFileMutation } from "../../../projects/file-transaction";
 import {
   readPronunciationDictionary,
   writePronunciationDictionary,
@@ -140,7 +141,11 @@ export async function variantNarration(folder: string) {
 }
 
 async function writeVariantSelection(folder: string, value: z.infer<typeof stored>) {
-  if (!(await writeProjectFile(folder, variantNarrationSettingsPath, JSON.stringify(value))))
+  if (
+    !(await withProjectFileMutation(folder, () =>
+      writeProjectFile(folder, variantNarrationSettingsPath, JSON.stringify(value)),
+    ))
+  )
     throw new Error("Настройки озвучки варианта уже сохраняются.");
 }
 

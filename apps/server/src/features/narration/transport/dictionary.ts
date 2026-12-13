@@ -1,5 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { jsonBody, jsonResponse } from "../../../infrastructure/openapi";
+import { withProjectFileMutation } from "../../projects/file-transaction";
 import {
   pronunciationDictionary,
   readPronunciationDictionary,
@@ -64,7 +65,11 @@ export function registerDictionaryRoutes(api: OpenAPIHono) {
     (c) =>
       projectOperation(c, c.req.valid("param").id, async (folder) =>
         c.json(
-          { entries: await writePronunciationDictionary(folder, c.req.valid("json").entries) },
+          {
+            entries: await withProjectFileMutation(folder, () =>
+              writePronunciationDictionary(folder, c.req.valid("json").entries),
+            ),
+          },
           200,
         ),
       ),

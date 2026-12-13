@@ -1,3 +1,4 @@
+import { withProjectFileMutation } from "../projects/file-transaction";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, parse } from "node:path";
@@ -148,7 +149,7 @@ export async function copyMaterial(
 ) {
   const { asset, bytes } = await readMaterial(root, collectionId, assetId);
   const path = `assets/library/${collectionId}/${asset.id}/${asset.filename}`;
-  if (!(await writeProjectFile(project, path, bytes)))
+  if (!(await withProjectFileMutation(project, () => writeProjectFile(project, path, bytes))))
     throw new Error("Копия материала уже обновляется.");
   if (asset.kind === "style") {
     const current = await readBriefField(project, "design");

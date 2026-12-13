@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -239,6 +240,39 @@ test("the timeline addresses unnamed clips and writes a lane move together with 
     expect(
       (await api.request(path, json("PUT", { revision: project.revision, changes }))).status,
     ).toBe(409);
+  } finally {
+    await rm(folder, { force: true, recursive: true });
+  }
+});
+
+test("saving the narrator text waits for project publication and checks its version after", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-brief-transaction-"));
+  const textFile = join(folder, "narration.md");
+  try {
+    const { projectId } = await (
+      await api.request("/projects/open", json("POST", { folder }))
+    ).json();
+    const path = `/projects/${projectId}/brief/narration`;
+    const initial = await (await api.request(path)).json();
+    const transaction = new Database(join(folder, ".bestgen-file-transaction.lock"));
+    transaction.run("BEGIN IMMEDIATE");
+    let responded = false;
+    const save = api
+      .request(path, json("PUT", { ...initial, text: "Старая правка автора" }))
+      .then((response) => {
+        responded = true;
+        return response;
+      });
+    try {
+      await Bun.sleep(100);
+      expect(responded).toBe(false);
+      await writeFile(textFile, "Опубликованная правка");
+    } finally {
+      transaction.close();
+      await save;
+    }
+    expect((await save).status).toBe(409);
+    expect(await readFile(textFile, "utf8")).toBe("Опубликованная правка");
   } finally {
     await rm(folder, { force: true, recursive: true });
   }

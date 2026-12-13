@@ -4,7 +4,11 @@ import { projectPath, writeProjectFile } from "../../projects/project-files";
 import { narrationSelection } from "../providers/settings/studio";
 import { digest } from "./digests";
 import { narrationTurnPaths } from "./editable-state";
-import { fileContents, isEditableProjectPath } from "../../projects/file-transaction";
+import {
+  fileContents,
+  isEditableProjectPath,
+  withProjectFileMutation,
+} from "../../projects/file-transaction";
 import { turnIdentity, type TurnIdentity } from "../../agent-turns/turn-receipt";
 export const pendingNarrationPath = ".bestgen-narration-pending.json";
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
@@ -67,19 +71,17 @@ export async function loadPendingNarration(folder: string, source: string) {
 
 export async function savePendingNarration(folder: string, pending: PendingNarration) {
   if (
-    !(await writeProjectFile(
-      folder,
-      pendingNarrationPath,
-      JSON.stringify(pending),
-      undefined,
-      true,
+    !(await withProjectFileMutation(folder, () =>
+      writeProjectFile(folder, pendingNarrationPath, JSON.stringify(pending), undefined, true),
     ))
   )
     throw new Error("Не удалось сохранить состояние синхронизации озвучки.");
 }
 
 export async function clearPendingNarration(folder: string) {
-  await rm(projectPath(folder, pendingNarrationPath), { force: true });
+  await withProjectFileMutation(folder, () =>
+    rm(projectPath(folder, pendingNarrationPath), { force: true }),
+  );
 }
 
 export async function pendingTurnChange(

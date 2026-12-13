@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { withProjectFileMutation } from "../../projects/file-transaction";
 import { inspectFragment, type FragmentTakeAudio } from "../persistence/takes";
 import { readNarrationVariantId, requireNarrationLock } from "../persistence/variant";
 import {
@@ -88,8 +89,10 @@ export async function chooseNarrationTake(
 ) {
   const lock = requireNarrationLock(variant);
   try {
-    const { fragment, take } = await fragmentTake(folder, fragmentId, takeId, variant);
-    await selectNarrationTake(folder, fragment, take);
+    await withProjectFileMutation(folder, async () => {
+      const { fragment, take } = await fragmentTake(folder, fragmentId, takeId, variant);
+      await selectNarrationTake(folder, fragment, take);
+    });
     return await listNarrationFragments(folder, variant);
   } finally {
     lock.unlock();

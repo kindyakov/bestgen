@@ -1,3 +1,4 @@
+import { withProjectFileMutation } from "../projects/file-transaction";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
 import { readFile } from "node:fs/promises";
@@ -136,7 +137,11 @@ export function registerTimelineRoutes(api: OpenAPIHono) {
         });
       }
       const savingAt = performance.now();
-      if (!(await writeProjectFile(project.folder, "index.html", updated, source)))
+      if (
+        !(await withProjectFileMutation(project.folder, () =>
+          writeProjectFile(project.folder, "index.html", updated, source),
+        ))
+      )
         return c.json({ message: "Файл композиции изменился во время сохранения." }, 409);
       return c.json(await openSavedProject(project.folder, "timeline", savingAt));
     } catch {

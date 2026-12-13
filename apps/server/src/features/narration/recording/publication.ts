@@ -2,7 +2,11 @@ import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { narrationCueEvents, withNarration } from "@bestgen/hyperframes/editing";
 import type { TurnIdentity } from "../../agent-turns/turn-receipt";
-import { fileContents, type ProjectFileChange } from "../../projects/file-transaction";
+import {
+  fileContents,
+  withProjectFileMutation,
+  type ProjectFileChange,
+} from "../../projects/file-transaction";
 import { copyProjectFile, projectPath, writeProjectFile } from "../../projects/project-files";
 import { readBriefField } from "../../video-brief/brief.service";
 import { NarrationTimingIssue } from "../timing/assembly";
@@ -36,9 +40,17 @@ export function readComposition(folder: string) {
   return readFile(join(folder, "index.html"), "utf8");
 }
 
-export async function publishCompositionAudio(folder: string, source: string, updated: string) {
-  if (!(await writeProjectFile(folder, "index.html", updated, source, true)))
-    throw new Error("Композиция изменилась во время подключения записи. Повторите операцию.");
+export async function publishCompositionAudio(
+  folder: string,
+  source: string,
+  updated: string,
+  beforePublish?: () => Promise<void>,
+) {
+  return withProjectFileMutation(folder, async () => {
+    await beforePublish?.();
+    if (!(await writeProjectFile(folder, "index.html", updated, source, true)))
+      throw new Error("Композиция изменилась во время подключения записи. Повторите операцию.");
+  });
 }
 
 export const narrationAudioPath = /^assets\/narration\/([a-f0-9]{64})\.(mp3|wav)$/;
@@ -136,15 +148,15 @@ export async function publishNarration({
       signal,
       allowRecognition,
       words,
-      publish: async (updated, timing) => {
-        await verify();
-        await stageTiming(folder, timing);
-        await publishCompositionAudio(folder, source, updated);
-      },
+      publish: (updated, timing) =>
+        publishCompositionAudio(folder, source, updated, async () => {
+          await verify();
+          await stageTiming(folder, timing);
+          signal.throwIfAborted();
+        }),
       timingFolder: folder,
     });
   } else {
-    await verify();
     await publishCompositionAudio(
       folder,
       source,
@@ -155,6 +167,7 @@ export async function publishNarration({
         undefined,
         narrationRecording(filename, duration, settings, jobId),
       ),
+      verify,
     );
   }
   if (!draft) await clearPendingNarration(variant).catch(() => undefined);
@@ -325,13 +338,18 @@ export async function retryNarrationTiming(
       allowRecognition: true,
       saveTiming: !pending.draft,
       publish: async (updated, timing) => {
-        await ensureNarrationInputs(folder, source, pending.textVersion);
-        signal?.throwIfAborted();
         if (!pending.draft) {
-          await stageTiming(folder, timing);
-          await publishCompositionAudio(folder, source, updated);
+          await publishCompositionAudio(folder, source, updated, async () => {
+            await ensureNarrationInputs(folder, source, pending.textVersion);
+            await options?.verify(pending);
+            signal?.throwIfAborted();
+            await stageTiming(folder, timing);
+            signal?.throwIfAborted();
+          });
           return;
         }
+        await ensureNarrationInputs(folder, source, pending.textVersion);
+        signal?.throwIfAborted();
         const index = {
           path: "index.html",
           before: Buffer.from(source).toString("base64"),
