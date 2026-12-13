@@ -1,4 +1,6 @@
-import { timingForTakes } from "../timing/assembly";
+import { NarrationTimingIssue, timingForTakes } from "../timing/assembly";
+import { recognitionProviderNames, unknownRecognitionProvider } from "../timing/take-recognition";
+import { readSpeechWords } from "../timing/word-cache";
 import { inspectFragment, type FragmentTakeAudio } from "../persistence/takes";
 import { spokenNarrationText } from "../fragments/script";
 import type { PendingNarration } from "../persistence/pending";
@@ -18,13 +20,7 @@ export async function publishedNarrationParts(folder: string, source: string) {
   }));
 }
 
-export async function jobSpeechWords(
-  folder: string,
-  job: StoredJob,
-  recognize: boolean,
-  signal?: AbortSignal,
-) {
-  if (!job.assembled?.timing?.length) return;
+async function jobTakes(folder: string, job: StoredJob) {
   const options = fragmentOptions(folder, job);
   const takes: FragmentTakeAudio[] = [];
   for (const fragment of job.plan.fragments) {
@@ -33,10 +29,59 @@ export async function jobSpeechWords(
     if (!source) return;
     takes.push(source);
   }
-  const settings = recognize
-    ? await speechProvider(job.selection.provider, job.selection)
-    : undefined;
-  return timingForTakes(takes, job.assembled.timing, settings, signal);
+  return takes;
+}
+
+export async function jobSpeechWords(
+  folder: string,
+  job: StoredJob,
+  recognize: boolean,
+  signal?: AbortSignal,
+) {
+  const ranges = job.assembled?.timing;
+  const takes = ranges?.length ? await jobTakes(folder, job) : undefined;
+  if (!takes || !ranges) {
+    if (recognize) throw new NarrationTimingIssue(unknownRecognitionProvider, false);
+    return;
+  }
+  return timingForTakes(takes, ranges, recognize, signal);
+}
+
+export async function jobRecognitionProviders(folder: string, job: StoredJob) {
+  const options = fragmentOptions(folder, job);
+  const providers = new Set<StoredJob["selection"]["provider"]>();
+  for (const fragment of job.plan.fragments) {
+    if (job.pauseIssue && !job.timingIssue && !fragment.pauses?.some(({ at }) => !at)) continue;
+    const { source } =
+      (await inspectFragment(options, fragment, false).catch(() => undefined)) ?? {};
+    if (source?.provider && !(await readSpeechWords(source.path))) providers.add(source.provider);
+  }
+  return recognitionProviderNames(providers);
+}
+
+export async function recordingRecognitionStatus(folder: string, id: string) {
+  const job = await loadJob(folder, id);
+  const ranges = job?.assembled?.timing;
+  const takes =
+    job && ranges?.length ? await jobTakes(folder, job).catch(() => undefined) : undefined;
+  if (!takes || !ranges) return { canTranscribe: false };
+  const relevant = new Set(ranges.map(({ sourceIndex }) => sourceIndex));
+  const uncached = (
+    await Promise.all(
+      takes.map(async (take, index) =>
+        relevant.has(index) && !(await readSpeechWords(take.path)) ? take : undefined,
+      ),
+    )
+  ).filter((take) => take !== undefined);
+  const providers = uncached.flatMap(({ provider }) => (provider ? [provider] : []));
+  const settings = await Promise.all(
+    [...new Set(providers)].map((provider) => speechProvider(provider)),
+  );
+  return {
+    recognitionProviders: recognitionProviderNames(providers),
+    canTranscribe:
+      providers.length === uncached.length && settings.every(({ token }) => Boolean(token)),
+  };
 }
 
 export async function publishedNarrationWords(
@@ -49,6 +94,7 @@ export async function publishedNarrationWords(
   const id = pending?.jobId ?? compositionJob(source);
   const job = id && (await loadJob(folder, id));
   if (job) return jobSpeechWords(folder, job, recognize, signal);
+  if (id && recognize) throw new NarrationTimingIssue(unknownRecognitionProvider, false);
 }
 
 export function retryNarrationTiming(

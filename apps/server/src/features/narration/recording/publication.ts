@@ -255,25 +255,29 @@ async function resolvePendingWords(
   const path = await savedNarrationPath(folder, pending.file);
   const cached = await readSpeechWords(path);
   if (cached) return cached;
-  const settings = await speechProvider(pending.settings?.provider ?? "gemini", pending.settings);
   try {
     const assembled = await words?.();
     if (assembled) return await storeSpeechWords(path, assembled);
-    if (allowRecognition && settings.token) {
-      return await recognizeSpeechWords(path, (audio) =>
-        speechWords(audio, fetch, settings, signal),
+    if (!pending.jobId) {
+      const settings = await speechProvider(
+        pending.settings?.provider ?? "gemini",
+        pending.settings,
       );
+      if (!settings.token)
+        throw new NarrationTimingIssue(
+          `Укажите API-ключ ${settings.adapter.name} в настройках озвучки.`,
+          false,
+        );
+      if (allowRecognition)
+        return await recognizeSpeechWords(path, (audio) =>
+          speechWords(audio, fetch, settings, signal),
+        );
     }
   } catch (error) {
     if (error instanceof NarrationTimingIssue) throw error;
     const reason = error instanceof Error ? error.message : "Не удалось получить метки слов.";
-    throw new NarrationTimingIssue(reason, Boolean(settings.token));
+    throw new NarrationTimingIssue(reason, true);
   }
-  if (!settings.token)
-    throw new NarrationTimingIssue(
-      `Укажите API-ключ ${settings.adapter.name} в настройках озвучки.`,
-      false,
-    );
   throw new NarrationTimingIssue(
     "Для синхронизации нужны метки слов. Распознавание записи может расходовать квоту.",
     true,

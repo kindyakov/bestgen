@@ -370,3 +370,92 @@ test("reassembles a saved take with an exact internal pause after explicit recog
     transport.mockRestore();
   }
 });
+
+test("recognizes a selected Gemini take with Gemini after switching to RouterAI", async () => {
+  const recognition: string[] = [];
+  const routerKey = process.env.ROUTERAI_API_KEY;
+  process.env.ROUTERAI_API_KEY = "fixture-router-key";
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        const request = new Request(input, init);
+        if (request.url.includes("routerai.ru")) {
+          recognition.push("RouterAI");
+          return Response.json({ words: [{ word: "дальше", start: 0.1, end: 0.2 }] });
+        }
+        const payload = await request.json();
+        if (payload.model === "gemini-transcribe-1") {
+          recognition.push("Google Gemini");
+          return wordsResponse(["Слово", "дальше"]);
+        }
+        return speechResponse();
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  try {
+    await withNarrationFixture(async ({ folder, path }) => {
+      const text = join(folder, "narration.md");
+      const fragments = path.replace(/jobs$/, "fragments");
+      await Bun.write(text, "Слово дальше.");
+      const initial = await (await post(path, {})).json();
+      await waitForJob(path, initial.id, "completed");
+      const {
+        fragments: [original],
+      } = await (await api.request(fragments)).json();
+
+      const settings = await api.request(path.replace(/jobs$/, "settings"), {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          mode: "custom",
+          settings: { provider: "routerai", model: "x-ai/grok-voice-tts-1.0", voice: "eve" },
+        }),
+      });
+      expect(settings.status).toBe(200);
+      const {
+        fragments: [changed],
+      } = await (await api.request(fragments)).json();
+      const selected = await api.request(`${fragments}/${changed.id}/selection`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ take: original.activeTake }),
+      });
+      expect(selected.status).toBe(200);
+      const markup = join(folder, "index.html");
+      await Bun.write(
+        markup,
+        (await Bun.file(markup).text()).replace(
+          "</main>",
+          '<section class="clip" data-start="0.5" data-duration="0.5" data-track-index="1" data-bestgen-cue="дальше"></section></main>',
+        ),
+      );
+
+      const job = await (await post(`${fragments}/assemble`, {})).json();
+      await waitForJob(path, job.id, "failed");
+      expect(recognition).toEqual([]);
+      const view = await (await api.request(path)).json();
+      expect(view.jobs.find((entry: { id: string }) => entry.id === job.id)).toMatchObject({
+        recognitionProviders: ["Google Gemini"],
+      });
+      const recording = await (await api.request(path.replace(/jobs$/, "pending"))).json();
+      expect(recording.pending).toMatchObject({ recognitionProviders: ["Google Gemini"] });
+      delete process.env.GEMINI_API_KEY;
+      const denied = await post(path.replace(/jobs$/, "retry-timing"), {});
+      expect(denied.status).toBe(422);
+      expect(recognition).toEqual([]);
+      expect(await denied.text()).toContain("Google Gemini");
+
+      process.env.GEMINI_API_KEY = "fixture-narration-key";
+      const synced = await post(path.replace(/jobs$/, "retry-timing"), {});
+      expect(synced.status).toBe(200);
+      expect(recognition).toEqual(["Google Gemini"]);
+      expect((await post(path.replace(/jobs$/, "transcribe"), { mode: "words" })).status).toBe(200);
+      expect(transport).toHaveBeenCalledTimes(2);
+    });
+  } finally {
+    transport.mockRestore();
+    if (routerKey === undefined) delete process.env.ROUTERAI_API_KEY;
+    else process.env.ROUTERAI_API_KEY = routerKey;
+  }
+});

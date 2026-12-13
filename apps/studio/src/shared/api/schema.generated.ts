@@ -4182,9 +4182,11 @@ export interface paths {
                 message: string;
                 /** Format: uuid */
                 jobId?: string;
+                recognitionProviders?: string[];
               } | null;
               canTranscribe: boolean;
               hasTranscript: boolean;
+              recognitionProviders?: string[];
               source?: string;
             };
           };
@@ -5744,6 +5746,8 @@ export interface components {
         message: string;
         canRecognize: boolean;
       };
+      recognitionProviders?: string[];
+      deletionBlocked?: string;
       cancelling?: boolean;
     };
     NarrationJobInput: {

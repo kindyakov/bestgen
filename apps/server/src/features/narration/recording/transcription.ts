@@ -1,6 +1,12 @@
 import { narrationMedia } from "@bestgen/hyperframes/editing";
 import { readBriefField } from "../../video-brief/brief.service";
-import { publishedNarrationParts, publishedNarrationWords } from "./job-timing";
+import {
+  publishedNarrationParts,
+  publishedNarrationWords,
+  recordingRecognitionStatus,
+} from "./job-timing";
+import { compositionJob } from "../persistence/jobs";
+import { unknownRecognitionProvider } from "../timing/take-recognition";
 import { loadPendingNarration, savedNarrationPath } from "../persistence/pending";
 import { narrationScript, spokenNarrationText } from "../fragments/script";
 import { narrationDiscrepancies } from "../timing/discrepancies";
@@ -18,33 +24,56 @@ async function narrationForTranscription(folder: string, variant: string) {
   const source =
     active && /^assets\/narration\/[\w.-]+\.(wav|mp3)$/i.test(active) ? active : pending?.file;
   const selection = source === active ? recordingSpeechSelection(composition) : pending?.settings;
-  const settings = selection
-    ? await speechProvider(selection.provider, selection)
-    : await variantSpeechProvider(folder);
+  const jobId = source === active ? compositionJob(composition) : pending?.jobId;
+  const settings = jobId
+    ? undefined
+    : selection
+      ? await speechProvider(selection.provider, selection)
+      : await variantSpeechProvider(folder);
   return {
     pending,
     source,
     settings,
     composition,
     selectedPending: source === active ? null : pending,
+    jobId,
   };
 }
 
 export async function pendingNarration(folder: string, variant = folder) {
-  const { pending, source, settings, composition, selectedPending } =
+  const { pending, source, settings, composition, selectedPending, jobId } =
     await narrationForTranscription(folder, variant);
   const path =
     source &&
     (await savedNarrationPath(selectedPending ? variant : folder, source).catch(() => undefined));
-  const canTranscribe = Boolean(settings.token && path);
+  const activeStatus = jobId
+    ? await recordingRecognitionStatus(variant, jobId)
+    : {
+        canTranscribe: Boolean(settings?.token),
+        recognitionProviders: settings ? [settings.adapter.name] : undefined,
+      };
+  const pendingStatus =
+    pending &&
+    (pending.jobId
+      ? pending.jobId === jobId
+        ? activeStatus
+        : await recordingRecognitionStatus(variant, pending.jobId)
+      : {
+          recognitionProviders: [
+            (await speechProvider(pending.settings?.provider ?? "gemini", pending.settings)).adapter
+              .name,
+          ],
+        });
   return {
     pending: pending && {
       file: pending.file,
       duration: pending.duration,
       message: pending.message,
       jobId: pending.jobId,
+      recognitionProviders: pendingStatus?.recognitionProviders,
     },
-    canTranscribe,
+    canTranscribe: Boolean(path && activeStatus.canTranscribe),
+    recognitionProviders: path ? activeStatus.recognitionProviders : undefined,
     hasTranscript: Boolean(
       path &&
       ((await readSpeechWords(path)) ??
@@ -82,6 +111,7 @@ export async function transcribeNarration(
         words = await storeSpeechWords(path, assembled);
       } else {
         if (!allowRecognition) throw new Error("Распознавание записи может расходовать квоту.");
+        if (!settings) throw new Error(unknownRecognitionProvider);
         words = await recognizeSpeechWords(path, (audio) =>
           speechWords(audio, fetch, settings, signal, /\.mp3$/i.test(path) ? "mp3" : "wav"),
         );

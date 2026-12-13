@@ -25,6 +25,7 @@ import {
   findAssembledAudio,
 } from "../persistence/jobs";
 import { jobView } from "./view";
+import { jobRecognitionProviders } from "../recording/job-timing";
 import { prepareJob, verifyAgainstSnapshot } from "./input";
 
 const startingJobs = new Map<string, Promise<NarrationJob>>();
@@ -68,7 +69,12 @@ export async function listNarrationJobs(folder: string) {
     if (lock) jobs = await savedJobs(folder);
     const current = compositionJob(await readComposition(folder));
     const views = await Promise.all(
-      jobs.map((job) => jobViewOnDisk(folder, job, current, Boolean(lock))),
+      jobs.map(async (job) => {
+        const view = await jobViewOnDisk(folder, job, current, Boolean(lock));
+        if (view.pauseIssue || view.timingIssue)
+          view.recognitionProviders = await jobRecognitionProviders(folder, job);
+        return view;
+      }),
     );
     return { jobs: views, active: views.find((job) => inProgress.has(job.status))?.id };
   } finally {

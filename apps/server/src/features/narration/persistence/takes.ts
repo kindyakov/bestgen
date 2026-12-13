@@ -48,7 +48,10 @@ export type FragmentAudio = {
   duration: number;
   size: number;
 };
-export type FragmentTakeAudio = FragmentAudio & { take: NarrationTakeReference };
+export type FragmentTakeAudio = FragmentAudio & {
+  take: NarrationTakeReference;
+  provider?: Snapshot["provider"];
+};
 export type SavedNarrationTake = Snapshot &
   z.infer<typeof fragmentSnapshot> & {
     reference: NarrationTakeReference;
@@ -141,6 +144,7 @@ class FragmentAttempt {
       duration,
       size,
       take: { fragmentId: this.record.fragmentId, id: this.id },
+      provider: voiceSnapshot.safeParse(this.record.voice).data?.provider,
     };
   }
 

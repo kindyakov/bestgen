@@ -2,7 +2,8 @@ import { basename } from "node:path";
 import { readBriefField } from "../../video-brief/brief.service";
 import { geminiDialogue } from "../providers/adapters/gemini";
 import { NarrationTimingIssue } from "../timing/assembly";
-import { speechWords } from "../timing/cues";
+import { recognizeTakeWords } from "../timing/take-recognition";
+import type { FragmentTakeAudio } from "../persistence/takes";
 import {
   assembleNarrationFragments,
   inspectNarrationFragments,
@@ -42,10 +43,9 @@ export async function generateJobAudio(
 ) {
   const { job, signal } = active;
   const options = fragmentOptions(variant, job);
-  const settings =
-    job.localOnly && !allowPauseRecognition
-      ? undefined
-      : await speechProvider(job.selection.provider, job.selection);
+  const settings = job.localOnly
+    ? undefined
+    : await speechProvider(job.selection.provider, job.selection);
   const progress = await inspectNarrationFragments(options);
   if (settings && !job.localOnly && progress.ready < progress.total)
     ensureSynthesisAvailable(settings);
@@ -58,11 +58,9 @@ export async function generateJobAudio(
     requestedDuration: job.requestedDuration,
     speed: job.speed,
     approvedSpeed: job.approvedSpeed,
-    recognize:
-      allowPauseRecognition && settings?.token
-        ? (audio: Uint8Array<ArrayBuffer>, extension: "mp3" | "wav") =>
-            speechWords(audio, fetcher, settings, signal, extension)
-        : undefined,
+    recognize: allowPauseRecognition
+      ? (take: FragmentTakeAudio) => recognizeTakeWords(take, fetcher, signal)
+      : undefined,
     sourceOnly,
   };
   if (job.localOnly) return assembleNarrationFragments(assembly);

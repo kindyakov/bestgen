@@ -1,16 +1,14 @@
 import type { NarrationFragment } from "../fragments/plan";
-import type { FragmentAudio } from "../persistence/takes";
+import type { FragmentAudio, FragmentTakeAudio } from "../persistence/takes";
 import { narrationRecordingLimit } from "../persistence/pending";
 import { spokenNarrationText } from "../fragments/script";
-import { readSpeechWords, recognizeSpeechWords } from "./word-cache";
+import { readSpeechWords } from "./word-cache";
+import { TakeRecognitionUnavailable } from "./take-recognition";
 import type { TimedWord } from "../providers/adapters/contract";
 import { speechTokens } from "./cues";
-type Recognize = (
-  bytes: Uint8Array<ArrayBuffer>,
-  extension: FragmentAudio["extension"],
-) => Promise<TimedWord[]>;
+export type RecognizeTake = (take: FragmentTakeAudio) => Promise<TimedWord[]>;
 type AudioPause = { at: number; duration: number };
-type Source = { fragment: NarrationFragment; source: FragmentAudio };
+type Source = { fragment: NarrationFragment; source: FragmentTakeAudio };
 
 export class NarrationPauseIssue extends Error {
   constructor(
@@ -24,7 +22,7 @@ export class NarrationPauseIssue extends Error {
 const unmatched =
   "Не удалось однозначно определить границу слов для точной паузы. Запись сохранена.";
 
-async function takeWords(source: FragmentAudio, recognize?: Recognize) {
+async function takeWords(source: FragmentTakeAudio, recognize?: RecognizeTake) {
   const stored = await readSpeechWords(source.path);
   if (stored) return stored;
   if (!recognize)
@@ -38,9 +36,10 @@ async function takeWords(source: FragmentAudio, recognize?: Recognize) {
       false,
     );
   try {
-    return await recognizeSpeechWords(source.path, (bytes) => recognize(bytes, source.extension));
+    return await recognize(source);
   } catch (error) {
-    if (error instanceof NarrationPauseIssue) throw error;
+    if (error instanceof TakeRecognitionUnavailable)
+      throw new NarrationPauseIssue(error.message, false);
     throw new NarrationPauseIssue(
       "Не удалось получить метки слов. Дубль сохранён, распознавание можно повторить.",
       true,
@@ -71,7 +70,7 @@ function spokenBoundary(expected: string[], words: TimedWord[], after: number, d
   return previous.end;
 }
 
-export async function locateNarrationPauses(sources: Source[], recognize?: Recognize) {
+export async function locateNarrationPauses(sources: Source[], recognize?: RecognizeTake) {
   const output: (FragmentAudio & { pauses?: AudioPause[] })[] = [];
   for (const { fragment, source } of sources) {
     if (!fragment.pauses?.length) {

@@ -58,10 +58,12 @@ export function registerRecordingRoutes(api: OpenAPIHono) {
         duration: z.number(),
         message: z.string(),
         jobId: z.uuid().optional(),
+        recognitionProviders: z.array(z.string()).optional(),
       })
       .nullable(),
     canTranscribe: z.boolean(),
     hasTranscript: z.boolean(),
+    recognitionProviders: z.array(z.string()).optional(),
     source: z.string().optional(),
   });
   const transcriptionResponse = z.object({

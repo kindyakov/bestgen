@@ -56,6 +56,8 @@ export const narrationJobOutput = z
     fit: fit.optional(),
     pauseIssue: pauseIssue.optional(),
     timingIssue: pauseIssue.optional(),
+    recognitionProviders: z.array(z.string()).optional(),
+    deletionBlocked: z.string().optional(),
     cancelling: z.boolean().optional(),
   })
   .openapi("NarrationJob");

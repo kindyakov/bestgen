@@ -8,9 +8,9 @@ import {
   type FragmentTakeAudio,
 } from "../persistence/takes";
 import { assembleFragmentAudio } from "../audio/assembly";
-import { locateNarrationPauses, NarrationPauseIssue } from "../timing/pauses";
+import { locateNarrationPauses, NarrationPauseIssue, type RecognizeTake } from "../timing/pauses";
 import { scheduleNarrationRequest, slowNarrationProvider } from "../providers/queue";
-import type { SpeechAudio, TimedWord } from "../providers/adapters/contract";
+import type { SpeechAudio } from "../providers/adapters/contract";
 type FragmentJob = FragmentStore & { jobDirectory: string; plan: NarrationFragmentPlan };
 type LocalAssembly = {
   readyOnly?: boolean;
@@ -19,10 +19,7 @@ type LocalAssembly = {
   approvedSpeed?: number;
   signal?: AbortSignal;
   sourceOnly?: boolean;
-  recognize?: (
-    audio: Uint8Array<ArrayBuffer>,
-    extension: FragmentAudio["extension"],
-  ) => Promise<TimedWord[]>;
+  recognize?: RecognizeTake;
 };
 type AssemblyOptions = FragmentJob & LocalAssembly;
 

@@ -1,9 +1,8 @@
 import { z } from "zod";
 import type { FragmentTakeAudio } from "../persistence/takes";
-import { readSpeechWords, recognizeSpeechWords } from "./word-cache";
+import { readSpeechWords } from "./word-cache";
 import type { TimedWord } from "../providers/adapters/contract";
-import type { speechProvider } from "../providers/settings/studio";
-import { speechWords } from "./cues";
+import { recognizeTakeWords, TakeRecognitionUnavailable } from "./take-recognition";
 export const assemblyTiming = z.object({
   sourceIndex: z.number().int().nonnegative(),
   start: z.number().nonnegative(),
@@ -25,7 +24,7 @@ export class NarrationTimingIssue extends Error {
 export async function timingForTakes(
   takes: FragmentTakeAudio[],
   ranges: AssemblyTiming[],
-  settings?: Awaited<ReturnType<typeof speechProvider>>,
+  recognize: boolean,
   signal?: AbortSignal,
 ) {
   const words: TimedWord[] = [];
@@ -35,16 +34,14 @@ export async function timingForTakes(
     if (!activeRanges.length) continue;
     let recognized = await readSpeechWords(source.path);
     if (!recognized) {
-      if (!settings) return;
-      const { token, adapter } = settings;
-      if (!token)
-        throw new NarrationTimingIssue(
-          `Укажите API-ключ ${adapter.name} в настройках озвучки.`,
-          false,
-        );
-      recognized = await recognizeSpeechWords(source.path, (audio) =>
-        speechWords(audio, fetch, settings, signal, source.extension),
-      );
+      if (!recognize) return;
+      try {
+        recognized = await recognizeTakeWords(source, fetch, signal);
+      } catch (error) {
+        if (error instanceof TakeRecognitionUnavailable)
+          throw new NarrationTimingIssue(error.message, false);
+        throw error;
+      }
     }
     for (const entry of recognized) {
       const segment = activeRanges.find(({ start, end }) => entry.start < end && entry.end > start);
