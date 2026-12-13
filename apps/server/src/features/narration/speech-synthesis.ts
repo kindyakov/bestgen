@@ -2,6 +2,10 @@ import { speechModelFor, speechProvider } from "./speech-provider";
 import { effectiveSpeechSelection } from "./variant-narration";
 
 type Settings = Awaited<ReturnType<typeof speechProvider>>;
+type SynthesisInstructions = {
+  instructions?: string;
+  instructionField?: "speech_metadata.style" | "instructions";
+};
 
 export function ensureSynthesisAvailable({ adapter, token, voice }: Settings) {
   if (!token) throw new Error(`Укажите API-ключ ${adapter.name} в настройках озвучки.`);
@@ -9,22 +13,28 @@ export function ensureSynthesisAvailable({ adapter, token, voice }: Settings) {
   return token;
 }
 
-export async function synthesizeSpeech(
-  text: string,
-  fetcher: typeof fetch = fetch,
-  settings?: Settings,
-  signal?: AbortSignal,
-) {
-  const resolved = settings ?? (await speechProvider());
-  const { adapter, model, voice } = resolved;
-  const token = ensureSynthesisAvailable(resolved);
-  const { instructions } = effectiveSpeechSelection(resolved);
-  const parameters = speechModelFor(resolved)?.capabilities.parameters;
+export function synthesisInstructions(settings: Settings): SynthesisInstructions {
+  const { instructions } = effectiveSpeechSelection(settings);
+  const parameters = speechModelFor(settings)?.capabilities.parameters;
   const instructionField = parameters?.includes("speech_metadata.style")
     ? "speech_metadata.style"
     : parameters?.includes("instructions")
       ? "instructions"
       : undefined;
+  return { instructions, instructionField: instructions ? instructionField : undefined };
+}
+
+export async function synthesizeSpeech(
+  text: string,
+  fetcher: typeof fetch = fetch,
+  settings?: Settings,
+  signal?: AbortSignal,
+  snapshot?: SynthesisInstructions,
+) {
+  const resolved = settings ?? (await speechProvider());
+  const { adapter, model, voice } = resolved;
+  const token = ensureSynthesisAvailable(resolved);
+  const { instructions, instructionField } = snapshot ?? synthesisInstructions(resolved);
   return adapter.synthesize({
     token,
     text,

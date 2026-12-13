@@ -151,7 +151,7 @@ export async function publishNarration({
     );
   }
   if (!draft) await clearPendingNarration(folder).catch(() => undefined);
-  return draft ? filename : undefined;
+  return filename;
 }
 
 async function ensureNarrationInputs(folder: string, source: string, version: string) {

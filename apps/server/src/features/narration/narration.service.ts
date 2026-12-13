@@ -3,11 +3,7 @@ import { join } from "node:path";
 import { narrationMedia, withNarration } from "@bestgen/hyperframes/editing";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { geminiTranscribe } from "./gemini-speech";
-import {
-  inspectNarrationFragments,
-  planNarrationFragments,
-  runNarrationFragments,
-} from "./narration-fragments";
+import { createNarrationClip } from "./narration-jobs";
 import {
   digest,
   loadPendingNarration,
@@ -16,7 +12,6 @@ import {
 } from "./narration-pending";
 import {
   defaultSpeechVoice,
-  speechProvider,
   speechProviderForSettings,
   type NarrationSettingsInput,
 } from "./speech-provider";
@@ -25,18 +20,10 @@ import {
   requireNarrationLock,
   trackNarrationStorage,
 } from "./narration-storage";
-import { ensureSynthesisAvailable, synthesizeSpeech } from "./speech-synthesis";
-import {
-  effectiveSpeechSelection,
-  narrationRecording,
-  variantSpeechProvider,
-} from "./variant-narration";
+import { synthesizeSpeech } from "./speech-synthesis";
+import { narrationRecording, variantSpeechProvider } from "./variant-narration";
 
-import {
-  publishCompositionAudio,
-  readComposition,
-  stageNarrationAudio,
-} from "./narration-publication";
+import { publishCompositionAudio, readComposition } from "./narration-publication";
 
 export { retryNarrationTiming } from "./narration-publication";
 export { createNarration } from "./narration-jobs";
@@ -151,33 +138,17 @@ export async function createVoiceClips(
       };
       signal.throwIfAborted();
       try {
-        const plan = planNarrationFragments({
-          ...effectiveSpeechSelection(selected),
-          text,
-          pronunciation,
-        });
-        const options = {
-          takesDirectory: lock.takesDirectory,
-          variantId: lock.variantId,
-          jobDirectory: join(lock.root, "clips", plan.hash),
-          plan,
-        };
-        const { ready, total } = await inspectNarrationFragments(options);
-        if (ready < total) ensureSynthesisAvailable(selected);
-        const audio = await runNarrationFragments({
-          ...options,
-          sourceOnly: true,
-          signal,
-          synthesize: ({ synthesisText }, requestSignal) =>
-            synthesizeSpeech(synthesisText, fetcher, selected, requestSignal),
-        });
-        signal.throwIfAborted();
-        const file = await stageNarrationAudio(
+        const { file, duration } = await createNarrationClip({
           folder,
-          audio.path,
-          audio.source?.extension ?? "wav",
-        );
-        results.push({ id, file, duration: audio.duration, model, voice });
+          variant: variantFolder,
+          lock,
+          text,
+          settings: selected,
+          pronunciation,
+          signal,
+          fetcher,
+        });
+        results.push({ id, file, duration, model, voice });
       } catch (error) {
         signal.throwIfAborted();
         results.push({
