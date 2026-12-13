@@ -46,6 +46,10 @@ export async function checkSynchronization({ page, open, act, approve }: Narrati
   await page.locator("text/Распознанный текст и границы слов").click();
   await page.waitForSelector("text/Привет!");
   await page.waitForSelector("text/0.14 – 1.75 с");
+
+  await open('data-controls="true" data-updated="variant" data-marks="cached"');
+  await page.waitForSelector("text/Используем готовые метки.");
+  assert.deepEqual(await act("Проверить текст"), { ok: true, requests: [{ mode: "words" }] });
 }
 export async function checkJobRecovery({ page, open, act, approve }: NarrationPage) {
   await open('data-controls="true" data-job="uncertain"');

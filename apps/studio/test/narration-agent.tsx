@@ -171,7 +171,14 @@ Object.assign(window, {
         kind: state.kind,
         status: state.job,
         deletionBlocked: state.protected ? "Сборка нужна для текущей дорожки." : undefined,
-        recognitionProviders: state.issue === "pause" ? ["RouterAI"] : ["Google Gemini", "PolzaAI"],
+        recognitionProviders:
+          state.marks === "cached"
+            ? []
+            : state.marks === "unknown"
+              ? undefined
+              : state.issue === "pause"
+                ? ["RouterAI"]
+                : ["Google Gemini", "PolzaAI"],
         fit:
           state.issue === "fit" && state.job === "failed"
             ? { requiredSpeed: 95 / 60, targetDuration: 60, limit: 1.15 }
@@ -251,7 +258,7 @@ Object.assign(window, {
                   recognitionProviders: ["Google Gemini"],
                 },
         canTranscribe: Boolean(document.body.dataset.updated),
-        recognitionProviders: ["PolzaAI"],
+        recognitionProviders: document.body.dataset.marks === "cached" ? [] : ["PolzaAI"],
         hasTranscript: Boolean(document.body.dataset.fragments),
         source: "assets/active.wav",
       });

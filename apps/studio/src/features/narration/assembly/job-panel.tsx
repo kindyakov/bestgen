@@ -34,6 +34,7 @@ export function JobPanel({
     if (active || job.deletionBlocked) setDeleting(false);
   }, [active, job.deletionBlocked]);
   const notice = recognitionNotice(job.recognitionProviders);
+  const cached = job.recognitionProviders?.length === 0;
   const stage = active && job.cancelling ? "Останавливаем озвучку" : stages[job.status];
   return (
     <section
@@ -242,7 +243,7 @@ export function JobPanel({
                         data-agent-confirm={notice}
                         onClick={() => run("resume", { allowTimingRecognition: true })}
                       >
-                        Распознать и синхронизировать
+                        {cached ? "Синхронизировать по меткам" : "Распознать и синхронизировать"}
                       </ActionButton>
                     )}
                     {pauseIssue?.canRecognize && (
@@ -251,7 +252,7 @@ export function JobPanel({
                         data-agent-confirm={notice}
                         onClick={() => run("resume", { allowPauseRecognition: true })}
                       >
-                        Распознать для паузы
+                        {cached ? "Добавить паузу по меткам" : "Распознать для паузы"}
                       </ActionButton>
                     )}
                     <ActionButton disabled={disabled} onClick={() => setDeclined(true)}>
