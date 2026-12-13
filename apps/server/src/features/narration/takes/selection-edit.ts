@@ -5,10 +5,15 @@ import { readProjectBytes, type ProjectFileChange } from "../../projects/file-tr
 import { briefFiles } from "../../video-brief/brief.service";
 import { fragmentOptions } from "../persistence/jobs";
 import { pronunciationDictionaryPath } from "../persistence/pronunciation";
-import { readSelectedNarrationTake } from "../persistence/takes";
+import { readNarrationTake } from "../persistence/takes";
 import { readNarrationVariantId } from "../persistence/variant";
 import { variantNarrationSettingsPath } from "../providers/settings/variant";
-import { narrationSelectionsPath, parseNarrationSelections } from "./catalogue";
+import {
+  narrationSelectionsPath,
+  parseNarrationSelections,
+  requireFragment,
+  requireMatchingTakeText,
+} from "./catalogue";
 import { fragmentInputs } from "./selection";
 
 function choices(contents: string | null) {
@@ -47,10 +52,11 @@ export async function validateNarrationTakeEdit(folder: string, entries: Project
       }),
     );
     const { plan } = await fragmentInputs(snapshot, true, folder);
-    const texts = new Map(plan.fragments.map(({ id, synthesisText }) => [id, synthesisText]));
     const store = fragmentOptions(folder, { id: variantId, variantId, plan });
-    for (const [id, take] of selected)
-      await readSelectedNarrationTake(store, take, texts.get(id), false);
+    for (const [id, reference] of selected) {
+      const { fragment } = requireFragment(plan, id);
+      requireMatchingTakeText(await readNarrationTake(store, reference), fragment);
+    }
   } finally {
     await rm(snapshot, { recursive: true, force: true });
   }

@@ -8,6 +8,7 @@ import { readBriefField } from "../../src/features/video-brief/brief.service";
 import { createNarration } from "../../src/features/narration/jobs/lifecycle";
 import { beginTurnEdit } from "../../src/features/agent-turns/turn-edit";
 import { agentNarration } from "../../src/features/agent-turns/narration/commands";
+import { createVoiceDialogue } from "../../src/features/narration/takes/voices";
 import {
   composition,
   speechResponse,
@@ -452,3 +453,70 @@ isolatedStudioTest("rejects a draft that changes a fragment to a missing saved t
     transport.mockRestore();
   }
 });
+
+isolatedStudioTest(
+  "rejects a dialogue choice for a missing fragment or different authored text",
+  async () => {
+    const provider = spyOn(globalThis, "fetch").mockResolvedValueOnce(speechResponse());
+    try {
+      await withNarrationFixture(async ({ folder, workspace, path }) => {
+        await Bun.write(
+          join(folder, ".bestgen-pronunciation.json"),
+          JSON.stringify([{ word: "Home", pronunciation: "House" }]),
+        );
+        const { take } = await createVoiceDialogue(
+          workspace,
+          {
+            id: "interview",
+            speakers: [
+              { id: "host", voice: "Puck" },
+              { id: "guest", voice: "Kore" },
+            ],
+            lines: [
+              { speaker: "host", text: "Home." },
+              { speaker: "guest", text: "Yes." },
+            ],
+          },
+          new AbortController().signal,
+          fetch,
+          folder,
+        );
+        await Bun.write(join(folder, "narration.md"), "House.\nYes.");
+        const fragments = path.replace(/jobs$/, "fragments");
+        const {
+          fragments: [first],
+        } = await (await api.request(fragments)).json();
+        const selections = ".bestgen-narration/selections.json";
+        const edit = await beginTurnEdit(folder, workspace, true);
+        await edit.prepareWorkspace();
+        const publication = {
+          projectId: path.split("/")[2]!,
+          turn: { engine: "codex" as const, id: randomUUID() },
+          scene: undefined,
+          signal: new AbortController().signal,
+        };
+        for (const [id, message] of [
+          ["d".repeat(64), "Фрагмент изменился"],
+          [first.id, "Дубль содержит другой текст или произношение"],
+        ]) {
+          await Bun.write(join(workspace, selections), JSON.stringify({ [id]: take }));
+          await expect(edit.publish(publication)).rejects.toThrow(message);
+        }
+        expect(await Bun.file(join(folder, selections)).exists()).toBeFalse();
+        await Bun.write(join(workspace, "narration.md"), "Home.\nYes.");
+        expect(await edit.publish(publication)).toMatchObject({ changed: true });
+        expect(await Bun.file(join(folder, selections)).json()).toEqual({ [first.id]: take });
+        const undo = await post(`/projects/${publication.projectId}/chat/codex/undo`, {
+          turn: publication.turn.id,
+          force: false,
+        });
+        expect(undo.status).toBe(200);
+        expect(await Bun.file(join(folder, "narration.md")).text()).toBe("House.\nYes.");
+        expect(await Bun.file(join(folder, selections)).exists()).toBeFalse();
+        expect(provider).toHaveBeenCalledTimes(1);
+      });
+    } finally {
+      provider.mockRestore();
+    }
+  },
+);

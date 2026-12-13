@@ -194,9 +194,13 @@ export async function selectNarrationTake(
   fragment: NarrationFragment,
   take: SavedNarrationTake,
 ) {
-  if (!matchingTakeText(take, fragment))
-    throw new Error("Дубль содержит другой текст или произношение.");
+  requireMatchingTakeText(take, fragment);
   const selections = await loadSelections(folder);
   selections[fragment.id] = take.reference;
   await saveSelections(folder, selections);
+}
+
+export function requireMatchingTakeText(take: SavedNarrationTake, fragment: NarrationFragment) {
+  if (!matchingTakeText(take, fragment))
+    throw new Error("Дубль содержит другой текст или произношение.");
 }

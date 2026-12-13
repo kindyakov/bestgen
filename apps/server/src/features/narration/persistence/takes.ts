@@ -224,16 +224,20 @@ export async function savedNarrationTakes(store: FragmentStore): Promise<SavedNa
   for (const { attempt, record } of await allFragmentAttempts(store)) {
     const audio = await attempt.result(false);
     if (!audio) continue;
-    takes.push({
-      ...voiceSnapshot.parse(record.voice),
-      ...fragmentSnapshot.parse(record.input),
-      reference: audio.take,
-      takeKey: record.takeKey,
-      createdAt: new Date(record.startedAt).toISOString(),
-      audio,
-    });
+    takes.push(savedTake(record, audio));
   }
   return takes.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function savedTake(record: Attempt, audio: FragmentTakeAudio): SavedNarrationTake {
+  return {
+    ...voiceSnapshot.parse(record.voice),
+    ...fragmentSnapshot.parse(record.input),
+    reference: audio.take,
+    takeKey: record.takeKey,
+    createdAt: new Date(record.startedAt).toISOString(),
+    audio,
+  };
 }
 
 export async function copyReadyNarrationTakes(source: FragmentStore, destination: FragmentStore) {
@@ -258,21 +262,31 @@ export async function copyReadyNarrationTakes(source: FragmentStore, destination
   }
 }
 
-export async function readSelectedNarrationTake(
-  store: FragmentStore,
-  selectedTake: NarrationTakeReference,
-  synthesisText: string | undefined,
-  recover: boolean,
-) {
+async function selectedAttempt(store: FragmentStore, selectedTake: NarrationTakeReference) {
   const directory = fragmentDirectory(store, selectedTake.fragmentId);
-  const saved = (await lstat(directory, { throwIfNoEntry: false }))?.isDirectory()
+  return (await lstat(directory, { throwIfNoEntry: false }))?.isDirectory()
     ? await loadAttempt(store, directory, selectedTake)
     : undefined;
-  if (
-    !saved ||
-    (synthesisText !== undefined &&
-      fragmentSnapshot.parse(saved.record.input).synthesisText !== synthesisText)
-  )
+}
+
+export async function readNarrationTake(
+  store: FragmentStore,
+  selectedTake: NarrationTakeReference,
+) {
+  const saved = await selectedAttempt(store, selectedTake);
+  const audio = await saved?.attempt.result(false);
+  if (!saved || !audio) throw new Error("Выбранный дубль этого фрагмента недоступен.");
+  return savedTake(saved.record, audio);
+}
+
+async function readSelectedNarrationTake(
+  store: FragmentStore,
+  selectedTake: NarrationTakeReference,
+  synthesisText: string,
+  recover: boolean,
+) {
+  const saved = await selectedAttempt(store, selectedTake);
+  if (!saved || fragmentSnapshot.parse(saved.record.input).synthesisText !== synthesisText)
     throw new Error("Выбранный дубль этого фрагмента недоступен.");
   const source = await saved.attempt.result(recover);
   if (!source) throw new Error("Выбранный дубль этого фрагмента недоступен.");
