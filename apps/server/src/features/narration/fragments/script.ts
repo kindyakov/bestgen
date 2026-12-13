@@ -39,14 +39,17 @@ export function spokenNarrationText(text: string) {
   return text.replace(audioTags, " ");
 }
 
-export function replaceNarrationSpeech(text: string, replace: (speech: string) => string) {
+export function replaceNarrationSpeech(
+  text: string,
+  replace: (speech: string, offset: number) => string,
+) {
   let result = "";
   let end = 0;
   for (const match of text.matchAll(audioTags)) {
-    result += replace(text.slice(end, match.index)) + match[0];
+    result += replace(text.slice(end, match.index), end) + match[0];
     end = match.index + match[0].length;
   }
-  return result + replace(text.slice(end));
+  return result + replace(text.slice(end), end);
 }
 
 export function firstUnchangedFragment(text: string, fragment: string, start: number) {

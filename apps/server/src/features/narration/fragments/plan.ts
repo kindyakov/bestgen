@@ -52,18 +52,19 @@ export function pronunciationResolver(rules: readonly NarrationPronunciation[]) 
       .filter(({ word, pronunciation }) => word && pronunciation)
       .map((rule) => [rule.word.toLowerCase(), rule]),
   );
-  if (!candidates.size) return (text: string) => ({ synthesisText: text, pronunciation: [] });
   const names = [...candidates.keys()]
     .sort((a, b) => b.length - a.length)
     .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const look = String.raw`[\p{L}\p{M}\p{N}_]`;
   const pattern = new RegExp(`(?<!${look})(?:${names.join("|")})(?!${look})`, "giu");
-  return (text: string) => {
+  return (text: string, onMatch?: (start: number, end: number) => void) => {
+    if (!candidates.size) return { synthesisText: text, pronunciation: [] };
     const applied = new Set<NarrationPronunciation>();
-    const synthesisText = replaceNarrationSpeech(text, (speech) =>
-      speech.replace(pattern, (match) => {
+    const synthesisText = replaceNarrationSpeech(text, (speech, offset) =>
+      speech.replace(pattern, (match, index: number) => {
         const rule = candidates.get(match.toLowerCase());
         if (!rule) return match;
+        onMatch?.(offset + index, offset + index + match.length);
         applied.add(rule);
         return rule.pronunciation;
       }),
@@ -72,22 +73,48 @@ export function pronunciationResolver(rules: readonly NarrationPronunciation[]) 
   };
 }
 
+type ScriptPart = { text: string; start: number };
+type CanCut = (offset: number) => boolean;
+
+function splitOnWhitespace(part: ScriptPart, separator: RegExp, canCut: CanCut) {
+  const parts: ScriptPart[] = [];
+  let start = 0;
+  for (const match of part.text.matchAll(separator)) {
+    const end = match.index;
+    const next = end + match[0].length;
+    if (!canCut(part.start + end) || !canCut(part.start + next)) continue;
+    parts.push({ text: part.text.slice(start, end), start: part.start + start });
+    start = next;
+  }
+  parts.push({ text: part.text.slice(start), start: part.start + start });
+  return parts;
+}
+
+function trimPart({ text, start }: ScriptPart) {
+  const left = text.trimStart();
+  return { text: left.trimEnd(), start: start + text.length - left.length };
+}
+
 function anchoredParagraphs(
   text: string,
   previous: NarrationFragmentPlan | undefined,
   breaks: readonly number[],
+  canCut: CanCut,
 ) {
-  function paragraphs(value: string) {
-    return value
-      .split(/\n(?:[\t ]*\n)+/u)
-      .map((part) => part.trim())
-      .filter(Boolean);
-  }
   function partsBetween(from: number, to: number) {
-    const limits = [from, ...breaks.filter((offset) => offset > from && offset < to), to];
-    return limits.slice(1).flatMap((end, index) => paragraphs(text.slice(limits[index], end)));
+    const limits = [
+      from,
+      ...breaks.filter((offset) => offset > from && offset < to && canCut(offset)),
+      to,
+    ];
+    return limits.slice(1).flatMap((end, index) => {
+      const start = limits[index]!;
+      return splitOnWhitespace({ text: text.slice(start, end), start }, /\n(?:[\t ]*\n)+/gu, canCut)
+        .map(trimPart)
+        .filter((part) => part.text);
+    });
   }
-  const parts: string[] = [];
+  const parts: ScriptPart[] = [];
   let end = 0;
   for (const fragment of previous?.fragments ?? []) {
     const planningText = fragment.planningText ?? fragment.text;
@@ -95,14 +122,45 @@ function anchoredParagraphs(
     if (start < 0) continue;
     const after = start + planningText.length;
     if (
+      !canCut(start) ||
+      !canCut(after) ||
       (start && !/\s/u.test(text[start - 1]!)) ||
       (after < text.length && !/\s/u.test(text[after]!))
     )
       continue;
-    parts.push(...partsBetween(end, start), planningText);
+    parts.push(...partsBetween(end, start), { text: planningText, start });
     end = after;
   }
   return parts.concat(partsBetween(end, text.length));
+}
+
+function segmentSentences(paragraph: ScriptPart, canCut: CanCut) {
+  const parts: ScriptPart[] = [];
+  for (const { index, segment } of sentences.segment(paragraph.text)) {
+    const start = paragraph.start + index;
+    if (canCut(start)) parts.push({ text: segment, start });
+    else parts.at(-1)!.text += segment;
+  }
+  return parts;
+}
+
+function* atomicTextParts({ text, start }: ScriptPart, canCut: CanCut) {
+  let end = start;
+  let part = "";
+  for (const point of text) {
+    part += point;
+    end += point.length;
+    if (!canCut(end)) continue;
+    yield part;
+    part = "";
+  }
+}
+
+function oversizedPronunciation() {
+  return new NarrationFragmentError(
+    "text",
+    "Произношение слова или фразы превышает предел длины фрагмента. Сократите правило в словаре.",
+  );
 }
 
 export function planNarrationFragments({
@@ -161,27 +219,35 @@ export function planNarrationFragments({
   ) {
     parts.push(script);
   } else {
+    // Break only between complete matches, including rules that span words or
+    // sentence boundaries. Offsets refer to the unmodified script.
+    const protectedCuts = new Uint8Array(script.length + 1);
+    replacePronunciation(script, (start, end) => protectedCuts.fill(1, start + 1, end));
+    const canCut = (offset: number) => !protectedCuts[offset];
     for (const paragraph of anchoredParagraphs(
       script,
       forceNew ? undefined : previous,
       pauses.map(({ offset }) => offset),
+      canCut,
     )) {
       let pending = "";
-      for (const { segment } of sentences.segment(paragraph)) {
-        const sentence = segment.trim();
+      for (const segment of segmentSentences(paragraph, canCut)) {
+        const sentencePart = trimPart(segment);
+        const sentence = sentencePart.text;
         if (!sentence) continue;
-        const next = pending + segment;
+        const next = pending + segment.text;
         if (pending && !target(next)) {
           parts.push(pending.trim());
           pending = "";
         }
         if (fits(sentence)) {
-          pending += segment;
+          pending += segment.text;
           continue;
         }
         // Split an oversized sentence at word boundaries, or by code point for
         // a single oversized word. Never split a surrogate pair.
-        for (const word of sentence.split(/\s+/u)) {
+        for (const wordPart of splitOnWhitespace(sentencePart, /\s+/gu, canCut)) {
+          const word = wordPart.text;
           const joined = pending ? pending + " " + word : word;
           if (fits(joined)) {
             pending = joined;
@@ -193,7 +259,8 @@ export function planNarrationFragments({
             pending = word;
             continue;
           }
-          for (const point of word) {
+          for (const point of atomicTextParts(wordPart, canCut)) {
+            if (!fits(point)) throw oversizedPronunciation();
             if (pending && !fits(pending + point)) {
               parts.push(pending);
               pending = "";
@@ -217,11 +284,7 @@ export function planNarrationFragments({
     const spoken: ReturnType<typeof replacePronunciation> & { spokenText?: string } =
       pronunciationFor(part);
     if (!spoken.synthesisText.trim()) return [];
-    if (spoken.synthesisText.length > characterLimit)
-      throw new NarrationFragmentError(
-        "text",
-        "Произношение слова превышает предел длины фрагмента. Сократите правило в словаре.",
-      );
+    if (spoken.synthesisText.length > characterLimit) throw oversizedPronunciation();
     const fingerprint = hashPlanInputs(settings, spoken.synthesisText);
     const occurrence = occurrences.get(fingerprint) ?? 0;
     occurrences.set(fingerprint, occurrence + 1);

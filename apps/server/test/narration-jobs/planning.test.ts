@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
+import { api } from "../../src/api";
 import userFiles from "../../src/infrastructure/user-files.json";
 import { wav, post, waitForJob, withNarrationFixture } from "./fixture";
 
@@ -43,6 +44,38 @@ test("plans and synthesizes within a model limit from the provider catalogue", a
       const { id } = await (await post(path, { fingerprint: plan.fingerprint })).json();
       await waitForJob(path, id, "completed");
       expect(calls.toSorted()).toEqual(["А".repeat(44), "Б".repeat(45)]);
+
+      const updates = [
+        {
+          word: "МГУ",
+          pronunciation: "Московский государственный университет имени Михаила Ломоносова",
+        },
+        { word: "Большой театр", pronunciation: "Величественный Большой театр" },
+      ];
+      const dictionary = path.replace(/jobs$/, "settings/pronunciation");
+      expect(
+        (
+          await api.request(dictionary, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ entries: updates }),
+          })
+        ).status,
+      ).toBe(200);
+      calls.length = 0;
+      await Bun.write(join(folder, "narration.md"), "МГУ");
+      const oversized = await post(path + "/plan", {});
+      expect(oversized.status).toBe(422);
+      expect(await oversized.json()).toMatchObject({
+        message: expect.stringContaining("Сократите правило в словаре"),
+      });
+      expect(calls).toEqual([]);
+
+      await Bun.write(join(folder, "narration.md"), `${"А".repeat(40)} Большой театр рядом`);
+      const phrase = await post(path, {});
+      expect(phrase.status).toBe(200);
+      await waitForJob(path, (await phrase.json()).id, "completed");
+      expect(calls.toSorted()).toEqual(["А".repeat(40), "Величественный Большой театр рядом"]);
     });
   } finally {
     transport.mockRestore();
