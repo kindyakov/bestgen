@@ -1,12 +1,7 @@
 import { useRef, useState } from "react";
 import { projectFileUrl } from "@/shared/api/projects";
-import type { paths } from "@/shared/api/schema.generated";
 import { ActionButton } from "@/shared/ui/action-button";
-
-type Transcript =
-  paths["/projects/{id}/narration/transcribe"]["post"]["responses"][200]["content"]["application/json"];
-type Recording =
-  paths["/projects/{id}/narration/pending"]["get"]["responses"][200]["content"]["application/json"];
+import type { Recording, Transcript } from "./use-recording";
 
 export function RecordingCheck({
   recording,

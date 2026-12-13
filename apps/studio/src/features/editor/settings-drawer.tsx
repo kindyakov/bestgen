@@ -10,7 +10,7 @@ import {
 } from "@ui-sdk/react/drawer";
 import { Settings, X } from "lucide-react";
 import { DesktopUpdateSettings } from "@/features/desktop-updates/desktop-updates";
-import { NarrationSettings } from "@/features/narration/narration-settings";
+import { NarrationSettings } from "@/features/narration/settings/narration-settings";
 import { ActionButton } from "@/shared/ui/action-button";
 import { ActionTooltip } from "@/shared/ui/action-tooltip";
 

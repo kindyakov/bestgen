@@ -7,7 +7,7 @@ import { ToastViewport } from "@/shared/ui/toast";
 import { createAgent } from "@ui-sdk/react/agent";
 import { createRoot } from "react-dom/client";
 import { NarrationControls } from "@/features/narration/narration-controls";
-import { NarrationSettings } from "@/features/narration/narration-settings";
+import { NarrationSettings } from "@/features/narration/settings/narration-settings";
 
 const agent = createAgent({
   allow: (step) => !step.confirm || document.body.dataset.approved === "yes",
