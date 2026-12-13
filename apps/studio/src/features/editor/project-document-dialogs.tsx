@@ -47,26 +47,36 @@ export function ProjectDocumentDialogs({
               <X aria-hidden="true" className="size-4" />
             </DialogClose>
           </header>
-          <BriefPanel
-            controller={field === "narration" ? narrationTabs : undefined}
-            projectId={project.projectId}
-            field={field}
-            revision={project.revision}
-            visible={visible}
-          />
-          {field === "narration" && (
-            <div className="border-t border-edge p-4">
-              <NarrationControls
-                editText={() => {
-                  narrationTabs.select("edit");
-                  narrationTabs.focus();
-                }}
-                key={project.projectId}
-                visible={visible}
-                project={project}
-                onUpdated={() => onUpdated(project)}
-              />
-            </div>
+          {field !== "narration" ? (
+            <BriefPanel
+              projectId={project.projectId}
+              field={field}
+              revision={project.revision}
+              visible={visible}
+            />
+          ) : (
+            <NarrationControls
+              renderDocument={(fragments, onDirty) => (
+                <BriefPanel
+                  controller={narrationTabs}
+                  projectId={project.projectId}
+                  field={field}
+                  revision={project.revision}
+                  visible={visible}
+                  fragments={fragments}
+                  onDirty={onDirty}
+                />
+              )}
+
+              editText={() => {
+                narrationTabs.select("edit");
+                narrationTabs.focus();
+              }}
+              key={project.projectId}
+              visible={visible}
+              project={project}
+              onUpdated={() => onUpdated(project)}
+            />
           )}
         </DialogContent>
       </Dialog>

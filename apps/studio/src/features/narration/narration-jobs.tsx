@@ -62,8 +62,10 @@ function update(path: string, name: string, jobs: Job[], finished?: Job) {
     notify(
       finished.kind === "clip"
         ? finished.status === "completed"
-          ? "Реплика из чата готова"
-          : "Реплика из чата · " + stages[finished.status]
+          ? finished.fragment
+            ? "Дубль готов"
+            : "Реплика из чата готова"
+          : (finished.fragment ? "Дубль · " : "Реплика из чата · ") + stages[finished.status]
         : stages[finished.status],
       {
         description: name + " · " + finished.duration.toFixed(1) + " с",
@@ -80,7 +82,7 @@ export function useNarrationJobs(path: string, name: string, visible: boolean) {
   }, [visible, path, name]);
 
   async function submit(action: string, body: object) {
-    const job = await apiRequest<Job>(path + action, "POST", body);
+    const job = await apiRequest<Job>(action, "POST", body);
     const others =
       useRecordings.getState()[path]?.jobs.filter((item) => item.id !== job.id && !running(item)) ??
       [];
@@ -133,7 +135,7 @@ export function JobPanel({
       <div className="flex flex-wrap items-center gap-2">
         {active && <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden="true" />}
         <strong>
-          {job.kind === "clip" ? "Реплика из чата · " : ""}
+          {job.fragment ? "Дубль · " : job.kind === "clip" ? "Реплика из чата · " : ""}
           {stage}
         </strong>
         <time className="text-xs text-subtle" dateTime={job.createdAt}>
@@ -162,9 +164,11 @@ export function JobPanel({
       )}
       {job.kind === "clip" && (
         <p>
-          {job.status === "completed"
-            ? "Попросите агента в чате использовать готовую реплику."
-            : "Сборка отдельной реплики не заменит общую дорожку."}
+          {job.fragment
+            ? "Выберите дубль во вкладке «Фрагменты» и соберите дорожку."
+            : job.status === "completed"
+              ? "Попросите агента в чате использовать готовую реплику."
+              : "Сборка отдельной реплики не заменит общую дорожку."}
         </p>
       )}
       {job.kind !== "clip" && job.status === "stale" && (
@@ -188,7 +192,7 @@ export function JobPanel({
           <p>
             Запись сохранена целиком.{" "}
             {fit &&
-              "Увеличьте хронометраж, измените текст во вкладке «Редактирование» или попросите агента в чате сократить текст диктора до " +
+              "Увеличьте хронометраж, измените текст во вкладке «Текст» или попросите агента в чате сократить текст диктора до " +
                 fit.targetDuration +
                 " с."}
           </p>
