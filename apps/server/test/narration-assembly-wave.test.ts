@@ -43,8 +43,10 @@ test("inserts 1.5 seconds of silence at a verified point without changing the sa
     const result = await assembleFragmentAudio({
       jobDirectory,
       sources: [{ ...source, pauses: [{ at: 1, duration: 1.5 }] }],
+      sourceOnly: true,
     });
     const samples = await readSamples(result.path);
+    expect(result.source).toBeUndefined();
     expect(result.duration).toBe(3.5);
     expect(samples.length).toBe(84_000);
     expect(samples.subarray(24_000, 60_000).every((sample) => sample === 0)).toBe(true);

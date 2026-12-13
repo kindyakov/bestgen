@@ -408,7 +408,7 @@ export async function assembleFragmentAudio({
     const result = await writeWave(temporary, scratch, fragments, speed, target, signal);
     signal?.throwIfAborted();
     await rename(temporary, path);
-    return { path, ...result, source, fit };
+    return { path, ...result, fit };
   } catch (error) {
     signal?.throwIfAborted();
     throw new NarrationFragmentError(
