@@ -1,6 +1,6 @@
 import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { Volume2 } from "lucide-react";
+import { LoaderCircle, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { apiRequest } from "@/shared/api/request";
 import type { paths } from "@/shared/api/schema.generated";
@@ -9,6 +9,8 @@ import { ActionButton } from "@/shared/ui/action-button";
 const path = "/narration/settings/sample";
 type Sample = paths[typeof path]["post"]["responses"][200]["content"]["application/json"];
 type Parameters = paths[typeof path]["post"]["requestBody"]["content"]["application/json"];
+type SavedSamples =
+  paths["/narration/settings/samples"]["get"]["responses"][200]["content"]["application/json"];
 const field = "min-h-9 w-full rounded-md border border-edge bg-canvas px-2.5 text-sm text-ink";
 
 export function VoiceSamples({
@@ -29,6 +31,11 @@ export function VoiceSamples({
   );
   const [response, setResponse] = useState<{ identity: string; sample?: Sample; error?: string }>();
   const [loading, setLoading] = useState(false);
+  const [loadingVoice, setLoadingVoice] = useState("");
+  const [savedSamples, setSavedSamples] = useState<SavedSamples["samples"]>([]);
+  const [savedOpen, setSavedOpen] = useState(false);
+  const [savedLoading, setSavedLoading] = useState(false);
+  const [savedError, setSavedError] = useState("");
   const audio = useRef<HTMLAudioElement>(null);
   const query = search.trim().toLowerCase();
   const found = voices?.filter(({ id, label, description }) =>
@@ -41,14 +48,34 @@ export function VoiceSamples({
     return () => player?.pause();
   }, [sample]);
 
+  async function loadSaved() {
+    setSavedError("");
+    setSavedLoading(true);
+    try {
+      setSavedSamples((await apiRequest<SavedSamples>("/narration/settings/samples")).samples);
+    } catch {
+      setSavedError("Не удалось загрузить сохранённые образцы.");
+    } finally {
+      setSavedLoading(false);
+    }
+  }
+
   async function listen(voice: string, allowSynthesis?: boolean) {
     setLoading(true);
+    setLoadingVoice(voice);
     setResponse(undefined);
     try {
+      const result = await apiRequest<Sample>(path, "POST", {
+        ...params,
+        voice,
+        text,
+        allowSynthesis,
+      });
       setResponse({
         identity,
-        sample: await apiRequest<Sample>(path, "POST", { ...params, voice, text, allowSynthesis }),
+        sample: result,
       });
+      if (result.status === "ready" && savedOpen) void loadSaved();
     } catch (problem) {
       setResponse({
         identity,
@@ -56,6 +83,7 @@ export function VoiceSamples({
       });
     } finally {
       setLoading(false);
+      setLoadingVoice("");
     }
   }
   return (
@@ -68,10 +96,65 @@ export function VoiceSamples({
           onClick={() => listen(params.voice)}
           className="gap-1.5 px-2.5 text-xs"
         >
-          <Volume2 className="size-4 shrink-0" aria-hidden="true" />
-          <span>Послушать</span>
+          {loading ? (
+            <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden="true" />
+          ) : (
+            <Volume2 className="size-4 shrink-0" aria-hidden="true" />
+          )}
+          <span>{loading ? "Готовим…" : "Послушать"}</span>
         </ActionButton>
       </div>
+      {loading && (
+        <p role="status" className="flex items-center gap-2 text-sm text-subtle">
+          <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden="true" />
+          Готовим образец голоса {loadingVoice}…
+        </p>
+      )}
+      <ActionButton
+        intent="quiet"
+        className="justify-self-start text-xs"
+        aria-expanded={savedOpen}
+        onClick={() => {
+          setSavedOpen(!savedOpen);
+          if (!savedOpen) void loadSaved();
+        }}
+      >
+        {savedOpen ? "Скрыть сохранённые образцы" : "Сохранённые образцы"}
+      </ActionButton>
+      {savedOpen && (
+        <div className="grid gap-3 rounded-md border border-edge bg-panel p-3">
+          {savedError && (
+            <p role="alert" className="text-danger">
+              {savedError}
+            </p>
+          )}
+          {savedLoading && <p role="status">Загружаем образцы…</p>}
+          {!savedLoading && !savedError && !savedSamples.length && (
+            <p>Сохранённых образцов пока нет.</p>
+          )}
+          {savedSamples.map((item) => (
+            <div
+              key={item.id}
+              className="grid gap-1 border-b border-edge pb-3 last:border-0 last:pb-0"
+            >
+              <p className="font-semibold">
+                {item.voice} · {item.model}
+              </p>
+              <p className="text-xs text-subtle">
+                {item.provider}
+                {item.instructions && " · " + item.instructions}
+              </p>
+              <p className="text-xs wrap-anywhere">{item.text}</p>
+              <audio
+                controls
+                className="w-full"
+                aria-label={"Сохранённый образец " + item.voice}
+                src={`data:${item.audioMime};base64,${item.audioBase64}`}
+              />
+            </div>
+          ))}
+        </div>
+      )}
       <ActionButton
         intent="quiet"
         className="justify-self-start text-xs"
@@ -144,7 +227,6 @@ export function VoiceSamples({
           ) : null}
         </>
       )}
-      {loading && <p role="status">Готовим образец…</p>}
       {error && (
         <p role="alert" className="text-danger">
           {error}

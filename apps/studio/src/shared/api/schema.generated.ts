@@ -3276,6 +3276,75 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/narration/settings/samples": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Сохранённые образцы */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              samples: {
+                provider: string;
+                model: string;
+                voice: string;
+                instructions?: string;
+                text: string;
+                id: string;
+                audioBase64: string;
+                /** @enum {string} */
+                audioMime: "audio/mpeg" | "audio/wav";
+              }[];
+            };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Не удалось прочитать образцы */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/narration/settings": {
     parameters: {
       query?: never;

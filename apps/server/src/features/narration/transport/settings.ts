@@ -5,6 +5,8 @@ import {
   narrationSampleInput,
   narrationSampleOutput,
   playNarrationSample,
+  savedNarrationSamples,
+  savedSample,
 } from "../providers/sample";
 import { checkNarrationSettings } from "../providers/check";
 import {
@@ -39,6 +41,26 @@ export function registerSettingsRoutes(api: OpenAPIHono) {
     if (rejected) return rejected;
     await next();
   });
+  api.openapi(
+    createRoute({
+      method: "get",
+      path: `${settingsPath}/samples`,
+      responses: {
+        200: jsonResponse(z.object({ samples: z.array(savedSample) }), "Сохранённые образцы"),
+        403: problem("Запрос не из локальной студии"),
+        422: problem("Не удалось прочитать образцы"),
+      },
+    }),
+    async (c) => {
+      const rejected = rejectRemoteNarrationRequest(c, openSettings);
+      if (rejected) return rejected;
+      try {
+        return c.json({ samples: await savedNarrationSamples() }, 200);
+      } catch {
+        return c.json({ message: "Не удалось прочитать образцы." }, 422);
+      }
+    },
+  );
   api.openapi(
     createRoute({ method: "get", path: settingsPath, responses: settingsResponses }),
     async (c) => c.json(await narrationSettings(), 200),
