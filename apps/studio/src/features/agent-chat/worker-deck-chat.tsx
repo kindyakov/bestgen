@@ -249,7 +249,7 @@ export function WorkerDeckComposer({
           </ul>
         )}
         <ComposerEntry
-          key={version}
+          key={`${chatKey}:${version}`}
           initialText={draft.text}
           saveText={saveText}
           triggers={triggers}

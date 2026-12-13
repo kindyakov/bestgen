@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 
 type Attachment = { key: string; file: File };
 type Draft = {
@@ -16,12 +17,50 @@ type DraftStore = {
   update: (chat: string, change: (draft: Draft) => Draft) => void;
 };
 
-export const useChatDrafts = create<DraftStore>((set) => ({
-  drafts: {},
-  update: (chat, change) =>
-    set((state) => {
-      const current = state.drafts[chat] ?? emptyDraft;
-      const next = change(current);
-      return next === current ? state : { drafts: { ...state.drafts, [chat]: next } };
+const localDraftStorage: StateStorage = {
+  getItem: (key) => localStorage.getItem(key),
+  setItem(key, value) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // Keep the draft usable in memory if local storage is unavailable or full.
+    }
+  },
+  removeItem: (key) => localStorage.removeItem(key),
+};
+
+export const useChatDrafts = create<DraftStore>()(
+  persist(
+    (set, get) => ({
+      drafts: {},
+      update(chat, change) {
+        const current = get().drafts[chat] ?? emptyDraft;
+        const next = change(current);
+        if (next !== current) set((state) => ({ drafts: { ...state.drafts, [chat]: next } }));
+      },
     }),
-}));
+    {
+      name: "bestgen.chat-drafts",
+      storage: createJSONStorage(() => localDraftStorage),
+      partialize: ({ drafts }) => ({
+        texts: Object.fromEntries(
+          Object.entries(drafts).flatMap(([chat, draft]) =>
+            draft?.text ? [[chat, draft.text]] : [],
+          ),
+        ),
+      }),
+      merge(stored, current) {
+        const texts = (stored as { texts?: unknown } | undefined)?.texts;
+        if (!texts || typeof texts !== "object") return current;
+        return {
+          ...current,
+          drafts: Object.fromEntries(
+            Object.entries(texts).flatMap(([chat, text]) =>
+              typeof text === "string" ? [[chat, { ...emptyDraft, text }]] : [],
+            ),
+          ),
+        };
+      },
+    },
+  ),
+);
