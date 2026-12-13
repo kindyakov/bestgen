@@ -7,8 +7,9 @@ import {
   type FragmentStore,
 } from "./narration-fragment-store";
 import { assembleFragmentAudio } from "./narration-fragment-wave";
+import { locateNarrationPauses, NarrationPauseIssue } from "./narration-pause-timing";
 import { scheduleNarrationRequest, slowNarrationProvider } from "./narration-provider-queue";
-import type { SpeechAudio } from "./speech-adapters";
+import type { SpeechAudio, TimedWord } from "./speech-adapters";
 
 export { NarrationFragmentError } from "./narration-fragment-error";
 export { planNarrationFragments } from "./narration-fragment-plan";
@@ -19,11 +20,19 @@ export type {
 } from "./narration-fragment-plan";
 
 type FragmentJob = FragmentStore & { jobDirectory: string; plan: NarrationFragmentPlan };
-type AssemblyOptions = FragmentJob & {
+type LocalAssembly = {
   readyOnly?: boolean;
   requestedDuration?: number;
+  speed?: number;
+  approvedSpeed?: number;
   signal?: AbortSignal;
+  sourceOnly?: boolean;
+  recognize?: (
+    audio: Uint8Array<ArrayBuffer>,
+    extension: FragmentAudio["extension"],
+  ) => Promise<TimedWord[]>;
 };
+type AssemblyOptions = FragmentJob & LocalAssembly;
 
 export type NarrationFragmentProgress = {
   total: number;
@@ -33,14 +42,12 @@ export type NarrationFragmentProgress = {
   stage?: "synthesizing" | "assembling";
 };
 
-type RunOptions = FragmentJob & {
-  requestedDuration?: number;
-  sourceOnly?: boolean;
-  signal?: AbortSignal;
-  allowUnknownRetry?: boolean;
-  synthesize: (fragment: NarrationFragment, signal?: AbortSignal) => Promise<SpeechAudio>;
-  onProgress?: (progress: NarrationFragmentProgress) => void;
-};
+type RunOptions = FragmentJob &
+  LocalAssembly & {
+    allowUnknownRetry?: boolean;
+    synthesize: (fragment: NarrationFragment, signal?: AbortSignal) => Promise<SpeechAudio>;
+    onProgress?: (progress: NarrationFragmentProgress) => void;
+  };
 
 async function inspectJob(options: FragmentJob, recover = false) {
   const { plan } = options;
@@ -77,10 +84,39 @@ export async function inspectNarrationFragments(
 
 export async function assembleNarrationFragments(options: AssemblyOptions) {
   const { statuses } = await inspectJob(options, !options.readyOnly);
-  const sources = statuses.flatMap(({ source }) => (source ? [source] : []));
-  if (!options.readyOnly && sources.length !== statuses.length)
+  return assembleReadyFragments(options, statuses);
+}
+
+async function assembleReadyFragments(
+  options: LocalAssembly & { jobDirectory: string },
+  statuses: { fragment: NarrationFragment; source?: FragmentAudio }[],
+) {
+  const ready = statuses.flatMap(({ fragment, source }) => (source ? [{ fragment, source }] : []));
+  const raw = ready.map(({ source }) => source);
+  if (!options.readyOnly && ready.length !== statuses.length)
     throw new NarrationFragmentError("local", "Сначала завершите синтез всех фрагментов озвучки.");
-  return assembleFragmentAudio({ ...options, sources });
+  if (options.readyOnly)
+    return {
+      ...(await assembleFragmentAudio({ ...options, sources: raw })),
+      pauseIssue: undefined,
+    };
+  try {
+    const sources = await locateNarrationPauses(ready, options.recognize);
+    const sourceOnly = options.sourceOnly && sources.every(({ pauses }) => !pauses?.length);
+    return {
+      ...(await assembleFragmentAudio({ ...options, sourceOnly, sources })),
+      pauseIssue: undefined,
+    };
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    if (!(error instanceof NarrationPauseIssue)) throw error;
+    const audio = await assembleFragmentAudio({
+      jobDirectory: options.jobDirectory,
+      signal: options.signal,
+      sources: raw,
+    });
+    return { ...audio, pauseIssue: { message: error.message, canRecognize: error.canRecognize } };
+  }
 }
 
 async function synthesizeFragment(
@@ -182,8 +218,5 @@ export async function runNarrationFragments(options: RunOptions) {
   if (statuses.some(({ source, unknown }) => !source && unknown.length))
     throw unknownSpeechOutcome();
   report("assembling");
-  return assembleFragmentAudio({
-    ...options,
-    sources: statuses.flatMap(({ source }) => (source ? [source] : [])),
-  });
+  return assembleReadyFragments(options, statuses);
 }

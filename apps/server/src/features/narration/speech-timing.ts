@@ -12,7 +12,7 @@ export async function speechWords(
   return adapter.transcribe({ token, audio, fetcher, signal });
 }
 
-function tokens(text: string) {
+export function speechTokens(text: string) {
   return (
     text
       .normalize("NFKC")
@@ -28,11 +28,11 @@ export function resolveSpeechCues(
   duration: number,
 ) {
   const spoken = words.flatMap((entry) =>
-    tokens(entry.word).map((token) => ({ token, start: entry.start })),
+    speechTokens(entry.word).map((token) => ({ token, start: entry.start })),
   );
   return new Map(
     cues.map((cue) => {
-      const phrase = tokens(cue);
+      const phrase = speechTokens(cue);
       const matches = spoken.filter(
         (entry, index) =>
           phrase.length > 0 &&

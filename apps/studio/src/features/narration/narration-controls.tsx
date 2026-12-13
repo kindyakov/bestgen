@@ -1,4 +1,5 @@
 "use client";
+import { Pronunciation } from "./pronunciation";
 
 import {
   Accordion,
@@ -9,14 +10,14 @@ import {
 } from "@ui-sdk/react/accordion";
 import { Input } from "@ui-sdk/react/input";
 import { AudioLines, ChevronDown, Mic, Upload } from "lucide-react";
-import { useEffect, useState, useEffectEvent } from "react";
+import { useEffect, useRef, useState, useEffectEvent } from "react";
 import { apiRequest } from "@/shared/api/request";
 import type { paths } from "@/shared/api/schema.generated";
 import { projectFileUrl, type OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { FileDropField } from "@/shared/ui/file-drop-field";
 
-import { JobPanel, running, useNarrationJobs } from "./narration-jobs";
+import { JobPanel, type ResumeOptions, running, useNarrationJobs } from "./narration-jobs";
 import { VariantVoicePanel, useVariantVoice } from "./variant-voice";
 type Plan =
   paths["/projects/{id}/narration/jobs/plan"]["post"]["responses"][200]["content"]["application/json"];
@@ -26,16 +27,22 @@ type Recording =
   paths["/projects/{id}/narration/pending"]["get"]["responses"][200]["content"]["application/json"];
 
 export function NarrationControls({
+  editText,
   visible,
   project,
   onUpdated,
 }: {
+  editText: () => void;
   visible: boolean;
   project: Pick<OpenProject, "projectId" | "revision" | "previewUrl"> &
     Partial<Pick<OpenProject, "name" | "variant">>;
   onUpdated: (project: Pick<OpenProject, "projectId">) => void;
 }) {
+  const [dictionaryDirty, setDictionaryDirty] = useState(false);
   const [file, setFile] = useState<File>();
+  const [speed, setSpeed] = useState("1");
+  const invalidSpeed = !(Number(speed) >= 0.75 && Number(speed) <= 1.5);
+  const durationRef = useRef<HTMLInputElement>(null);
   const [duration, setDuration] = useState("");
   const [pending, setPending] = useState("");
   const [plan, setPlan] = useState<Plan>();
@@ -74,7 +81,14 @@ export function NarrationControls({
     if (jobs.published) published();
   }, [jobs.published]);
   const unfinished = recording?.pending;
-  const cannotStart = Boolean(pending) || speaker.saving || speaker.dirty || jobs.active;
+  const assembly = { speed: Number(speed), ...(duration && { duration: Number(duration) }) };
+  const cannotStart =
+    invalidSpeed ||
+    Boolean(pending) ||
+    speaker.saving ||
+    speaker.dirty ||
+    dictionaryDirty ||
+    jobs.active;
 
   useEffect(() => {
     if (!visible) {
@@ -116,7 +130,10 @@ export function NarrationControls({
     }
   }
 
-  useEffect(() => setPlan(undefined), [visible, project.revision, duration, speaker.voice]);
+  useEffect(
+    () => setPlan(undefined),
+    [visible, project.revision, duration, speed, dictionaryDirty, speaker.voice],
+  );
   async function prepare(newTake = false) {
     setError("");
     setMessage("");
@@ -128,7 +145,7 @@ export function NarrationControls({
       setPlan(
         await apiRequest<Plan>(path + "/jobs/plan", "POST", {
           force: newTake,
-          ...(duration && { duration: Number(duration) }),
+          ...assembly,
         }),
       );
     } catch (problem) {
@@ -146,7 +163,7 @@ export function NarrationControls({
       await jobs.submit("", {
         force,
         fingerprint: plan.fingerprint,
-        ...(duration && { duration: Number(duration) }),
+        ...assembly,
       });
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Не удалось запустить озвучку.");
@@ -160,7 +177,7 @@ export function NarrationControls({
   async function changeJob(
     id: string,
     action: "cancel" | "resume" | "apply" | "delete",
-    allowUncertain = false,
+    options: ResumeOptions = { allowUncertain: false },
   ) {
     setError("");
     setMessage("");
@@ -168,8 +185,7 @@ export function NarrationControls({
     setPending("Обновляем сборку…");
     try {
       if (action === "delete") await jobs.remove(id);
-      else
-        await jobs.submit("/" + id + "/" + action, action === "resume" ? { allowUncertain } : {});
+      else await jobs.submit("/" + id + "/" + action, action === "resume" ? options : {});
     } catch (error) {
       setError(error instanceof Error ? error.message : "Сбой озвучки.");
     } finally {
@@ -214,6 +230,7 @@ export function NarrationControls({
       aria-label="Подготовка озвучки"
     >
       <VariantVoicePanel state={speaker} disabled={Boolean(pending)} />
+      <Pronunciation path={path} disabled={Boolean(pending)} onDirty={setDictionaryDirty} />
       <Accordion className="block w-full max-w-none" defaultValue={["audio"]}>
         <AccordionItem value="audio">
           <AccordionHeader>
@@ -242,6 +259,7 @@ export function NarrationControls({
                 Хронометраж, с
                 <Input
                   type="number"
+                  ref={durationRef}
                   min="1"
                   max="7200"
                   step="0.01"
@@ -258,6 +276,22 @@ export function NarrationControls({
               >
                 <Upload aria-hidden="true" className="size-4" /> Импортировать
               </ActionButton>
+            </div>
+            <div className="sm:col-span-2 flex flex-wrap items-end gap-3">
+              <label className="grid gap-1 text-xs text-subtle">
+                Скорость речи, ×
+                <Input
+                  type="number"
+                  min="0.75"
+                  max="1.5"
+                  step="0.01"
+                  disabled={Boolean(pending)}
+                  value={speed}
+                  onValueChange={setSpeed}
+                  aria-invalid={invalidSpeed}
+                  className="min-h-9 w-28 rounded-md border border-edge bg-canvas px-2.5 text-sm text-ink"
+                />
+              </label>
               <ActionButton disabled={cannotStart} onClick={() => prepare()}>
                 <Mic aria-hidden="true" className="size-4" />{" "}
                 {speaker.voice?.recording ? "Переозвучить текст" : "Озвучить текст"}
@@ -268,6 +302,16 @@ export function NarrationControls({
                 </ActionButton>
               )}
             </div>
+            {invalidSpeed && (
+              <p role="alert" className="sm:col-span-2 text-sm text-danger">
+                Введите скорость от 0,75 до 1,5×.
+              </p>
+            )}
+            <p className="sm:col-span-2 text-sm text-subtle">
+              Скорость и паузы в тексте диктора меняются без повторного синтеза. Для паузы в 1,5 с
+              вставьте <code>[pause:1.5]</code> и сохраните текст. Автоподгонка ускоряет речь до
+              1,15×.
+            </p>
             {jobs.error && (
               <div className="sm:col-span-2">
                 <p role="alert" className="text-danger">
@@ -314,7 +358,12 @@ export function NarrationControls({
                     Boolean(pending) ||
                     Boolean(jobs.active && !running(job))
                   }
-                  run={(action, allow) => changeJob(job.id, action, allow)}
+                  editText={editText}
+                  changeDuration={() => {
+                    durationRef.current?.focus();
+                    durationRef.current?.select();
+                  }}
+                  run={(action, options) => changeJob(job.id, action, options)}
                   prepare={() => prepare()}
                 />
               );

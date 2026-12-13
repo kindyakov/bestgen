@@ -4,11 +4,12 @@ import { lstatSync, mkdirSync } from "node:fs";
 import { lstat, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { isArchivedProjectFolder, projectPath } from "../projects/project-files";
+import { isArchivedProjectFolder, projectPath, writeProjectFile } from "../projects/project-files";
 import { settingsDirectory } from "./speech-provider";
 
 const stateName = ".bestgen-narration";
 const dictionaryName = ".bestgen-pronunciation.json";
+const dictionaryLimit = 256 * 1024;
 const variantBusy = "Для этого варианта уже выполняется сборка озвучки.";
 
 export const narrationId = z.uuid();
@@ -113,9 +114,23 @@ export async function readPronunciationDictionary(directory: string) {
     if (error.code !== "ENOENT") throw error;
   });
   if (!info) return [];
-  if (!info.isFile() || info.size > 256 * 1024)
+  if (!info.isFile() || info.size > dictionaryLimit)
     throw new Error("Не удалось прочитать словарь произношения.");
   return pronunciationDictionary.parse(JSON.parse(await readFile(path, "utf8")));
+}
+
+export async function writePronunciationDictionary(
+  directory: string,
+  entries: z.infer<typeof pronunciationDictionary>,
+) {
+  const contents = JSON.stringify(entries);
+  if (Buffer.byteLength(contents) > dictionaryLimit)
+    throw new Error("Словарь произношения слишком велик.");
+  if (new Set(entries.map(({ word }) => word.toLowerCase())).size !== entries.length)
+    throw new Error("Оставьте одно правило произношения для каждого слова.");
+  if (!(await writeProjectFile(directory, dictionaryName, contents, undefined, true)))
+    throw new Error("Словарь произношения уже сохраняется.");
+  return entries;
 }
 
 export async function narrationPronunciation(folder: string) {

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { narrationTrack } from "@bestgen/hyperframes/editing";
 import { z } from "@hono/zod-openapi";
 import { writeProjectFile } from "../projects/project-files";
+import { readPronunciationDictionary, writePronunciationDictionary } from "./narration-storage";
 import {
   narrationSelection,
   speechModelFor,
@@ -154,6 +155,10 @@ export async function saveVariantNarration(
 }
 
 export async function copyVariantNarration(source: string, destination: string) {
-  const saved = await loadVariantSelection(source);
+  const [saved, entries] = await Promise.all([
+    loadVariantSelection(source),
+    readPronunciationDictionary(source),
+  ]);
   if (saved.mode === "custom") await writeVariantSelection(destination, saved);
+  if (entries.length) await writePronunciationDictionary(destination, entries);
 }
