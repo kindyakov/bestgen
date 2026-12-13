@@ -20,7 +20,7 @@ import { requireNarrationLock } from "./narration-storage";
 import { readSpeechWords, recognizeSpeechWords, storeSpeechWords } from "./narration-word-cache";
 import type { TimedWord } from "./speech-adapters";
 import { speechProvider, type NarrationSelection } from "./speech-provider";
-import { resolveSpeechCues } from "./speech-timing";
+import { resolveSpeechCues, speechWords } from "./speech-timing";
 import { narrationRecording } from "./variant-narration";
 
 export type NarrationDraft = {
@@ -119,21 +119,16 @@ export async function publishNarration({
       },
     };
     await savePendingNarration(variant, pending);
-    await syncPendingNarration(
-      variant,
-      source,
-      pending,
-      {
-        signal,
-        allowRecognition,
-        words,
-        publish: async (updated) => {
-          await verify();
-          await publishCompositionAudio(folder, source, updated);
-        },
-        timingFolder: folder,
+    await syncPendingNarration(variant, source, pending, {
+      signal,
+      allowRecognition,
+      words,
+      publish: async (updated) => {
+        await verify();
+        await publishCompositionAudio(folder, source, updated);
       },
-    );
+      timingFolder: folder,
+    });
   } else {
     await verify();
     await publishCompositionAudio(
@@ -219,7 +214,10 @@ async function syncPendingNarration(
     const reason = error instanceof Error ? error.message : "Не удалось получить временные метки.";
     const message = `${pendingMessage} ${reason}`;
     await savePendingNarration(folder, { ...pending, message }).catch(() => undefined);
-    throw new NarrationTimingIssue(message, error instanceof NarrationTimingIssue && error.canRecognize);
+    throw new NarrationTimingIssue(
+      message,
+      error instanceof NarrationTimingIssue && error.canRecognize,
+    );
   }
   signal?.throwIfAborted();
   await publish(updated);
@@ -240,9 +238,8 @@ async function resolvePendingWords(
     const assembled = await words?.();
     if (assembled) return await storeSpeechWords(path, assembled);
     if (allowRecognition && settings.token) {
-      const { token, adapter } = settings;
       return await recognizeSpeechWords(path, (audio) =>
-        adapter.transcribe({ audio, token, fetcher: fetch, signal }),
+        speechWords(audio, fetch, settings, signal),
       );
     }
   } catch (error) {
@@ -251,8 +248,14 @@ async function resolvePendingWords(
     throw new NarrationTimingIssue(reason, Boolean(settings.token));
   }
   if (!settings.token)
-    throw new NarrationTimingIssue(`Укажите API-ключ ${settings.adapter.name} в настройках озвучки.`, false);
-  throw new NarrationTimingIssue("Для синхронизации нужны метки слов. Распознавание записи может расходовать квоту.", true);
+    throw new NarrationTimingIssue(
+      `Укажите API-ключ ${settings.adapter.name} в настройках озвучки.`,
+      false,
+    );
+  throw new NarrationTimingIssue(
+    "Для синхронизации нужны метки слов. Распознавание записи может расходовать квоту.",
+    true,
+  );
 }
 
 export async function retryNarrationTiming(

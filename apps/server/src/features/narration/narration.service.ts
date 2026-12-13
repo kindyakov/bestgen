@@ -3,7 +3,11 @@ import { join } from "node:path";
 import { narrationMedia, withNarration } from "@bestgen/hyperframes/editing";
 import { projectPath, writeProjectFile } from "../projects/project-files";
 import { readBriefField } from "../video-brief/brief.service";
-import { createNarrationClip, publishedNarrationParts, publishedNarrationWords } from "./narration-jobs";
+import {
+  createNarrationClip,
+  publishedNarrationParts,
+  publishedNarrationWords,
+} from "./narration-jobs";
 import {
   digest,
   loadPendingNarration,
@@ -25,7 +29,11 @@ import {
   trackNarrationStorage,
 } from "./narration-storage";
 import { synthesizeSpeech } from "./speech-synthesis";
-import { narrationRecording, recordingSpeechSelection, variantSpeechProvider } from "./variant-narration";
+import {
+  narrationRecording,
+  recordingSpeechSelection,
+  variantSpeechProvider,
+} from "./variant-narration";
 
 import { publishCompositionAudio, readComposition } from "./narration-publication";
 
@@ -199,12 +207,19 @@ async function narrationForTranscription(folder: string) {
   const settings = selection
     ? await speechProvider(selection.provider, selection)
     : await variantSpeechProvider(folder);
-  return { pending, source, settings, composition, selectedPending: source === active ? null : pending };
+  return {
+    pending,
+    source,
+    settings,
+    composition,
+    selectedPending: source === active ? null : pending,
+  };
 }
 
 export async function pendingNarration(folder: string) {
-  const { pending, source, settings, composition, selectedPending } = await narrationForTranscription(folder);
-  const path = source && await savedNarrationPath(folder, source).catch(() => undefined);
+  const { pending, source, settings, composition, selectedPending } =
+    await narrationForTranscription(folder);
+  const path = source && (await savedNarrationPath(folder, source).catch(() => undefined));
   const canTranscribe = Boolean(settings.token && path);
   return {
     pending: pending && {
@@ -214,9 +229,11 @@ export async function pendingNarration(folder: string) {
       jobId: pending.jobId,
     },
     canTranscribe,
-    hasTranscript: Boolean(path && (
-      await readSpeechWords(path) ?? await publishedNarrationWords(folder, composition, false, undefined, selectedPending)
-    )),
+    hasTranscript: Boolean(
+      path &&
+      ((await readSpeechWords(path)) ??
+        (await publishedNarrationWords(folder, composition, false, undefined, selectedPending))),
+    ),
     source,
   };
 }
@@ -229,32 +246,45 @@ export async function transcribeNarration(
 ) {
   const { unlock } = requireNarrationLock(folder);
   try {
-    const { source, settings, composition, selectedPending } = await narrationForTranscription(folder);
+    const { source, settings, composition, selectedPending } =
+      await narrationForTranscription(folder);
     if (!source) throw new Error("Сначала создайте или импортируйте озвучку.");
     const path = await savedNarrationPath(folder, source);
     let words = await readSpeechWords(path);
     if (!words) {
-      const assembled = await publishedNarrationWords(folder, composition, allowRecognition, signal, selectedPending);
+      const assembled = await publishedNarrationWords(
+        folder,
+        composition,
+        allowRecognition,
+        signal,
+        selectedPending,
+      );
       if (assembled) {
         words = await storeSpeechWords(path, assembled);
       } else {
         if (!allowRecognition) throw new Error("Распознавание записи может расходовать квоту.");
         const { token, adapter } = settings;
         if (!token) throw new Error(`Укажите API-ключ ${adapter.name} в настройках озвучки.`);
-        words = await recognizeSpeechWords(path, (audio) => adapter.transcribe({
-          audio,
-          extension: /\.mp3$/i.test(path) ? "mp3" : "wav",
-          token,
-          fetcher: fetch,
-          signal,
-        }));
+        words = await recognizeSpeechWords(path, (audio) =>
+          adapter.transcribe({
+            audio,
+            extension: /\.mp3$/i.test(path) ? "mp3" : "wav",
+            token,
+            fetcher: fetch,
+            signal,
+          }),
+        );
       }
     }
     const text = words.map(({ word }) => word).join(" ");
     if (mode === "text") return { text };
-    const parts = await publishedNarrationParts(folder, composition) ?? [{
-      text: spokenNarrationText(narrationScript((await readBriefField(folder, "narration")).text).text),
-    }];
+    const parts = (await publishedNarrationParts(folder, composition)) ?? [
+      {
+        text: spokenNarrationText(
+          narrationScript((await readBriefField(folder, "narration")).text).text,
+        ),
+      },
+    ];
     return { text, words, discrepancies: narrationDiscrepancies(parts, words) };
   } finally {
     unlock();

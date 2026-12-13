@@ -8,11 +8,15 @@ import type { TimedWord } from "./speech-adapters";
 
 const storedWords = z.object({
   audio: z.hash("sha256"),
-  words: z.array(z.object({
-    word: z.string().min(1),
-    start: z.number().nonnegative(),
-    end: z.number().nonnegative(),
-  })).min(1),
+  words: z
+    .array(
+      z.object({
+        word: z.string().min(1),
+        start: z.number().nonnegative(),
+        end: z.number().nonnegative(),
+      }),
+    )
+    .min(1),
 });
 
 export async function readSpeechWords(path: string) {
@@ -20,7 +24,7 @@ export async function readSpeechWords(path: string) {
   if (!(await lstat(cache, { throwIfNoEntry: false }))?.isFile()) return;
   try {
     const saved = storedWords.parse(JSON.parse(await readFile(cache, "utf8")));
-    if (saved.audio === await audioDigest(path)) return saved.words;
+    if (saved.audio === (await audioDigest(path))) return saved.words;
   } catch {
     // Missing or damaged cached recognition requires the author's approval to replace.
   }

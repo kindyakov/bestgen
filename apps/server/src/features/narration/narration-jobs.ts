@@ -374,7 +374,7 @@ function compositionJob(source: string) {
 
 export async function publishedNarrationParts(folder: string, source: string) {
   const id = compositionJob(source);
-  const job = id && await loadJob(folder, id);
+  const job = id && (await loadJob(folder, id));
   if (!job) return;
   return job.plan.fragments.map((fragment) => ({
     text: fragment.spokenText ?? spokenNarrationText(fragment.synthesisText),
@@ -382,7 +382,12 @@ export async function publishedNarrationParts(folder: string, source: string) {
   }));
 }
 
-async function jobSpeechWords(folder: string, job: StoredJob, recognize: boolean, signal?: AbortSignal) {
+async function jobSpeechWords(
+  folder: string,
+  job: StoredJob,
+  recognize: boolean,
+  signal?: AbortSignal,
+) {
   if (!job.assembled?.timing?.length) return;
   const options = fragmentOptions(folder, job);
   const takes: FragmentTakeAudio[] = [];
@@ -392,15 +397,21 @@ async function jobSpeechWords(folder: string, job: StoredJob, recognize: boolean
     if (!source) return;
     takes.push(source);
   }
-  const settings = recognize ? await speechProvider(job.selection.provider, job.selection) : undefined;
+  const settings = recognize
+    ? await speechProvider(job.selection.provider, job.selection)
+    : undefined;
   return timingForTakes(takes, job.assembled.timing, settings, signal);
 }
 
 export async function publishedNarrationWords(
-  folder: string, source: string, recognize: boolean, signal?: AbortSignal, pending?: PendingNarration | null,
+  folder: string,
+  source: string,
+  recognize: boolean,
+  signal?: AbortSignal,
+  pending?: PendingNarration | null,
 ) {
   const id = pending?.jobId ?? compositionJob(source);
-  const job = id && await loadJob(folder, id);
+  const job = id && (await loadJob(folder, id));
   if (job) return jobSpeechWords(folder, job, recognize, signal);
 }
 
@@ -424,7 +435,8 @@ async function jobViewOnDisk(
       cancelling: running.signal.aborted,
     };
   }
-  if (job.id === current) return jobView({ ...job, status: "completed", message: undefined, timingIssue: undefined });
+  if (job.id === current)
+    return jobView({ ...job, status: "completed", message: undefined, timingIssue: undefined });
   if (job.assembled && !inProgress.has(job.status)) return jobView(job);
   const progress = await inspectNarrationFragments(fragmentOptions(folder, job));
   if (progress.unknown && (locked || !inProgress.has(job.status)))
@@ -939,14 +951,10 @@ export async function createNarration(
   if (!lock) throw new Error("Озвучка проекта уже создаётся.");
   try {
     const job = await prepareJob(folder, { duration: requestedDuration, ...assembly }, lock, draft);
-    return await runJob(
-      folder,
-      ownJob(job, signal),
-      false,
-      draft,
-      false,
-      { ...assembly, allowTimingRecognition: assembly.allowTimingRecognition ?? true },
-    );
+    return await runJob(folder, ownJob(job, signal), false, draft, false, {
+      ...assembly,
+      allowTimingRecognition: assembly.allowTimingRecognition ?? true,
+    });
   } finally {
     releaseJob(lock);
   }
