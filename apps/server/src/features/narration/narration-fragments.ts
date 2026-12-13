@@ -119,7 +119,11 @@ async function assembleReadyFragments(
       signal: options.signal,
       sources: raw,
     });
-    return { ...audio, takes, pauseIssue: { message: error.message, canRecognize: error.canRecognize } };
+    return {
+      ...audio,
+      takes,
+      pauseIssue: { message: error.message, canRecognize: error.canRecognize },
+    };
   }
 }
 

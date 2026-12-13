@@ -66,6 +66,7 @@ export async function publishNarration({
   jobId,
   signal,
   ensureFresh,
+  syncCues = true,
 }: {
   folder: string;
   source: string;
@@ -77,11 +78,12 @@ export async function publishNarration({
   jobId: string;
   signal: AbortSignal;
   ensureFresh: () => Promise<void>;
+  syncCues?: boolean;
 }) {
   const variant = draft?.variantFolder ?? folder;
   const filename = await stageNarrationAudio(variant, audio.path, "wav");
   const { duration } = audio;
-  const cues = narrationCues(source);
+  const cues = syncCues ? narrationCues(source) : [];
   const spokenCues = new Map(cues.map((cue) => [cue, spokenCue?.(cue) ?? cue]));
   const verify = async () => {
     signal.throwIfAborted();
@@ -150,7 +152,7 @@ export async function publishNarration({
         source,
         filename,
         duration,
-        { cueStarts, file: timing || undefined },
+        syncCues ? { cueStarts, file: timing || undefined } : undefined,
         narrationRecording(filename, duration, settings, jobId),
       ),
     );

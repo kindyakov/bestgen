@@ -122,14 +122,21 @@ const storedJob = z.object({
   sourceDigest: z.string(),
   textVersion: z.string(),
   message: z.string().optional(),
-  assembled: z.object({
-    file: audioPath,
-    duration: z.number().positive(),
-    intervals: z.record(z.string(), z.object({
-      start: z.number().nonnegative(),
-      end: z.number().nonnegative(),
-    })).optional(),
-  }).optional(),
+  assembled: z
+    .object({
+      file: audioPath,
+      duration: z.number().positive(),
+      intervals: z
+        .record(
+          z.string(),
+          z.object({
+            start: z.number().nonnegative(),
+            end: z.number().nonnegative(),
+          }),
+        )
+        .optional(),
+    })
+    .optional(),
   publishedFile: z
     .string()
     .regex(/^assets\/narration\/[a-f0-9]{64}\.wav$/)
@@ -295,7 +302,9 @@ async function readInputs(
         forceNew: input.force ? id : undefined,
       })
     : { ...selection, hash: digest(""), fragments: [] };
-  const plan = input.force ? planned : await withSelectedTakes(variantFolder, planned, published?.plan);
+  const plan = input.force
+    ? planned
+    : await withSelectedTakes(variantFolder, planned, published?.plan);
   return { settings, selection, source, text, version, plan, previous, published, pronunciation };
 }
 
@@ -479,9 +488,10 @@ async function generateJobAudio(
 ) {
   const { job, signal } = active;
   const options = fragmentOptions(variant, job);
-  const settings = job.localOnly && !allowPauseRecognition
-    ? undefined
-    : await speechProvider(job.selection.provider, job.selection);
+  const settings =
+    job.localOnly && !allowPauseRecognition
+      ? undefined
+      : await speechProvider(job.selection.provider, job.selection);
   const progress = await inspectNarrationFragments(options);
   if (settings && !job.localOnly && progress.ready < progress.total)
     ensureSynthesisAvailable(settings);
@@ -624,6 +634,7 @@ async function runJob(
       jobId: job.id,
       signal,
       ensureFresh,
+      syncCues: !job.localOnly,
     });
     job.status = draft ? "stale" : "completed";
     job.fit = undefined;
@@ -711,22 +722,37 @@ export async function listNarrationFragments(folder: string) {
   const variantId = readNarrationVariantId(folder);
   const catalogue = await takeCatalogue(folder, variantId, plan, previous);
   const store = variantId && fragmentOptions(folder, { id: variantId, variantId, plan });
+  const activeTakes = [];
+  for (const fragment of plan.fragments) {
+    activeTakes.push(store ? (await inspectFragment(store, fragment, false)).source : undefined);
+  }
+  const publishedIntervals =
+    published?.plan.hash === plan.hash &&
+    published.plan.fragments.length === plan.fragments.length &&
+    published.plan.fragments.every(
+      (fragment, index) =>
+        fragment.id === plan.fragments[index]?.id &&
+        fragment.selectedTake?.id === activeTakes[index]?.take.id,
+    )
+      ? published.assembled?.intervals
+      : undefined;
   let position = 0;
   let contiguous = true;
   const fragments = [];
   for (const [index, fragment] of plan.fragments.entries()) {
     const takes = catalogue[index]!.map((take) => takeView(take, fragment, plan));
-    const active = store ? (await inspectFragment(store, fragment, false)).source : undefined;
-    const old = published?.plan.fragments[index];
-    const recorded = old?.selectedTake?.id === active?.take.id && old?.id === fragment.id
-      ? published?.assembled?.intervals?.[String(index)]
-      : undefined;
+    const active = activeTakes[index];
+    const recorded = publishedIntervals?.[String(index)];
     const duration = active?.duration;
     const start = recorded?.start ?? (duration && contiguous ? position : undefined);
     const end = recorded?.end ?? (start !== undefined && duration ? start + duration : undefined);
     if (end === undefined) contiguous = false;
     else position = end;
-    const status = active ? "ready" as const : takes.length ? "changed" as const : "missing" as const;
+    const status = active
+      ? ("ready" as const)
+      : takes.length
+        ? ("changed" as const)
+        : ("missing" as const);
     fragments.push({
       id: fragment.id,
       text: fragment.text,
@@ -782,9 +808,16 @@ export async function startNarrationTake(
       : undefined;
     const original = originalTake ? requireTake(catalogue![index]!, originalTake) : undefined;
     const selection = original
-      ? { provider: original.provider, model: original.model, voice: original.voice, instructions: original.instructions }
+      ? {
+          provider: original.provider,
+          model: original.model,
+          voice: original.voice,
+          instructions: original.instructions,
+        }
       : input.selection;
-    const settings = original ? await speechProvider(selection.provider, selection) : input.settings;
+    const settings = original
+      ? await speechProvider(selection.provider, selection)
+      : input.settings;
     const planned = original
       ? planNarrationFragments({
           ...selection,
@@ -799,22 +832,27 @@ export async function startNarrationTake(
     const target = original ? planned.fragments[0]! : fragment;
     const matchesOriginal = original?.synthesisText === target.synthesisText;
     const storeId = matchesOriginal ? original.reference.fragmentId : target.id;
-    const selectedTake = mode === "new"
-      ? undefined
-      : matchesOriginal ? original.reference : target.selectedTake;
+    const selectedTake =
+      mode === "new" ? undefined : matchesOriginal ? original.reference : target.selectedTake;
     const plan = {
       ...planned,
-      fragments: [{
-        ...target,
-        id: storeId,
-        takeKey: mode === "new" ? digest(storeId + id) : target.takeKey,
-        selectedTake,
-        pauses: undefined,
-      }],
+      fragments: [
+        {
+          ...target,
+          id: storeId,
+          takeKey: mode === "new" ? digest(storeId + id) : target.takeKey,
+          selectedTake,
+          pauses: undefined,
+        },
+      ],
     };
-    const progress = await inspectNarrationFragments(fragmentOptions(folder, {
-      id, variantId: lock.variantId, plan,
-    }));
+    const progress = await inspectNarrationFragments(
+      fragmentOptions(folder, {
+        id,
+        variantId: lock.variantId,
+        plan,
+      }),
+    );
     if (!progress.ready) ensureSynthesisAvailable(settings);
     const job: StoredJob = {
       id,
@@ -1058,12 +1096,14 @@ export async function copyNarrationHistory(source: string, destination: string) 
         if (job.kind === "clip" || !job.assembled || inProgress.has(job.status)) continue;
         const audio = await findAssembledAudio(source, job);
         if (!audio) continue;
-        if (!(await publishedAudio(source, job)) &&
-            !(await copyProjectFile(
-              destination,
-              `.bestgen-narration/jobs/${job.id}/${job.assembled.file}`,
-              audio.path,
-            )))
+        if (
+          !(await publishedAudio(source, job)) &&
+          !(await copyProjectFile(
+            destination,
+            `.bestgen-narration/jobs/${job.id}/${job.assembled.file}`,
+            audio.path,
+          ))
+        )
           throw new Error("Не удалось скопировать дорожку озвучки варианта.");
         await saveJob(destination, { ...job, variantId: duplicate.variantId });
       }

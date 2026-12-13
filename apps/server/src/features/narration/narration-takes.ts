@@ -8,7 +8,10 @@ import { narrationId, narrationState } from "./narration-storage";
 import { narrationSelection } from "./speech-provider";
 
 export const narrationFragmentId = z.hash("sha256");
-export const narrationTakeReference = z.object({ fragmentId: narrationFragmentId, id: narrationId });
+export const narrationTakeReference = z.object({
+  fragmentId: narrationFragmentId,
+  id: narrationId,
+});
 export const narrationFragmentSelection = z.object({ take: narrationId });
 export const narrationTakeInput = z
   .object({ mode: z.enum(["reuse", "new"]), originalTake: narrationId.optional() })
@@ -56,7 +59,15 @@ async function loadSelections(folder: string): Promise<z.infer<typeof selections
 }
 
 async function saveSelections(folder: string, value: z.infer<typeof selections>) {
-  if (!(await writeProjectFile(folder, `.bestgen-narration/${selectionsFile}`, JSON.stringify(value), undefined, true)))
+  if (
+    !(await writeProjectFile(
+      folder,
+      `.bestgen-narration/${selectionsFile}`,
+      JSON.stringify(value),
+      undefined,
+      true,
+    ))
+  )
     throw new Error("Не удалось сохранить выбранный дубль.");
 }
 
@@ -111,15 +122,16 @@ export async function takeCatalogue(
     const text = originalText(fragment);
     const unique = currentCounts.get(text) === 1;
     const sameText = byText.get(text);
-    const positional = previous?.fragments.length === plan.fragments.length
-      ? previous.fragments[index]
-      : undefined;
-    const prior = byId.get(fragment.id) ?? (unique && sameText?.length === 1 ? sameText[0] : positional);
-    return takes.filter(({ reference, text: saved, audio }) =>
-      reference.fragmentId === fragment.id ||
-      reference.fragmentId === prior?.id ||
-      audio.take.id === fragment.selectedTake?.id ||
-      (unique && (saved === text || saved === fragment.text)),
+    const positional =
+      previous?.fragments.length === plan.fragments.length ? previous.fragments[index] : undefined;
+    const prior =
+      byId.get(fragment.id) ?? (unique && sameText?.length === 1 ? sameText[0] : positional);
+    return takes.filter(
+      ({ reference, text: saved, audio }) =>
+        reference.fragmentId === fragment.id ||
+        reference.fragmentId === prior?.id ||
+        audio.take.id === fragment.selectedTake?.id ||
+        (unique && (saved === text || saved === fragment.text)),
     );
   });
 }
@@ -137,11 +149,20 @@ export function requireTake(takes: SavedNarrationTake[], id: string) {
   return take;
 }
 
-export function takeView(take: SavedNarrationTake, fragment: NarrationFragment, plan: NarrationFragmentPlan) {
+export function takeView(
+  take: SavedNarrationTake,
+  fragment: NarrationFragment,
+  plan: NarrationFragmentPlan,
+) {
   const { reference, provider, model, voice, instructions, text, createdAt, audio } = take;
   return {
     id: reference.id,
-    provider, model, voice, instructions, text, createdAt,
+    provider,
+    model,
+    voice,
+    instructions,
+    text,
+    createdAt,
     duration: audio.duration,
     extension: audio.extension,
     compatible: take.synthesisText === fragment.synthesisText,

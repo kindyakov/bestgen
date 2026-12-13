@@ -4,10 +4,7 @@ import { copyFile, lstat, mkdir, open, readFile, readdir, rm } from "node:fs/pro
 import { join } from "node:path";
 import { z } from "zod";
 import { renameFile } from "../../infrastructure/rename-file";
-import type {
-  NarrationFragment,
-  NarrationTakeReference,
-} from "./narration-fragment-plan";
+import type { NarrationFragment, NarrationTakeReference } from "./narration-fragment-plan";
 import type { SpeechAudio } from "./speech-adapters";
 
 const audioInfo = z.object({
@@ -132,8 +129,19 @@ class FragmentAttempt {
     return this.audio(path, extension, duration, size);
   }
 
-  private audio(path: string, extension: FragmentAudio["extension"], duration: number, size: number) {
-    return { path, extension, duration, size, take: { fragmentId: this.record.fragmentId, id: this.id } };
+  private audio(
+    path: string,
+    extension: FragmentAudio["extension"],
+    duration: number,
+    size: number,
+  ) {
+    return {
+      path,
+      extension,
+      duration,
+      size,
+      take: { fragmentId: this.record.fragmentId, id: this.id },
+    };
   }
 
   async update(state: Attempt["state"], audio = this.record.audio) {
@@ -167,12 +175,20 @@ function fragmentDirectory(store: FragmentStore, fragmentId: string) {
   return join(store.takesDirectory, z.hash("sha256").parse(fragmentId));
 }
 
-async function loadAttempt(store: FragmentStore, directory: string, reference: NarrationTakeReference) {
+async function loadAttempt(
+  store: FragmentStore,
+  directory: string,
+  reference: NarrationTakeReference,
+) {
   const { fragmentId, id } = reference;
   const path = join(directory, z.uuid().parse(id) + ".json");
   if (!(await lstat(path, { throwIfNoEntry: false }))?.isFile()) return;
   const record = attemptState.parse(JSON.parse(await readFile(path, "utf8")));
-  if (record.variantId !== store.variantId || record.fragmentId !== fragmentId || id !== record.attemptId)
+  if (
+    record.variantId !== store.variantId ||
+    record.fragmentId !== fragmentId ||
+    id !== record.attemptId
+  )
     throw new Error("Идентификаторы журнала фрагмента озвучки не совпадают.");
   return { attempt: new FragmentAttempt(directory, path, record), record };
 }
@@ -228,7 +244,12 @@ export async function copyReadyNarrationTakes(source: FragmentStore, destination
     await copyFile(audio.path, join(directory, `${attempt.id}.${audio.extension}`));
     await durableWrite(
       join(directory, attempt.id + ".json"),
-      JSON.stringify({ ...record, variantId: destination.variantId, state: "ready", acknowledged: [] }),
+      JSON.stringify({
+        ...record,
+        variantId: destination.variantId,
+        state: "ready",
+        acknowledged: [],
+      }),
     );
   }
 }
@@ -244,7 +265,10 @@ export async function inspectFragment(
     const saved = (await lstat(directory, { throwIfNoEntry: false }))?.isDirectory()
       ? await loadAttempt(store, directory, selectedTake)
       : undefined;
-    if (!saved || fragmentSnapshot.parse(saved.record.input).synthesisText !== fragment.synthesisText)
+    if (
+      !saved ||
+      fragmentSnapshot.parse(saved.record.input).synthesisText !== fragment.synthesisText
+    )
       throw new Error("Выбранный дубль этого фрагмента недоступен.");
     const source = await saved.attempt.result(recover);
     if (!source) throw new Error("Выбранный дубль этого фрагмента недоступен.");

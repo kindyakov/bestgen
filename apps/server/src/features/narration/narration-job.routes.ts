@@ -122,10 +122,16 @@ function registerFragmentRoutes(api: OpenAPIHono) {
     ...problems,
   };
   api.openapi(
-    createRoute({ method: "get", path: collection, request: { params }, responses: fragmentResponses }),
-    (c) => projectOperation(c, c.req.valid("param").id, async (folder) =>
-      c.json(await listNarrationFragments(folder), 200),
-    ),
+    createRoute({
+      method: "get",
+      path: collection,
+      request: { params },
+      responses: fragmentResponses,
+    }),
+    (c) =>
+      projectOperation(c, c.req.valid("param").id, async (folder) =>
+        c.json(await listNarrationFragments(folder), 200),
+      ),
   );
   api.openapi(
     createRoute({
@@ -134,9 +140,10 @@ function registerFragmentRoutes(api: OpenAPIHono) {
       request: { params, body: jsonBody(narrationJobInput) },
       responses: operationResponses,
     }),
-    (c) => projectOperation(c, c.req.valid("param").id, async (folder) =>
-      c.json(await assembleNarrationJob(folder, c.req.valid("json")), 200),
-    ),
+    (c) =>
+      projectOperation(c, c.req.valid("param").id, async (folder) =>
+        c.json(await assembleNarrationJob(folder, c.req.valid("json")), 200),
+      ),
   );
   api.openapi(
     createRoute({
