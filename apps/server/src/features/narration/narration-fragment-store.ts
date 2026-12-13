@@ -25,7 +25,10 @@ const attemptState = z.object({
   voice: z.unknown(),
 });
 type Attempt = z.infer<typeof attemptState>;
-type Snapshot = Pick<NarrationFragmentPlan, "provider" | "model" | "voice" | "instructions">;
+type Snapshot = Pick<
+  NarrationFragmentPlan,
+  "provider" | "model" | "voice" | "instructions" | "instructionField"
+>;
 
 export type FragmentStore = { takesDirectory: string; variantId: string };
 export type FragmentAudio = {
@@ -176,13 +179,16 @@ export async function inspectFragment(
   );
   const unknown: string[] = [];
   let source: FragmentAudio | undefined;
+  let compatible: FragmentAudio | undefined;
   for (const { attempt } of attempts) {
     if (!attempt.unresolved) continue;
     const result = await attempt.result(recover);
-    if (result && attempt.takeKey === fragment.takeKey) source ??= result;
-    else if (!result && !acknowledged.has(attempt.id)) unknown.push(attempt.id);
+    if (result) {
+      if (attempt.takeKey === fragment.takeKey) source ??= result;
+      if (fragment.takeKey === fragment.id) compatible ??= result;
+    } else if (!result && !acknowledged.has(attempt.id)) unknown.push(attempt.id);
   }
-  return { source, unknown };
+  return { source: source ?? compatible, unknown };
 }
 
 export async function prepareFragmentAttempt(

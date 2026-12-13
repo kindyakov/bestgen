@@ -3,7 +3,13 @@ import { NarrationFragmentError } from "./narration-fragment-error";
 
 type Provider = "routerai" | "polza" | "gemini";
 export type NarrationPronunciation = { word: string; pronunciation: string };
-type Voice = { provider: Provider; model: string; voice: string; instructions?: string };
+type Voice = {
+  provider: Provider;
+  model: string;
+  voice: string;
+  instructions?: string;
+  instructionField?: "instructions" | "speech_metadata.style";
+};
 export type NarrationFragment = {
   id: string;
   takeKey: string;
@@ -81,6 +87,7 @@ export function planNarrationFragments({
   model,
   voice,
   instructions,
+  instructionField,
   pronunciation = [],
   previous,
   forceNew,
@@ -91,7 +98,12 @@ export function planNarrationFragments({
   forceNew?: string;
 }): NarrationFragmentPlan {
   const source = text.trim().replace(/\r\n?/g, "\n");
-  const settings = { provider, model, voice, ...(instructions && { instructions }) };
+  const settings = {
+    provider,
+    model,
+    voice,
+    ...(instructions && { instructions, ...(instructionField && { instructionField }) }),
+  };
   const pronunciationFor = pronunciationResolver(pronunciation);
   // Aim for roughly one minute at 130 words/minute. The character guard also
   // bounds inputs that word segmentation counts poorly, such as code or CJK.
@@ -151,6 +163,7 @@ export function planNarrationFragments({
   }
 
   const occurrences = new Map<string, number>();
+  const previousTakes = new Map(previous?.fragments.map(({ id, takeKey }) => [id, takeKey]));
   const fragments = parts.map((part) => {
     const spoken = pronunciationFor(part);
     if (spoken.synthesisText.length > characterLimit)
@@ -162,7 +175,8 @@ export function planNarrationFragments({
     const occurrence = occurrences.get(fingerprint) ?? 0;
     occurrences.set(fingerprint, occurrence + 1);
     const id = digest(fingerprint, occurrence);
-    return { id, takeKey: forceNew ? digest(id, forceNew) : id, text: part, ...spoken };
+    const takeKey = forceNew ? digest(id, forceNew) : (previousTakes.get(id) ?? id);
+    return { id, takeKey, text: part, ...spoken };
   });
   const applied = fragments.flatMap((fragment) => fragment.pronunciation);
   const effective = pronunciationResolver(applied)(source);
