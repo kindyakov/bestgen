@@ -190,3 +190,26 @@ test("the agent reads the same narration connection and model catalog as Studio 
     await rm(workspace, { recursive: true, force: true });
   }
 });
+
+test("the agent reads narration fragments before starting synthesis", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "bestgen-agent-fragments-"));
+  await writeFile(join(workspace, "index.html"), '<main data-composition-id="main"></main>');
+  await writeFile(join(workspace, "narration.md"), "Kubernetes.");
+  const bridge = await startAgentVoice(workspace, randomUUID());
+  try {
+    const command = Bun.spawn([process.execPath, bridge.helper, "--fragments"], {
+      cwd: workspace,
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 5000,
+    });
+    const [exit, output] = await Promise.all([command.exited, new Response(command.stdout).text()]);
+    expect(exit).toBe(0);
+    expect(JSON.parse(output)).toMatchObject({
+      fragments: [{ text: "Kubernetes.", synthesisText: "Kubernetes.", status: "missing", takes: [] }],
+    });
+  } finally {
+    await bridge.close();
+    await rm(workspace, { recursive: true, force: true });
+  }
+});

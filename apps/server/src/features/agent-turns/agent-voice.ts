@@ -3,8 +3,7 @@ import { join } from "node:path";
 import { errorKind, logger } from "@bestgen/logging";
 import { z } from "zod";
 import { createVoiceClips } from "../narration/narration.service";
-import { narrationSettings } from "../narration/speech-provider";
-import { variantNarration } from "../narration/variant-narration";
+import { agentNarration, narrationCommands, narrationInstructions, type AgentNarrationDraft } from "./agent-narration";
 import { writeProjectFile } from "../projects/project-files";
 
 const log = logger("agent-voice");
@@ -28,6 +27,7 @@ const requestSchema = z.union([
   z.object({ settings: z.literal(true) }),
   z.object({ variant: z.literal(true) }),
   lineRequest,
+  narrationCommands,
 ]);
 
 const script = `
@@ -48,6 +48,8 @@ try {
     await Bun.write(temporary, JSON.stringify({ settings: true }));
   } else if (input === "--variant") {
     await Bun.write(temporary, JSON.stringify({ variant: true }));
+  } else if (input.startsWith("--")) {
+    await Bun.write(temporary, JSON.stringify({ operation: input.slice(2) }));
   } else {
     const file = Bun.file(input);
     if (file.size > ${requestLimit}) throw new Error("Список реплик слишком большой. Раздели его на несколько запросов.");
@@ -76,6 +78,7 @@ export async function startAgentVoice(
   turn: string,
   generate = createVoiceClips,
   variantFolder = workspace,
+  draft?: AgentNarrationDraft,
 ) {
   const directory = `.bestgen-voice-${turn}`;
   const folder = join(workspace, directory);
@@ -95,6 +98,7 @@ export async function startAgentVoice(
   const controller = new AbortController();
   const { signal } = controller;
   const seen = new Set<string>();
+  const narration = agentNarration(workspace, variantFolder, draft);
 
   async function serve() {
     while (!signal.aborted) {
@@ -112,17 +116,20 @@ export async function startAgentVoice(
             throw new Error("Некорректный файл запроса озвучки.");
           const input = requestSchema.safeParse(JSON.parse(await readFile(path, "utf8")));
           if (!input.success) throw new Error("Запрос озвучки имеет неверный формат.");
-          if ("settings" in input.data) {
-            response = { settings: await narrationSettings() };
-          } else if ("variant" in input.data) {
-            response = { variant: await variantNarration(variantFolder) };
-          } else {
+          if ("lines" in input.data) {
             const { lines } = input.data;
             if (new Set(lines.map(({ id }) => id)).size !== lines.length)
               throw new Error("У каждой реплики должен быть уникальный id.");
             response = {
-              lines: await generate(workspace, lines, signal, undefined, variantFolder),
+              lines: await generate(workspace, lines, signal, undefined, variantFolder, draft && workspace),
             };
+          } else {
+            const command = "settings" in input.data
+              ? { operation: "settings" as const }
+              : "variant" in input.data
+                ? { operation: "variant" as const }
+                : input.data;
+            response = await narration.execute(command, signal);
           }
         } catch (error) {
           response = {
@@ -149,6 +156,8 @@ export async function startAgentVoice(
   });
   return {
     helper,
+    instructions: narrationInstructions(helper),
+    exportRequested: narration.exportRequested,
     cancel() {
       controller.abort();
     },

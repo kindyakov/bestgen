@@ -125,12 +125,13 @@ export async function createVoiceClips(
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
   variantFolder = folder,
+  settingsFolder = variantFolder,
 ) {
   const lock = requireNarrationLock(variantFolder);
   try {
     const [settings, pronunciation] = await Promise.all([
-      variantSpeechProvider(variantFolder),
-      narrationPronunciation(variantFolder),
+      variantSpeechProvider(settingsFolder),
+      narrationPronunciation(settingsFolder),
     ]);
     trackNarrationStorage(lock);
     const results: (

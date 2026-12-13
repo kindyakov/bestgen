@@ -288,13 +288,14 @@ async function readInputs(
   input: JobInput,
   id: string,
   allowEmpty = false,
+  settingsFolder = variantFolder,
 ) {
   const { text, version } = await readBriefField(folder, "narration");
   if (!text.trim() && !allowEmpty) throw new Error("Сначала сохраните текст диктора.");
   const [settings, source, pronunciation, jobs] = await Promise.all([
-    variantSpeechProvider(variantFolder),
+    variantSpeechProvider(settingsFolder),
     readComposition(folder),
-    narrationPronunciation(variantFolder),
+    narrationPronunciation(settingsFolder),
     savedJobs(variantFolder),
   ]);
   const current = compositionJob(source);
@@ -314,7 +315,7 @@ async function readInputs(
     : { ...selection, hash: digest(""), fragments: [] };
   const plan = input.force
     ? planned
-    : await withSelectedTakes(variantFolder, planned, published?.plan);
+    : await withSelectedTakes(settingsFolder, planned, published?.plan);
   return { settings, selection, source, text, version, plan, previous, published, pronunciation };
 }
 
@@ -792,15 +793,15 @@ export async function assembleNarrationJob(folder: string, input: JobInput) {
   }
 }
 
-async function fragmentInputs(folder: string, allowEmpty = false) {
-  return readInputs(folder, folder, {}, randomUUID(), allowEmpty);
+async function fragmentInputs(folder: string, allowEmpty = false, variant = folder) {
+  return readInputs(folder, variant, {}, randomUUID(), allowEmpty, folder);
 }
 
-export async function listNarrationFragments(folder: string) {
-  const { plan, previous, published } = await fragmentInputs(folder, true);
-  const variantId = readNarrationVariantId(folder);
-  const catalogue = await takeCatalogue(folder, variantId, plan, previous);
-  const store = variantId && fragmentOptions(folder, { id: variantId, variantId, plan });
+export async function listNarrationFragments(folder: string, variant = folder) {
+  const { plan, previous, published } = await fragmentInputs(folder, true, variant);
+  const variantId = readNarrationVariantId(variant);
+  const catalogue = await takeCatalogue(variant, variantId, plan, previous);
+  const store = variantId && fragmentOptions(variant, { id: variantId, variantId, plan });
   const activeTakes: (FragmentTakeAudio | undefined)[] = [];
   for (const fragment of plan.fragments) {
     activeTakes.push(store ? (await inspectFragment(store, fragment, false)).source : undefined);
