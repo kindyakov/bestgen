@@ -28,6 +28,8 @@ export type NarrationDraft = {
   originalSource: string;
   originalTextVersion: string;
   changes: TurnFile[];
+  workspaceState?: boolean;
+  onStagedAudio?: (file: string) => void;
 };
 
 export function readComposition(folder: string) {
@@ -91,6 +93,8 @@ export async function publishNarration({
 }) {
   const variant = draft?.variantFolder ?? folder;
   const filename = await stageNarrationAudio(variant, audio.path, "wav");
+  draft?.onStagedAudio?.(filename);
+  const pendingFolder = draft?.workspaceState ? folder : variant;
   const { duration } = audio;
   const cues = narrationCueEvents(source);
   const spokenCues = [...new Set(cues.map(({ phrase }) => phrase))].map(
@@ -107,19 +111,27 @@ export async function publishNarration({
     const pending: PendingNarration = {
       file: filename,
       duration,
-      textVersion: draft?.originalTextVersion ?? textVersion,
-      sourceDigest: digest(draft?.originalSource ?? source),
+      textVersion: draft?.workspaceState
+        ? textVersion
+        : (draft?.originalTextVersion ?? textVersion),
+      sourceDigest: digest(draft?.workspaceState ? source : (draft?.originalSource ?? source)),
       message: pendingMessage,
       settings,
       jobId,
       cuePhrases: spokenCues,
-      draft: draft && {
-        source,
-        changes: draft.changes.filter(({ path }) => path !== "index.html" && path !== filename),
-      },
+      draft:
+        draft && !draft.workspaceState
+          ? {
+              source,
+              changes: draft.changes.filter(
+                ({ path }) => path !== "index.html" && path !== filename,
+              ),
+            }
+          : undefined,
     };
-    await savePendingNarration(variant, pending);
-    await syncPendingNarration(variant, source, pending, {
+    await savePendingNarration(pendingFolder, pending);
+    await syncPendingNarration(pendingFolder, source, pending, {
+      audioFolder: variant,
       signal,
       allowRecognition,
       words,
@@ -143,7 +155,8 @@ export async function publishNarration({
       ),
     );
   }
-  if (!draft) await clearPendingNarration(folder).catch(() => undefined);
+  if (!draft || draft.workspaceState)
+    await clearPendingNarration(pendingFolder).catch(() => undefined);
   return filename;
 }
 
@@ -181,12 +194,14 @@ async function syncPendingNarration(
     allowRecognition,
     words,
     timingFolder = folder,
+    audioFolder = folder,
   }: {
     signal?: AbortSignal;
     publish: (updated: string) => Promise<void>;
     allowRecognition: boolean;
     words?: () => Promise<TimedWord[] | undefined>;
     timingFolder?: string;
+    audioFolder?: string;
   },
 ) {
   let updated: string;
@@ -196,7 +211,7 @@ async function syncPendingNarration(
       ? new Map(pending.cueStarts)
       : resolveSpeechCues(
           cues,
-          await resolvePendingWords(folder, pending, allowRecognition, words, signal),
+          await resolvePendingWords(audioFolder, pending, allowRecognition, words, signal),
           pending.duration,
           new Map(pending.cuePhrases),
         );

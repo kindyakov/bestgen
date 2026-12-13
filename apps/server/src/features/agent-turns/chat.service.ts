@@ -41,6 +41,8 @@ import {
   applyFiles,
   changedFiles,
   collectFiles,
+  filePrecondition,
+  narrationTurnPaths,
   prepareAgentWorkspace,
   type TurnFile,
 } from "./turn-files";
@@ -192,7 +194,11 @@ async function runAgent(
   const operation = options.operation ?? (options.render ? "narrate-and-export" : "edit");
   const narrate = operation === "narrate" || operation === "narrate-and-export";
   const exportVideo = operation === "export" || operation === "narrate-and-export";
-  const before = await collectFiles(folder);
+  const voiceEnabled = operation === "edit" && !options.scene;
+  const before = await collectFiles(folder, voiceEnabled);
+  const stagedAudio = new Set<string>();
+  const collectChanges = async () =>
+    changedFiles(before, await collectFiles(workspace, voiceEnabled), stagedAudio);
   const originalHtml = before.get("index.html")?.bytes.toString("utf8");
   let scene: ReturnType<typeof locateEditableScene>;
   if (options.scene) {
@@ -208,6 +214,7 @@ async function runAgent(
   }
   if ((await prepareAgentWorkspace(workspace, before)).length)
     throw new Error("Рабочая папка агента изменилась во время подготовки.");
+  await clearPendingNarration(workspace);
   if (engine === "codex") await prepareCodexWorkspace(workspace);
   const client = await workerDeck();
   const sessions = await client.listSessions();
@@ -277,10 +284,15 @@ async function runAgent(
     attachmentIds.push(attachment.id);
   }
   const turn = randomUUID();
-  const voice =
-    operation === "edit" && !scene
-      ? await startAgentVoice(workspace, turn, undefined, folder)
-      : undefined;
+  const draft = {
+    originalSource: originalHtml ?? "",
+    originalTextVersion: digest(before.get(briefFiles.narration)?.bytes.toString("utf8") ?? ""),
+    changes: collectChanges,
+    stagedAudio,
+  };
+  const voice = voiceEnabled
+    ? await startAgentVoice(workspace, turn, undefined, folder, draft)
+    : undefined;
   const motion =
     operation === "edit" || narrate
       ? await startAgentMotion(workspace, turn, options.scene?.id).catch(async (error: unknown) => {
@@ -290,7 +302,12 @@ async function runAgent(
       : undefined;
   log.info({ projectId: id, engine, turnId: turn, resumed: Boolean(previous) }, "turn.attached");
   const identity = key(id, engine);
-  if (voice) narrationCancellations.set(identity, { stop: voice.cancel });
+  const publication = new AbortController();
+  const stop = () => {
+    publication.abort(new Error("Запрос остановлен. Правки в проект не применены."));
+    voice?.cancel();
+  };
+  narrationCancellations.set(identity, { stop });
 
   await new Promise<void>((resolve, reject) => {
     // A restored WorkerDeck runner can reuse sequence numbers from the previous process.
@@ -337,9 +354,7 @@ async function runAgent(
       operation === "edit" || narrate
         ? 'Когда создаёшь сцены или субтитры, делай их отдельными редактируемыми клипами внутри корневой композиции. Для каждой сцены используй <div class="clip" id="scene-01" data-bestgen-scene="Название сцены" data-start="0" data-duration="4" data-track-index="0">…</div>. Каждый субтитр размести отдельным <p class="clip" id="caption-01" data-start="0.5" data-duration="2" data-track-index="1">Текст субтитра</p> с обычным редактируемым текстом. Используй уникальные id и числовые тайминги в секундах. Сцены, субтитры и звук держи на разных дорожках, сохраняя дорожки существующих клипов. Если анимируешь Canvas или используешь JavaScript, помещай визуал внутрь клипа сцены, а время анимации вычисляй относительно её data-start. Видимость и длительность клипов должны определяться их HTML-таймингами, чтобы правки в таймлайне меняли результат. Сохраняй структуру существующих сцен при правках, которые их не затрагивают.'
         : null,
-      voice
-        ? `Если озвучка нужна по просьбе автора или для результата ролика, сам запусти генерацию реплик через Bestgen. Создай в рабочей папке .bestgen-lines.json с объектом {"lines":[{"id":"intro","text":"Текст реплики"}]}. Каждая реплика получает отдельный файл. По умолчанию действуют настройки варианта. При необходимости укажи для реплики model и voice у провайдера варианта, а для моделей с поддержкой instructions задай манеру чтения. Команда bun "${voice.helper}" --variant вернёт действующие настройки варианта и сведения о готовой общей дорожке. Команда bun "${voice.helper}" --settings вернёт подключение и каталог моделей и голосов с их возможностями. Выполни bun "${voice.helper}" ".bestgen-lines.json". Команда вернёт по id путь file, длительность duration в секундах, выбранные model и voice или ошибку. Используй успешные файлы в index.html как отдельные элементы audio с уникальными id, относительным src, нужным data-start, фактическим data-duration и подходящим data-track-index. Размещай реплики по сценам. В ответе дай каждой созданной записи отдельную Markdown-ссылку на фактический путь из file с префиксом ./, например [Вступление](./assets/narration/имя.mp3). При ошибке сообщи её или исправь параметры вызова.`
-        : null,
+      voice?.instructions,
       motion
         ? `Для готовых эффектов Bestgen сначала выполни bun "${motion.helper}" list. Команда показывает ID эффектов и ID сцен. Для применения используй bun "${motion.helper}" apply preset <scene> <effect> [duration] [easing]. ${scene ? "" : `Для перехода: bun "${motion.helper}" apply transition <incomingScene> <outgoingScene> <effect> [duration] [easing]. `}Передавай фактические ID из списка, без угловых скобок. Допустимые кривые linear, smooth, ease-out. Длительность в секундах. Для удаления передай none вместо ID эффекта. Команда меняет index.html рабочей копии. Используй её для встроенных эффектов по просьбе автора.`
         : null,
@@ -447,7 +462,7 @@ async function runAgent(
       chat.canInterrupt = true;
     });
   }).finally(async () => {
-    chat.canInterrupt = false;
+    narrationCancellations.set(identity, { stop, local: true });
     chat.streamingText = undefined;
     const changed: number[] = [];
     for (const [index, entry] of chat.messages.entries()) {
@@ -458,38 +473,20 @@ async function runAgent(
     }
     trackChangedMessages(chat, changed);
     await Promise.all([voice?.close(), motion?.close()]);
-    narrationCancellations.delete(identity);
   });
 
-  let stagedAudio: string | undefined;
+  publication.signal.throwIfAborted();
+  let legacyNarration: string | undefined;
   if (narrate) {
-    const narration = new AbortController();
-    narrationCancellations.set(identity, {
-      stop: () => narration.abort(new Error("Озвучка остановлена.")),
-      local: true,
+    legacyNarration = await createNarration(workspace, options.duration, publication.signal, {
+      variantFolder: folder,
+      originalSource: draft.originalSource,
+      originalTextVersion: draft.originalTextVersion,
+      changes: await collectChanges(),
+      onStagedAudio: (file) => stagedAudio.add(file),
     });
-    chat.canInterrupt = true;
-    try {
-      stagedAudio = await createNarration(workspace, options.duration, narration.signal, {
-        variantFolder: folder,
-        originalSource: originalHtml ?? "",
-        originalTextVersion: digest(before.get(briefFiles.narration)?.bytes.toString("utf8") ?? ""),
-        changes: changedFiles(before, await collectFiles(workspace)),
-      });
-      narration.signal.throwIfAborted();
-    } finally {
-      chat.canInterrupt = false;
-      narrationCancellations.delete(identity);
-    }
   }
-  const changes = changedFiles(before, await collectFiles(workspace)).filter(
-    ({ path }) => path !== stagedAudio,
-  );
-  if (stagedAudio) {
-    // The audio already lives in the variant. Commit the timing sidecar before index.html links it.
-    const index = changes.findIndex(({ path }) => path === "index.html");
-    if (index >= 0) changes.push(changes.splice(index, 1)[0]!);
-  }
+  const changes = await collectChanges();
   if (
     scene &&
     originalHtml !== undefined &&
@@ -511,14 +508,30 @@ async function runAgent(
     if (!(await writeProjectFile(directory, `turns/${turn}.json`, JSON.stringify(changes))))
       throw new Error("Не удалось подготовить отмену правки.");
   }
+  const preconditions = stagedAudio.size
+    ? [briefFiles.narration, ...narrationTurnPaths]
+        .filter(
+          (path) =>
+            (voiceEnabled || path === briefFiles.narration) &&
+            !changes.some((change) => change.path === path),
+        )
+        .map((path) => filePrecondition(before, path))
+    : [];
   const savingAt = performance.now();
-  const conflicts = await applyFiles(folder, changes, "apply");
+  const conflicts = await applyFiles(
+    folder,
+    [...changes, ...preconditions],
+    "apply",
+    false,
+    publication.signal,
+  );
+  chat.canInterrupt = false;
   const savedAt = performance.now();
   if (conflicts.length)
     throw new Error(
       `Проект менялся во время запроса: ${conflicts.join(", ")}. Повторите команду, чтобы агент увидел актуальные файлы.`,
     );
-  if (stagedAudio) await clearPendingNarration(folder).catch(() => undefined);
+  if (legacyNarration) await clearPendingNarration(folder).catch(() => undefined);
   if (changes.length) {
     chat.undo = turn;
     chat.reload = turn;
@@ -549,7 +562,7 @@ async function runAgent(
     });
     trackAppendedMessages(chat, previousLength);
   }
-  if (exportVideo) {
+  if (exportVideo || voice?.exportRequested?.()) {
     const source = compositionSnapshot(id, project.revision);
     if (!source) throw new Error("Не удалось зафиксировать входы для экспорта.");
     chat.exportId = describeExport(startExport(id, project.revision, project.name, source)).id;
@@ -609,17 +622,18 @@ export async function sendChat(id: string, engine: Engine, text: string, options
         "turn.failed",
       );
     } finally {
-      chat.running = false;
+      chat.canInterrupt = false;
       chat.permission = undefined;
       const identity = key(id, engine);
       handles.get(identity)?.detach();
       handles.delete(identity);
       interruptions.delete(identity);
       narrationCancellations.delete(identity);
-      unlock();
       await persistChat(id, engine, chat).catch((error: unknown) => {
         operationLog.error({ errorType: errorKind(error) }, "chat.persist_failed");
       });
+      chat.running = false;
+      unlock();
     }
   })();
   return chat;
