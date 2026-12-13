@@ -20,7 +20,8 @@ export function RecordingCheck({
   rerecord: (fragment?: string) => void;
 }) {
   const [confirm, setConfirm] = useState(false);
-  const cached = recording.hasTranscript || Boolean(transcript);
+  const hasMarks = recording.recognitionProviders?.length === 0;
+  const cached = hasMarks || recording.hasTranscript || Boolean(transcript);
   const notice = recognitionNotice(recording.recognitionProviders);
   const player = useRef<HTMLAudioElement>(null);
   const [error, setError] = useState("");
@@ -43,9 +44,11 @@ export function RecordingCheck({
     >
       <strong>Проверка записи</strong>
       <p className="text-subtle">
-        {cached
-          ? "Используем готовое распознавание."
-          : "Сравним запись с сохранённым текстом диктора."}{" "}
+        {hasMarks
+          ? notice
+          : cached
+            ? "Используем готовое распознавание."
+            : "Сравним запись с сохранённым текстом диктора."}{" "}
         {recording.source}
       </p>
       {confirm && !cached ? (

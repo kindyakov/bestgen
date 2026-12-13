@@ -1,6 +1,6 @@
 export function recognitionNotice(providers?: string[]) {
-  if (!providers?.length)
-    return "Провайдер записи неизвестен. Можно использовать только готовые метки.";
+  if (!providers) return "Провайдер записи неизвестен. Можно использовать только готовые метки.";
+  if (!providers.length) return "Используем готовые метки.";
   const names = new Intl.ListFormat("ru").format(providers);
   const destination =
     providers.length === 1
