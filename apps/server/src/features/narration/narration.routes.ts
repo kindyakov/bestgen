@@ -4,6 +4,7 @@ import { allowsLocalRequest } from "../../infrastructure/local-origin";
 import { binary, jsonBody, jsonResponse, problem } from "../../infrastructure/openapi";
 import { openProjectSchema } from "../projects/project.contract";
 import { findProject, openProject, tryLockProject } from "../projects/project.service";
+import { registerNarrationJobRoutes } from "./narration-job.routes";
 import {
   narrationSampleInput,
   narrationSampleOutput,
@@ -47,6 +48,7 @@ const responses = {
 };
 
 export function registerNarrationRoutes(api: OpenAPIHono) {
+  registerNarrationJobRoutes(api);
   const settingsPath = "/narration/settings";
   const settingsResponses = {
     200: jsonResponse(narrationSettingsOutput, "Настройки озвучки"),

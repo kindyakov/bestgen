@@ -33,6 +33,7 @@ const recording = z.object({
   textVersion: z.string(),
   sourceDigest: sha256,
   publishedDigest: sha256.optional(),
+  jobId: z.uuid().optional(),
   settings: narrationSelection.optional(),
   cueStarts: z.array(z.tuple([z.string(), z.number().nonnegative()])).optional(),
   draft: z.object({ source: z.string(), changes: z.array(fileChange) }).optional(),
@@ -49,8 +50,7 @@ export async function savedNarration(folder: string, file: string) {
   const path = projectPath(folder, file);
   const resolved = projectPath(await realpath(folder), await realpath(path));
   const info = await lstat(resolved);
-  if (!info.isFile() || !info.size || info.size > narrationRecordingLimit)
-    throw new Error("Выберите непустой WAV или MP3 размером до 50 МБ.");
+  if (!info.isFile() || !info.size) throw new Error("Сохранённая аудиозапись недоступна.");
   return readFile(resolved);
 }
 

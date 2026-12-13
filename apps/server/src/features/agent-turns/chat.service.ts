@@ -70,6 +70,7 @@ export type SendOptions = {
 const chats = new Map<string, Chat>();
 const handles = new Map<string, AgentHandle>();
 const interruptions = new Set<string>();
+const narrationCancellations = new Map<string, { stop: () => void; local?: true }>();
 const turnIdleMs = 12 * 60 * 1000;
 const turnActivity = new Set([
   "assistant_message",
@@ -289,6 +290,7 @@ async function runAgent(
       : undefined;
   log.info({ projectId: id, engine, turnId: turn, resumed: Boolean(previous) }, "turn.attached");
   const identity = key(id, engine);
+  if (voice) narrationCancellations.set(identity, { stop: voice.cancel });
 
   await new Promise<void>((resolve, reject) => {
     // A restored WorkerDeck runner can reuse sequence numbers from the previous process.
@@ -456,16 +458,30 @@ async function runAgent(
     }
     trackChangedMessages(chat, changed);
     await Promise.all([voice?.close(), motion?.close()]);
+    narrationCancellations.delete(identity);
   });
 
-  const stagedAudio = narrate
-    ? await createNarration(workspace, options.duration, undefined, {
+  let stagedAudio: string | undefined;
+  if (narrate) {
+    const narration = new AbortController();
+    narrationCancellations.set(identity, {
+      stop: () => narration.abort(new Error("Озвучка остановлена.")),
+      local: true,
+    });
+    chat.canInterrupt = true;
+    try {
+      stagedAudio = await createNarration(workspace, options.duration, narration.signal, {
         variantFolder: folder,
         originalSource: originalHtml ?? "",
         originalTextVersion: digest(before.get(briefFiles.narration)?.bytes.toString("utf8") ?? ""),
         changes: changedFiles(before, await collectFiles(workspace)),
-      })
-    : undefined;
+      });
+      narration.signal.throwIfAborted();
+    } finally {
+      chat.canInterrupt = false;
+      narrationCancellations.delete(identity);
+    }
+  }
   const changes = changedFiles(before, await collectFiles(workspace)).filter(
     ({ path }) => path !== stagedAudio,
   );
@@ -599,6 +615,7 @@ export async function sendChat(id: string, engine: Engine, text: string, options
       handles.get(identity)?.detach();
       handles.delete(identity);
       interruptions.delete(identity);
+      narrationCancellations.delete(identity);
       unlock();
       await persistChat(id, engine, chat).catch((error: unknown) => {
         operationLog.error({ errorType: errorKind(error) }, "chat.persist_failed");
@@ -625,7 +642,9 @@ export function interruptChat(id: string, engine: Engine) {
   if (!chat?.canInterrupt || !handle) throw new Error("Агент уже завершил выполнение.");
   interruptions.add(identity);
   chat.canInterrupt = false;
-  handle.interrupt();
+  const narration = narrationCancellations.get(identity);
+  narration?.stop();
+  if (!narration?.local) handle.interrupt();
 }
 
 export async function undoTurn(id: string, engine: Engine, turn: string, force: boolean) {

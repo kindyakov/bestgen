@@ -35,6 +35,10 @@ export const narrationSampleOutput = z
 const activeSamples = new Map<string, Promise<SampleAudio & { cached: boolean }>>();
 const defaultText = "Проверка озвучки.";
 
+export function isNarrationSampleActive(path: string) {
+  return activeSamples.has(path);
+}
+
 async function loadSample(directory: string, file: string) {
   try {
     const stored = JSON.parse(await readFile(join(directory, file), "utf8"));
