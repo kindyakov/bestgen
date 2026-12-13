@@ -416,9 +416,13 @@ export async function publishedNarrationWords(
 }
 
 export function retryNarrationTiming(folder: string, signal?: AbortSignal) {
-  return retrySavedTiming(folder, signal, (pending) =>
-    publishedNarrationWords(folder, "", true, signal, pending),
-  );
+  return retrySavedTiming(folder, signal, {
+    words: (pending) => publishedNarrationWords(folder, "", true, signal, pending),
+    verify: async (pending) => {
+      const job = pending.jobId && (await loadJob(folder, pending.jobId));
+      if (job && job.localOnly) await verifyAgainstSnapshot(folder, job)();
+    },
+  });
 }
 
 async function jobViewOnDisk(
@@ -534,6 +538,17 @@ function verifyAgainstSnapshot(folder: string, job: StoredJob, snapshotFolder = 
       previous: job.plan,
     });
     if (plan.hash !== job.plan.hash) throw new StaleNarration();
+    if (job.localOnly && job.assembled) {
+      const currentId = compositionJob(source);
+      const published = currentId ? await loadJob(folder, currentId) : undefined;
+      const selected = await withSelectedTakes(folder, plan, published?.plan);
+      const options = fragmentOptions(folder, job);
+      for (const [index, fragment] of selected.fragments.entries()) {
+        const { source: take } = await inspectFragment(options, fragment, false);
+        if (take?.take.id !== job.plan.fragments[index]?.selectedTake?.id)
+          throw new StaleNarration();
+      }
+    }
   };
 }
 

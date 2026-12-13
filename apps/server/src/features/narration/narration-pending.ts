@@ -47,10 +47,6 @@ export function digest(data: string | Uint8Array) {
   return createHash("sha256").update(data).digest("hex");
 }
 
-export async function savedNarration(folder: string, file: string) {
-  return readFile(await savedNarrationPath(folder, file));
-}
-
 export async function savedNarrationPath(folder: string, file: string) {
   const path = projectPath(folder, file);
   const resolved = projectPath(await realpath(folder), await realpath(path));

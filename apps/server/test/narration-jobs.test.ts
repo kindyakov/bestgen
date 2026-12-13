@@ -225,17 +225,26 @@ test("synchronizes a longer middle take using cached timing for the adjacent tak
       const alternate = (await (await api.request(fragmentsPath)).json()).fragments[1].takes.find(
         ({ id }: { id: string }) => id !== middle.activeTake,
       );
-      const selected = await api.request(`${fragmentsPath}/${middle.id}/selection`, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ take: alternate.id }),
-      });
-      expect(selected.status).toBe(200);
+      async function select(take: string) {
+        const selected = await api.request(`${fragmentsPath}/${middle.id}/selection`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ take }),
+        });
+        expect(selected.status).toBe(200);
+      }
+      await select(alternate.id);
       const assembly = await post(`${fragmentsPath}/assemble`, {});
       const { id } = await assembly.json();
       await waitForJob(path, id, "failed");
       expect(await Bun.file(join(folder, "index.html")).text()).toBe(published);
       expect(recognizedSizes).toHaveLength(3);
+      await select(middle.activeTake);
+      const stale = await post(path.replace(/jobs$/, "retry-timing"), {});
+      expect(stale.status).toBe(422);
+      expect(await Bun.file(join(folder, "index.html")).text()).toBe(published);
+      expect(recognizedSizes).toHaveLength(3);
+      await select(alternate.id);
       await post(`${path}/${id}/resume`, { allowTimingRecognition: true });
       await waitForJob(path, id, "completed");
       expect(recognizedSizes).toHaveLength(4);
