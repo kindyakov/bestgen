@@ -36,15 +36,17 @@ export async function checkFragments({ page, open, act, approve }: NarrationPage
   await page.waitForSelector("text/Сохранено в папке проекта");
   assert.equal(await page.$("text/Возможные расхождения"), null);
   await page.locator("text/Фрагменты").click();
-  await page.waitForSelector("text/У м.");
+  await page.waitForFunction(() =>
+    document.querySelector('article[aria-label="Фрагмент 2"] > p')?.textContent?.includes("У м."),
+  );
+  const headers = 'article[aria-label^="Фрагмент "] > header';
   assert.deepEqual(
-    await page.$$eval("article > header", (nodes) =>
+    await page.$$eval(headers, (nodes) =>
       nodes.map((node) => node.textContent?.includes("Изменён")),
     ),
     [false, true, false],
   );
-  const active = () =>
-    page.$$eval("article header", (nodes) => nodes.map((node) => node.innerText));
+  const active = () => page.$$eval(headers, (nodes) => nodes.map((node) => node.innerText));
   const [first, , last] = await active();
   await page.locator("text/Подготовка озвучки").click();
   assert.ok((await act("Озвучить изменения")).ok);
