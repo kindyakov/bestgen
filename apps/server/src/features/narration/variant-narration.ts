@@ -101,8 +101,13 @@ function parseRecording(value: string) {
   }
 }
 
-export function narrationRecording(file: string, duration: number, settings?: NarrationSelection) {
-  return JSON.stringify({ file, duration, settings });
+export function narrationRecording(
+  file: string,
+  duration: number,
+  settings?: NarrationSelection,
+  jobId?: string,
+) {
+  return JSON.stringify({ file, duration, settings, jobId });
 }
 
 export async function variantNarration(folder: string) {

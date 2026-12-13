@@ -149,6 +149,9 @@ export async function startAgentVoice(
   });
   return {
     helper,
+    cancel() {
+      controller.abort();
+    },
     async close() {
       controller.abort();
       await task;

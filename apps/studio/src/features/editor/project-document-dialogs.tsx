@@ -56,7 +56,7 @@ export function ProjectDocumentDialogs({
                 key={project.projectId}
                 visible={visible}
                 project={project}
-                onUpdated={onUpdated}
+                onUpdated={() => onUpdated(project)}
               />
             </div>
           )}
