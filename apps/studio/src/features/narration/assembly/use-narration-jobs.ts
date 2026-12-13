@@ -72,11 +72,11 @@ function update(path: string, name: string, jobs: Job[], finished?: Job) {
   useRecordings.setState({ [path]: entry });
   if (jobs.some(running)) schedule(path, name, entry, 1500);
 }
-export function useNarrationJobs(path: string, name: string, visible: boolean) {
+export function useNarrationJobs(path: string, name: string, visible: boolean, revision: string) {
   const entry = useRecordings((state) => state[path]);
   useEffect(() => {
     if (visible) void observe(path, name);
-  }, [visible, path, name]);
+  }, [visible, path, name, revision]);
 
   async function submit(action: string, body: object) {
     const job = await apiRequest<Job>(action, "POST", body);
@@ -86,8 +86,11 @@ export function useNarrationJobs(path: string, name: string, visible: boolean) {
     update(path, name, [job, ...others], running(job) ? undefined : job);
   }
   async function remove(id: string) {
-    await apiRequest(path + "/" + id, "DELETE");
-    await observe(path, name);
+    try {
+      await apiRequest(path + "/" + id, "DELETE");
+    } finally {
+      await observe(path, name);
+    }
   }
   return {
     ...entry,

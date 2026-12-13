@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { projectFileUrl } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
+import { recognitionNotice } from "../recognition-notice";
 import type { Recording, Transcript } from "./use-recording";
 
 export function RecordingCheck({
@@ -20,6 +21,7 @@ export function RecordingCheck({
 }) {
   const [confirm, setConfirm] = useState(false);
   const cached = recording.hasTranscript || Boolean(transcript);
+  const notice = recognitionNotice(recording.recognitionProviders);
   const player = useRef<HTMLAudioElement>(null);
   const [error, setError] = useState("");
   async function listen(start: number) {
@@ -48,13 +50,11 @@ export function RecordingCheck({
       </p>
       {confirm && !cached ? (
         <div className="grid gap-2 rounded-lg bg-raised p-3">
-          <p>
-            Распознавание может быть платным. Отправим запись провайдеру и используем квоту API.
-          </p>
+          <p>{notice}</p>
           <div className="flex flex-wrap gap-2">
             <ActionButton
               disabled={disabled}
-              data-agent-confirm="Распознавание может быть платным"
+              data-agent-confirm={notice}
               onClick={() => {
                 setConfirm(false);
                 check(true);

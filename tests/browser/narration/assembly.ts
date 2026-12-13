@@ -43,6 +43,7 @@ export async function checkAssembly({ page, open, act, approve }: NarrationPage)
     await open('data-controls="true" data-job="failed" data-issue="' + issue + '"');
     await page.waitForSelector("text/" + (fit ? "1,583×" : "Распознавание может быть платным"));
     const action = fit ? "Ускорить эту сборку" : "Распознать для паузы";
+    if (!fit) assert.ok(await page.$("text/отправим аудио в RouterAI"));
     if (fit) {
       await act("Изменить хронометраж");
       assert.equal(
@@ -68,6 +69,7 @@ export async function checkAssembly({ page, open, act, approve }: NarrationPage)
   await open('data-controls="true" data-job="failed" data-issue="timing"');
   await page.waitForSelector("text/Событие «title» · фраза «Цены растут»");
   await page.waitForSelector("text/Распознавание может быть платным");
+  assert.ok(await page.$("text/отправим фрагменты в Google Gemini и PolzaAI"));
   assert.equal(await page.$("text/Повторить синхронизацию"), null);
   const sync = "Распознать и синхронизировать";
   assert.deepEqual(await act(sync), { ok: false, requests: [] });

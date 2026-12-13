@@ -18,7 +18,11 @@ export async function checkSynchronization({ page, open, act, approve }: Narrati
   });
   await page.waitForSelector("text/Синхронизация не завершена.");
   await page.waitForSelector("text/Не удалось получить метки.");
+  assert.ok(await page.$("text/отправим аудио в Google Gemini"));
   assert.ok(await page.$('audio[src$="assets/pending.wav"]'));
+  await approve(false);
+  assert.equal((await act("Повторить синхронизацию")).ok, false);
+  await approve();
   assert.deepEqual(await act("Повторить синхронизацию"), {
     ok: true,
     requests: [posted("jobs/plan"), posted("jobs"), posted("retry-timing")],
@@ -28,6 +32,7 @@ export async function checkSynchronization({ page, open, act, approve }: Narrati
   await approve(false);
   assert.ok((await act("Проверить текст")).ok);
   await page.waitForSelector("text/Распознавание может быть платным");
+  assert.ok(await page.$("text/отправим аудио в PolzaAI"));
   assert.equal((await act("Распознать и проверить")).ok, false);
   assert.equal((await act("Отмена")).requests.length, 3);
   await page.waitForSelector("text/Распознать и проверить", { hidden: true });
@@ -61,14 +66,58 @@ export async function checkJobRecovery({ page, open, act, approve }: NarrationPa
   await act("Применить запись");
   await page.waitForSelector('body[data-updated="variant"]');
   await page.click("summary");
+  await page.waitForSelector("text/Сборка нужна для текущей дорожки.");
+  assert.equal(await page.$("text/Удалить сборку"), null);
+
+  await open('data-controls="true" data-job="completed"');
+  await page.waitForSelector("summary");
+  await page.click("summary");
   await act("Удалить сборку");
   await page.waitForSelector("text/Подтвердить удаление сборки");
   await act("Оставить");
   assert.ok(await page.$("summary"));
   await act("Удалить сборку");
   await page.waitForSelector("text/Подтвердить удаление сборки");
+  assert.equal((await act("Подтвердить удаление сборки")).ok, false);
+  await approve();
   await act("Подтвердить удаление сборки");
   await page.waitForSelector("summary", { hidden: true });
+
+  await open('data-controls="true" data-job="completed"');
+  await page.waitForSelector("summary");
+  await page.click("summary");
+  await act("Удалить сборку");
+  await page.waitForSelector("text/Подтвердить удаление сборки");
+  await page.evaluate(() => {
+    document.body.dataset.protected = "yes";
+  });
+  await approve();
+  await act("Подтвердить удаление сборки");
+  await page.waitForSelector("text/Сборка уже используется.");
+  await page.waitForSelector("text/Сборка нужна для текущей дорожки.");
+  assert.equal(await page.$("text/Подтвердить удаление сборки"), null);
+  assert.equal(await page.$("text/Удалить сборку"), null);
+  assert.ok(await page.$('audio[src*="/jobs/first/audio"]'));
+
+  const changeRevision = (revision: string, protectedJob: boolean) =>
+    page.evaluate(
+      (id, blocked) => {
+        if (blocked) document.body.dataset.protected = "yes";
+        else delete document.body.dataset.protected;
+        Reflect.get(window, "openRevision")(id);
+      },
+      revision,
+      protectedJob,
+    );
+  await changeRevision("v2", false);
+  await page.waitForSelector("text/Удалить сборку");
+  await act("Удалить сборку");
+  await page.waitForSelector("text/Подтвердить удаление сборки");
+  await changeRevision("v3", true);
+  await page.waitForSelector("text/Сборка нужна для текущей дорожки.");
+  assert.equal(await page.$("text/Подтвердить удаление сборки"), null);
+  await changeRevision("v4", false);
+  await page.waitForSelector("text/Удалить сборку");
 }
 export async function checkBackgroundJob({ page, open, act }: NarrationPage) {
   await open('data-controls="true" data-start="yes" data-approved="yes"');

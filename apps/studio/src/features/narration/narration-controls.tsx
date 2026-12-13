@@ -55,6 +55,7 @@ export function NarrationControls({
       ? project.variant.projectName + " · " + project.variant.name
       : (project.name ?? "Озвучка"),
     visible,
+    project.revision,
   );
 
   const action = useNarrationAction();
