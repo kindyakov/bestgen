@@ -75,13 +75,9 @@ test("voice samples and recording recognition share the provider's two request s
   );
   try {
     await withNarrationFixture(async ({ path }) => {
-      const form = new FormData();
-      form.append("file", new File([wrapNarrationPcm(new Uint8Array(48_000)).bytes], "voice.wav"));
-      const imported = await api.request(path.replace(/jobs$/, "import"), {
-        method: "POST",
-        body: form,
-      });
-      expect(imported.status).toBe(200);
+      transport.mockResolvedValueOnce(speechResponse());
+      const { id } = await (await post(path, {})).json();
+      await waitForJob(path, id, "completed");
       const sample = (text: string) =>
         post("/narration/settings/sample", {
           provider: "gemini",

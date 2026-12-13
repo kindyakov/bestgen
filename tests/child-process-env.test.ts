@@ -75,8 +75,6 @@ afterAll(async () => {
     "BESTGEN_TEST_CAPTURE",
     "BESTGEN_TEST_SENTINEL",
     "BESTGEN_FFMPEG_DIR",
-    "BESTGEN_USE_INSTALLED_AGENTS",
-    "BESTGEN_CODEX_PATH",
     "GEMINI_API_KEY",
     "ROUTERAI_API_KEY",
     "POLZA_API_KEY",
@@ -119,15 +117,29 @@ test("render media preflight does not inherit narration keys", async () => {
 });
 
 test("the CLI login check does not inherit narration keys", async () => {
-  process.env.BESTGEN_USE_INSTALLED_AGENTS = "1";
-  process.env.BESTGEN_CODEX_PATH = join(
-    directory,
-    process.platform === "win32" ? "codex.exe" : "codex",
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "--eval",
+      `import { chatAgentIssue } from "./packages/workerdeck/src/agent-cli";
+       const issue = await chatAgentIssue("codex");
+       if (issue) throw new Error(issue);`,
+    ],
+    {
+      cwd: join(import.meta.dir, ".."),
+      env: {
+        ...process.env,
+        BESTGEN_USE_INSTALLED_AGENTS: "1",
+        BESTGEN_CODEX_PATH: join(directory, process.platform === "win32" ? "codex.exe" : "codex"),
+      },
+      stdout: "ignore",
+      stderr: "pipe",
+      windowsHide: true,
+    },
   );
-  const module = new URL("../packages/workerdeck/src/agent-cli.ts", import.meta.url);
-  module.searchParams.set("fixture", "installed");
-  const { chatAgentIssue } = await import(module.href);
-  expect(await chatAgentIssue("codex")).toBeUndefined();
+  const [exit, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+  expect({ exit, stderr }).toEqual({ exit: 0, stderr: "" });
   await expectSafeCapture("login", "codex", ["login", "status"]);
 });
 
