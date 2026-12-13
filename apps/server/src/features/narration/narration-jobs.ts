@@ -32,7 +32,7 @@ import {
   trackNarrationStorage,
   tryNarrationLock,
 } from "./narration-storage";
-import { narrationSelection, speechProvider } from "./speech-provider";
+import { narrationSelection, speechModelFor, speechProvider } from "./speech-provider";
 import {
   ensureSynthesisAvailable,
   synthesisInstructions,
@@ -52,6 +52,18 @@ const jobStatus = z.enum([
   "uncertain",
 ]);
 const duration = z.number().finite().positive().max(7200);
+const speed = z.number().finite().min(0.75).max(1.5);
+const approvedSpeed = z.number().finite().positive();
+const fit = z.object({
+  requiredSpeed: approvedSpeed,
+  limit: approvedSpeed,
+  targetDuration: duration,
+});
+const pauseIssue = z.object({ message: z.string(), canRecognize: z.boolean() });
+const assemblyDecision = z.object({
+  allowPauseRecognition: z.boolean().optional(),
+  approvedSpeed: approvedSpeed.optional(),
+});
 const audioPath = z.string().regex(/^[\w.-]+\.wav$/i);
 const storedJob = z.object({
   id: narrationId,
@@ -69,11 +81,26 @@ const storedJob = z.object({
         takeKey: z.hash("sha256"),
         text: z.string(),
         synthesisText: z.string(),
+        planningText: z.string().optional(),
+        spokenText: z.string().optional(),
+        pauses: z
+          .array(
+            z.object({
+              duration,
+              afterWords: z.number().int(),
+              at: z.enum(["start", "end"]).optional(),
+            }),
+          )
+          .optional(),
         pronunciation: z.array(z.object({ word: z.string(), pronunciation: z.string() })),
       }),
     ),
   }),
   requestedDuration: duration.optional(),
+  speed: speed.optional(),
+  approvedSpeed: approvedSpeed.optional(),
+  fit: fit.optional(),
+  pauseIssue: pauseIssue.optional(),
   sourceDigest: z.string(),
   textVersion: z.string(),
   message: z.string().optional(),
@@ -110,9 +137,13 @@ class StaleNarration extends Error {
   }
 }
 
-export const narrationJobInput = z
-  .object({
+export const narrationJobDecision = assemblyDecision.extend({
+  allowUncertain: z.boolean().optional(),
+});
+export const narrationJobInput = assemblyDecision
+  .extend({
     duration: duration.optional(),
+    speed: speed.optional(),
     force: z.boolean().optional(),
     fingerprint: z.string().optional(),
   })
@@ -137,6 +168,10 @@ export const narrationJobOutput = z
     duration: z.number().nonnegative(),
     hasAudio: z.boolean(),
     message: z.string().optional(),
+    speed: speed.optional(),
+    targetDuration: duration.optional(),
+    fit: fit.optional(),
+    pauseIssue: pauseIssue.optional(),
     cancelling: z.boolean().optional(),
   })
   .openapi("NarrationJob");
@@ -221,6 +256,7 @@ async function readInputs(folder: string, variantFolder: string, input: JobInput
   const plan = planNarrationFragments({
     ...selection,
     ...synthesisInstructions(settings),
+    audioTags: speechModelFor(settings)?.capabilities.audioTags,
     text,
     pronunciation,
     previous,
@@ -229,8 +265,8 @@ async function readInputs(folder: string, variantFolder: string, input: JobInput
   return { settings, selection, source, text, version, plan };
 }
 
-function fingerprint(plan: NarrationFragmentPlan, duration?: number) {
-  return digest(JSON.stringify([plan.hash, duration]));
+function fingerprint(plan: NarrationFragmentPlan, { duration, speed }: JobInput) {
+  return digest(JSON.stringify([plan.hash, duration, speed]));
 }
 
 export async function planNarrationJob(folder: string, input: JobInput) {
@@ -246,7 +282,7 @@ export async function planNarrationJob(folder: string, input: JobInput) {
     totalFragments: plan.fragments.length,
     readyFragments,
     newFragments: plan.fragments.length - readyFragments,
-    fingerprint: fingerprint(plan, input.duration),
+    fingerprint: fingerprint(plan, input),
   };
 }
 
@@ -262,6 +298,10 @@ function jobView(job: StoredJob, progress?: NarrationFragmentProgress): Narratio
     duration: job.assembled?.duration ?? progress?.duration ?? 0,
     hasAudio: Boolean(job.assembled || progress?.ready),
     message: job.message,
+    speed: job.speed,
+    targetDuration: job.requestedDuration,
+    fit: job.fit,
+    pauseIssue: job.pauseIssue,
   };
 }
 
@@ -325,7 +365,7 @@ async function prepareJob(folder: string, input: JobInput, lock: Lock, draft?: N
   const variant = draft?.variantFolder ?? folder;
   const id = randomUUID();
   const inputs = await readInputs(folder, variant, input, id);
-  if (input.fingerprint && fingerprint(inputs.plan, input.duration) !== input.fingerprint)
+  if (input.fingerprint && fingerprint(inputs.plan, input) !== input.fingerprint)
     throw new Error("Параметры озвучки изменились. Обновите оценку перед запуском.");
   const job: StoredJob = {
     id,
@@ -335,6 +375,8 @@ async function prepareJob(folder: string, input: JobInput, lock: Lock, draft?: N
     selection: inputs.selection,
     plan: inputs.plan,
     requestedDuration: input.duration,
+    speed: input.speed,
+    approvedSpeed: input.approvedSpeed,
     sourceDigest: digest(draft?.originalSource ?? inputs.source),
     textVersion: draft?.originalTextVersion ?? inputs.version,
   };
@@ -372,6 +414,7 @@ function verifyAgainstSnapshot(folder: string, job: StoredJob, snapshotFolder = 
     const plan = planNarrationFragments({
       ...selection,
       ...speech,
+      audioTags: speechModelFor(current)?.capabilities.audioTags,
       text: snapshotText,
       pronunciation,
       previous: job.plan,
@@ -386,6 +429,7 @@ async function generateJobAudio(
   allowUncertain: boolean,
   sourceOnly = false,
   fetcher: typeof fetch = fetch,
+  allowPauseRecognition = false,
 ) {
   const { job, signal } = active;
   const options = fragmentOptions(variant, job);
@@ -400,6 +444,19 @@ async function generateJobAudio(
     signal,
     allowUnknownRetry: allowUncertain,
     requestedDuration: job.requestedDuration,
+    speed: job.speed,
+    approvedSpeed: job.approvedSpeed,
+    recognize:
+      allowPauseRecognition && settings.token
+        ? (audio, extension) =>
+            settings.adapter.transcribe({
+              token: settings.token!,
+              audio,
+              extension,
+              fetcher,
+              signal,
+            })
+        : undefined,
     sourceOnly,
     synthesize: ({ synthesisText }, requestSignal) =>
       synthesizeSpeech(synthesisText, fetcher, settings, requestSignal, job.plan),
@@ -434,23 +491,47 @@ async function runJob(
   allowUncertain: boolean,
   draft?: NarrationDraft,
   apply = false,
+  allowPauseRecognition = false,
 ) {
   const { job, signal } = active;
   const variant = draft?.variantFolder ?? folder;
   const ensureFresh = apply ? async () => {} : verifyAgainstSnapshot(variant, job, folder);
   try {
-    let audio = await findAssembledAudio(variant, job);
+    let audio: { path: string; duration: number } | undefined = await findAssembledAudio(
+      variant,
+      job,
+    );
     if (!audio) {
-      audio = apply
+      const assembled: Awaited<ReturnType<typeof generateJobAudio>> & {
+        fit?: z.infer<typeof fit>;
+      } = apply
         ? await assembleNarrationFragments({
             ...fragmentOptions(variant, job),
             requestedDuration: job.requestedDuration,
+            speed: job.speed,
+            approvedSpeed: job.approvedSpeed,
             signal,
           })
-        : await generateJobAudio(variant, active, allowUncertain);
+        : await generateJobAudio(
+            variant,
+            active,
+            allowUncertain,
+            false,
+            fetch,
+            allowPauseRecognition,
+          );
+      audio = assembled;
+      job.fit = assembled.fit;
+      job.pauseIssue = assembled.pauseIssue;
       job.assembled = { file: audioPath.parse(basename(audio.path)), duration: audio.duration };
     }
     signal.throwIfAborted();
+    if (job.pauseIssue || (job.fit && !apply)) {
+      const message =
+        job.pauseIssue?.message ??
+        `Для точной подгонки нужна скорость ${job.fit!.requiredSpeed.toFixed(3)}×. Ускоренная речь может потерять разборчивость. Подтвердите эту скорость, увеличьте длительность, отредактируйте текст или попросите агента сократить его. Полная запись сохранена.`;
+      throw new NarrationFragmentError("local", message);
+    }
     if (job.kind === "clip") {
       job.status = "completed";
       job.message = undefined;
@@ -475,6 +556,7 @@ async function runJob(
       ensureFresh,
     });
     job.status = draft ? "stale" : "completed";
+    job.fit = undefined;
     job.message = undefined;
     await saveJob(variant, job);
     return draft ? job.publishedFile : undefined;
@@ -500,9 +582,14 @@ function releaseJob(lock: Lock) {
   lock.unlock();
 }
 
-function launchJob(folder: string, job: StoredJob, lock: Lock, allowUncertain = false) {
+function launchJob(
+  folder: string,
+  job: StoredJob,
+  lock: Lock,
+  { allowUncertain, allowPauseRecognition }: z.infer<typeof narrationJobDecision> = {},
+) {
   const active = ownJob(job);
-  void runJob(folder, active, allowUncertain)
+  void runJob(folder, active, Boolean(allowUncertain), undefined, false, allowPauseRecognition)
     .catch(() => undefined)
     .finally(() => releaseJob(lock));
   return jobView(job);
@@ -518,7 +605,7 @@ async function startNewJob(folder: string, input: JobInput) {
     throw new Error("Для этого варианта уже выполняется сборка озвучки.");
   }
   try {
-    return launchJob(folder, await prepareJob(folder, input, lock), lock);
+    return launchJob(folder, await prepareJob(folder, input, lock), lock, input);
   } catch (error) {
     lock.unlock();
     throw error;
@@ -538,13 +625,21 @@ export async function createNarration(
   requestedDuration?: number,
   signal?: AbortSignal,
   draft?: NarrationDraft,
+  assembly: z.infer<typeof assemblyDecision> & { speed?: number } = {},
 ) {
   const variant = draft?.variantFolder ?? folder;
   const lock = tryNarrationLock(variant);
   if (!lock) throw new Error("Озвучка проекта уже создаётся.");
   try {
-    const job = await prepareJob(folder, { duration: requestedDuration }, lock, draft);
-    return await runJob(folder, ownJob(job, signal), false, draft);
+    const job = await prepareJob(folder, { duration: requestedDuration, ...assembly }, lock, draft);
+    return await runJob(
+      folder,
+      ownJob(job, signal),
+      false,
+      draft,
+      false,
+      assembly.allowPauseRecognition,
+    );
   } finally {
     releaseJob(lock);
   }
@@ -573,6 +668,7 @@ export async function createNarrationClip({
   const plan = planNarrationFragments({
     ...selection,
     ...synthesisInstructions(settings),
+    audioTags: speechModelFor(settings)?.capabilities.audioTags,
     text,
     pronunciation,
   });
@@ -597,6 +693,7 @@ export async function createNarrationClip({
   try {
     const audio = await generateJobAudio(variant, active, false, true, fetcher);
     active.signal.throwIfAborted();
+    if (audio.pauseIssue) throw new NarrationFragmentError("local", audio.pauseIssue.message);
     const file = await stageNarrationAudio(folder, audio.path, audio.source?.extension ?? "wav");
     active.signal.throwIfAborted();
     await rm(jobLocation(variant, job.id), { recursive: true, force: true });
@@ -627,12 +724,30 @@ export async function cancelNarrationJob(folder: string, id: string) {
   return { ...jobView(active.job, active.progress), cancelling: true };
 }
 
-export async function resumeNarrationJob(folder: string, id: string, allowUncertain: boolean) {
+export async function resumeNarrationJob(
+  folder: string,
+  id: string,
+  decision: z.infer<typeof narrationJobDecision>,
+) {
   const lock = requireNarrationLock(folder);
   try {
     const job = await requireJob(folder, id);
     if (job.status === "completed" || job.status === "stale")
       throw new Error("Запись уже собрана. Её можно прослушать или применить.");
+    const { allowUncertain, allowPauseRecognition, approvedSpeed } = decision;
+    if (approvedSpeed !== undefined && job.fit?.requiredSpeed !== approvedSpeed)
+      throw new Error("Скорость этой сборки изменилась. Проверьте расчёт перед подтверждением.");
+    if (allowPauseRecognition && !job.pauseIssue?.canRecognize)
+      throw new Error("Для этой сборки распознавание слов недоступно.");
+    if (job.fit || job.pauseIssue) {
+      if (approvedSpeed === undefined && !allowPauseRecognition) {
+        lock.unlock();
+        return jobView(job);
+      }
+      await verifyAgainstSnapshot(folder, job)();
+      job.assembled = undefined;
+      job.approvedSpeed = approvedSpeed ?? job.approvedSpeed;
+    }
     const progress = job.assembled
       ? undefined
       : await inspectNarrationFragments(fragmentOptions(folder, job));
@@ -645,7 +760,7 @@ export async function resumeNarrationJob(folder: string, id: string, allowUncert
     job.status = "queued";
     job.message = undefined;
     await saveJob(folder, job);
-    return launchJob(folder, job, lock, allowUncertain);
+    return launchJob(folder, job, lock, decision);
   } catch (error) {
     lock.unlock();
     throw error;
@@ -662,6 +777,7 @@ export async function applyNarrationJob(folder: string, id: string) {
   try {
     const job = await requireJob(folder, id);
     if (job.kind === "clip") throw new Error("Реплика доступна в чате и для прослушивания.");
+    if (job.pauseIssue) throw new Error(job.pauseIssue.message);
     if (!job.assembled) throw new Error("Сначала завершите сборку записи.");
     await runJob(folder, ownJob(job), false, undefined, true);
     return jobView(job);

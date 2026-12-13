@@ -10,6 +10,7 @@ import {
   deleteNarrationJob,
   listNarrationJobs,
   narrationJobAudio,
+  narrationJobDecision,
   narrationJobInput,
   narrationJobOutput,
   narrationJobsOutput,
@@ -19,7 +20,15 @@ import {
   startNarrationJob,
 } from "./narration-jobs";
 import { isNarrationSampleActive } from "./narration-sample";
-import { narrationId, narrationStorage, removeNarrationSamples } from "./narration-storage";
+import {
+  narrationId,
+  narrationStorage,
+  pronunciationDictionary,
+  readPronunciationDictionary,
+  removeNarrationSamples,
+  writePronunciationDictionary,
+} from "./narration-storage";
+import { settingsDirectory } from "./speech-provider";
 
 const storageOutput = z
   .object({
@@ -89,7 +98,71 @@ function audioResponse(file: Bun.BunFile, header?: string) {
   });
 }
 
+const dictionary = z.object({ entries: pronunciationDictionary }).openapi("NarrationDictionary");
+const dictionaryResponses = {
+  200: jsonResponse(dictionary, "Словарь произношения"),
+  ...problems,
+};
+
+function registerDictionaryRoutes(api: OpenAPIHono) {
+  const studio = "/narration/settings/pronunciation";
+  const variant = "/projects/{id}/narration/settings/pronunciation";
+  api.openapi(createRoute({ method: "get", path: studio, responses: dictionaryResponses }), (c) =>
+    localOperation(c, async () =>
+      c.json({ entries: await readPronunciationDictionary(settingsDirectory()) }, 200),
+    ),
+  );
+  api.openapi(
+    createRoute({
+      method: "put",
+      path: studio,
+      request: { body: jsonBody(dictionary) },
+      responses: dictionaryResponses,
+    }),
+    (c) =>
+      localOperation(c, async () =>
+        c.json(
+          {
+            entries: await writePronunciationDictionary(
+              settingsDirectory(),
+              c.req.valid("json").entries,
+            ),
+          },
+          200,
+        ),
+      ),
+  );
+  api.openapi(
+    createRoute({
+      method: "get",
+      path: variant,
+      request: { params },
+      responses: dictionaryResponses,
+    }),
+    (c) =>
+      projectOperation(c, c.req.valid("param").id, async (folder) =>
+        c.json({ entries: await readPronunciationDictionary(folder) }, 200),
+      ),
+  );
+  api.openapi(
+    createRoute({
+      method: "put",
+      path: variant,
+      request: { params, body: jsonBody(dictionary) },
+      responses: dictionaryResponses,
+    }),
+    (c) =>
+      projectOperation(c, c.req.valid("param").id, async (folder) =>
+        c.json(
+          { entries: await writePronunciationDictionary(folder, c.req.valid("json").entries) },
+          200,
+        ),
+      ),
+  );
+}
+
 export function registerNarrationJobRoutes(api: OpenAPIHono) {
+  registerDictionaryRoutes(api);
   api.openapi(
     createRoute({
       method: "post",
@@ -135,17 +208,17 @@ export function registerNarrationJobRoutes(api: OpenAPIHono) {
       path: `${jobPath}/{action}`,
       request: {
         params: jobParams.extend({ action: z.enum(["cancel", "resume", "apply"]) }),
-        body: jsonBody(z.object({ allowUncertain: z.boolean().optional() })),
+        body: jsonBody(narrationJobDecision),
       },
       responses: { 200: jsonResponse(narrationJobOutput, "Состояние записи"), ...problems },
     }),
     (c) => {
       const { id, job, action } = c.req.valid("param");
-      const { allowUncertain } = c.req.valid("json");
+      const decision = c.req.valid("json");
       return projectOperation(c, id, async (folder) => {
         if (action === "cancel") return c.json(await cancelNarrationJob(folder, job), 200);
         if (action === "apply") return c.json(await applyNarrationJob(folder, job), 200);
-        return c.json(await resumeNarrationJob(folder, job, Boolean(allowUncertain)), 200);
+        return c.json(await resumeNarrationJob(folder, job, decision), 200);
       });
     },
   );

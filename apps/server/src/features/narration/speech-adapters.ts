@@ -35,7 +35,10 @@ export type SpeechInput = SpeechTransport & {
   instructions?: string;
   instructionField?: "instructions" | "speech_metadata.style";
 };
-type TranscriptionInput = SpeechTransport & { audio: Uint8Array<ArrayBuffer> };
+type TranscriptionInput = SpeechTransport & {
+  audio: Uint8Array<ArrayBuffer>;
+  extension?: "wav" | "mp3";
+};
 
 export type SpeechAudio = {
   bytes: Uint8Array<ArrayBuffer>;
@@ -58,18 +61,31 @@ function jsonBody(value: object) {
   return { body: JSON.stringify(value), headers: { "content-type": "application/json" } };
 }
 
-function routerTranscription(audio: Uint8Array<ArrayBuffer>, model: string) {
+function routerTranscription(
+  audio: Uint8Array<ArrayBuffer>,
+  model: string,
+  extension: "wav" | "mp3",
+) {
   const body = new FormData();
-  body.append("file", new File([audio], "narration.wav", { type: "audio/wav" }));
+  body.append(
+    "file",
+    new File([audio], `narration.${extension}`, {
+      type: extension === "mp3" ? "audio/mpeg" : "audio/wav",
+    }),
+  );
   body.append("model", model);
   body.append("response_format", "verbose_json");
   body.append("timestamp_granularities[]", "word");
   return { body };
 }
 
-function polzaTranscription(audio: Uint8Array<ArrayBuffer>, model: string) {
+function polzaTranscription(
+  audio: Uint8Array<ArrayBuffer>,
+  model: string,
+  extension: "wav" | "mp3",
+) {
   return jsonBody({
-    file: `data:audio/wav;base64,${Buffer.from(audio).toString("base64")}`,
+    file: `data:audio/${extension === "mp3" ? "mpeg" : "wav"};base64,${Buffer.from(audio).toString("base64")}`,
     model,
     response_format: "verbose_json",
     timestamp_granularities: ["word"],
@@ -95,7 +111,11 @@ function aggregator({
   catalogPath: string;
   speechFormat?: "mp3";
   wrapPcm: boolean;
-  transcriptionBody: (audio: Uint8Array<ArrayBuffer>, model: string) => RequestInit;
+  transcriptionBody: (
+    audio: Uint8Array<ArrayBuffer>,
+    model: string,
+    extension: "wav" | "mp3",
+  ) => RequestInit;
 }): SpeechAdapter {
   async function request(
     path: string,
@@ -169,7 +189,7 @@ function aggregator({
       if (mime === "audio/pcm" && wrapPcm) return { ...wrapNarrationPcm(bytes), extension: "wav" };
       return { bytes, ...(await speechAudioInfo(bytes)) };
     },
-    async transcribe({ audio, ...transport }) {
+    async transcribe({ audio, extension = "wav", ...transport }) {
       const model = process.env.BESTGEN_ASR_MODEL ?? "openai/whisper-1";
       const started = performance.now();
       const response = await request(
@@ -177,7 +197,7 @@ function aggregator({
         transport,
         {
           method: "POST",
-          ...transcriptionBody(audio, model),
+          ...transcriptionBody(audio, model, extension),
         },
         90_000,
       ).catch(() => {
@@ -241,8 +261,12 @@ export const speechAdapters: Record<"routerai" | "polza" | "gemini", SpeechAdapt
     models: geminiSpeechModels,
     checkConnection: checkGeminiConnection,
     synthesize: geminiSpeech,
-    async transcribe(input) {
-      const { words } = await geminiTranscribe({ ...input, timestamps: true });
+    async transcribe({ extension, ...input }) {
+      const { words } = await geminiTranscribe({
+        ...input,
+        mimeType: extension === "mp3" ? "audio/mp3" : "audio/wav",
+        timestamps: true,
+      });
       return words!;
     },
     catalog: listGeminiSpeechModels,

@@ -189,3 +189,122 @@ test("asks Studio for a separate decision before retrying an agent clip with unk
     transport.mockRestore();
   }
 });
+
+test("reassembles a saved take with an exact internal pause after explicit recognition consent", async () => {
+  const requests: string[] = [];
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (url: string | URL | Request, init?: RequestInit) => {
+        const body = url instanceof Request ? await url.text() : String(init?.body);
+        requests.push(body);
+        if (body.includes("gemini-transcribe-1")) {
+          return Response.json({
+            status: "completed",
+            steps: [
+              {
+                type: "model_output",
+                content: [
+                  {
+                    type: "text",
+                    text: "Слово дальше.",
+                    annotations: [
+                      {
+                        type: "word_info",
+                        text: "Слово",
+                        start_offset: "0.1s",
+                        end_offset: "0.4s",
+                      },
+                      {
+                        type: "word_info",
+                        text: "дальше",
+                        start_offset: "0.5s",
+                        end_offset: "0.9s",
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          });
+        }
+        return speechResponse();
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  try {
+    await withNarrationFixture(async ({ folder, path }) => {
+      const textPath = join(folder, "narration.md");
+      await Bun.write(textPath, "Слово дальше.");
+      const first = await (await post(path, {})).json();
+      await waitForJob(path, first.id, "completed");
+      const previous = await Bun.file(join(folder, "index.html")).text();
+      await Bun.write(textPath, "Слово [pause:1.5] дальше.");
+      const plan = await (await post(`${path}/plan`, {})).json();
+      expect(plan).toMatchObject({ readyFragments: 1, newFragments: 0 });
+      const pending = await (await post(path, {})).json();
+      await waitForJob(path, pending.id, "failed");
+      expect(await Bun.file(join(folder, "index.html")).text()).toBe(previous);
+      expect(requests).toHaveLength(1);
+      const approved = await post(`${path}/${pending.id}/resume`, { allowPauseRecognition: true });
+      expect({ status: approved.status, ...(await approved.json()) }).toMatchObject({ status: "queued" });
+      await waitForJob(path, pending.id, "completed");
+      const audio = await (await api.request(`${path}/${pending.id}/audio`)).arrayBuffer();
+      expect(audio.byteLength).toBe(120_044);
+      expect(requests).toHaveLength(2);
+      expect(await Bun.file(textPath).text()).toBe("Слово [pause:1.5] дальше.");
+    });
+  } finally {
+    transport.mockRestore();
+  }
+});
+
+test("variant pronunciation overrides the studio dictionary and changes only the affected take", async () => {
+  const spoken: string[] = [];
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (url: string | URL | Request, init?: RequestInit) => {
+        spoken.push(url instanceof Request ? await url.text() : String(init?.body));
+        return speechResponse();
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  try {
+    await withNarrationFixture(async ({ folder, path }) => {
+      const text = [
+        "Первый абзац с [whispers] важным понятием. ".repeat(13).trim(),
+        "Во втором абзаце используется Kubernetes. ".repeat(13).trim(),
+      ].join("\n\n");
+      await Bun.write(join(folder, "narration.md"), text);
+      async function dictionary(endpoint: string, pronunciation: string) {
+        const entries = [{ word: "Kubernetes", pronunciation }];
+        const response = await api.request(endpoint, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ entries }),
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ entries });
+      }
+      await dictionary("/narration/settings/pronunciation", "Кубернетес");
+      const initial = await (await post(path, {})).json();
+      await waitForJob(path, initial.id, "completed");
+      expect(spoken).toHaveLength(2);
+      expect(spoken.some((part) => part.includes("Кубернетес"))).toBe(true);
+      expect(
+        spoken.some((part) => part.includes("[whispers]") || part.includes("<whispers>")),
+      ).toBe(true);
+      await dictionary(path.replace(/\/jobs$/, "/settings/pronunciation"), "Кубернэтэс");
+      const plan = await (await post(`${path}/plan`, {})).json();
+      expect(plan).toMatchObject({ readyFragments: 1, newFragments: 1 });
+      const modified = await (await post(path, { speed: 1 })).json();
+      await waitForJob(path, modified.id, "completed");
+      expect(spoken).toHaveLength(3);
+      expect(spoken[2]).toContain("Кубернэтэс");
+      expect(await Bun.file(join(folder, "narration.md")).text()).toBe(text);
+    });
+  } finally {
+    transport.mockRestore();
+  }
+});
