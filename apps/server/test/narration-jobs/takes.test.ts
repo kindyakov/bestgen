@@ -274,10 +274,12 @@ test("duplication waits for publication before capturing composition and narrati
       const transaction = new Database(join(folder, ".bestgen-file-transaction.lock"));
       transaction.run("BEGIN IMMEDIATE");
       let responded = false;
-      const duplicate = post(path.replace(/\/narration\/jobs$/, "/variants"), {
-        mode: "duplicate",
-        name: "Копия после публикации",
-      }).then((response) => {
+      const duplicate = Promise.resolve(
+        post(path.replace(/\/narration\/jobs$/, "/variants"), {
+          mode: "duplicate",
+          name: "Копия после публикации",
+        }),
+      ).then((response) => {
         responded = true;
         return response;
       });
@@ -303,6 +305,60 @@ test("duplication waits for publication before capturing composition and narrati
       );
       const copiedJob = `/projects/${copy.projectId}/narration/jobs/${job.id}/audio`;
       expect((await api.request(copiedJob)).status).toBe(200);
+    });
+  } finally {
+    transport.mockRestore();
+  }
+});
+
+test("an active or pending job keeps its narration history until it is no longer referenced", async () => {
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async () => speechResponse(), { preconnect: fetch.preconnect }),
+  );
+  try {
+    await withNarrationFixture(async ({ folder, path }) => {
+      const currentJobs = async () => (await (await api.request(path)).json()).jobs;
+      const remove = (id: string) => api.request(`${path}/${id}`, { method: "DELETE" });
+      const first = await (await post(path, {})).json();
+      await waitForJob(path, first.id, "completed");
+      expect((await remove(first.id)).status).toBe(422);
+      expect((await currentJobs()).find(({ id }: { id: string }) => id === first.id)).toMatchObject(
+        { deletionBlocked: expect.any(String) },
+      );
+
+      await Bun.write(join(folder, "narration.md"), "Второй текст диктора.");
+      const next = await (await post(path, {})).json();
+      await waitForJob(path, next.id, "completed");
+      expect(
+        (await currentJobs()).find(({ id }: { id: string }) => id === first.id),
+      ).not.toHaveProperty("deletionBlocked");
+      expect((await remove(first.id)).status).toBe(200);
+
+      const fragments = path.replace(/jobs$/, "fragments");
+      const {
+        fragments: [part],
+      } = await (await api.request(fragments)).json();
+      const spare = await (await post(`${fragments}/${part.id}/takes`, { mode: "new" })).json();
+      await waitForJob(path, spare.id, "completed");
+      expect((await remove(spare.id)).status).toBe(200);
+
+      const markup = join(folder, "index.html");
+      await Bun.write(
+        markup,
+        (await Bun.file(markup).text()).replace(
+          "</main>",
+          '<section class="clip" data-start="0.5" data-duration="0.5" data-track-index="1" data-bestgen-cue="диктора"></section></main>',
+        ),
+      );
+      const pending = await (await post(path, { force: true })).json();
+      await waitForJob(path, pending.id, "failed");
+      expect((await remove(pending.id)).status).toBe(422);
+      expect(
+        (await currentJobs()).find(({ id }: { id: string }) => id === pending.id),
+      ).toMatchObject({ deletionBlocked: expect.any(String) });
+      expect(
+        (await (await api.request(path.replace(/jobs$/, "pending"))).json()).pending.jobId,
+      ).toBe(pending.id);
     });
   } finally {
     transport.mockRestore();

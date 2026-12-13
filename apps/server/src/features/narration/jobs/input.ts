@@ -3,7 +3,7 @@ import { readBriefField } from "../../video-brief/brief.service";
 import { inspectNarrationFragments } from "../fragments/synthesis";
 import { planNarrationFragments, type NarrationFragmentPlan } from "../fragments/plan";
 import { inspectFragment } from "../persistence/takes";
-import { digest } from "../persistence/digests";
+import { digest } from "../../../infrastructure/digests";
 import { readComposition, type NarrationDraft } from "../recording/publication";
 import { narrationPronunciation } from "../persistence/pronunciation";
 import {

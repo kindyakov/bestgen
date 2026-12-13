@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "@hono/zod-openapi";
 import { inspectNarrationFragments } from "../fragments/synthesis";
 import { planNarrationFragments } from "../fragments/plan";
-import { digest } from "../persistence/digests";
+import { digest } from "../../../infrastructure/digests";
 import {
   requireNarrationLock,
   trackNarrationStorage,

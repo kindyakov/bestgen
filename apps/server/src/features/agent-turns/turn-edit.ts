@@ -5,7 +5,7 @@ import { compositionJob } from "../narration/persistence/jobs";
 import { validateNarrationTakeEdit } from "../narration/takes/selection-edit";
 import { retainNarrationClip } from "../narration/recording/publication";
 import { pendingTurnChange } from "../narration/persistence/pending";
-import { digest } from "../narration/persistence/digests";
+import { digest } from "../../infrastructure/digests";
 import {
   narrationTurnPaths,
   validateNarrationTurnFile,

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { NarrationFragmentError } from "../providers/request-error";
 import type { NarrationFragmentPlan, NarrationPronunciation } from "../fragments/plan";
-import { digest } from "../persistence/digests";
+import { digest } from "../../../infrastructure/digests";
 import { stageNarrationAudio } from "../recording/publication";
 import type { speechProvider } from "../providers/settings/studio";
 import { synthesisInstructions } from "../providers/synthesis";

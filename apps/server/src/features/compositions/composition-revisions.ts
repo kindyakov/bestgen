@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import {
   copyFile,
   link,
@@ -16,6 +16,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { bundleToSingleHtml, seekReadyScript } from "@bestgen/hyperframes/compiler";
 import { logger } from "@bestgen/logging";
 import { isProjectInput } from "../projects/project-files";
+import { fileDigest } from "../../infrastructure/digests";
 
 type CompositionRevision = {
   folder: string;
@@ -67,10 +68,7 @@ function canvasPreviewHtml(source: string, html: string) {
 async function copyAndHashInput(source: string, destination: string) {
   await copyFile(source, destination);
   // Hash the private snapshot so its revision always describes the copied bytes.
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(destination, { highWaterMark: 1024 * 1024 }))
-    hash.update(chunk);
-  return hash.digest("hex");
+  return fileDigest(destination, 1024 * 1024);
 }
 
 async function copyInputs(

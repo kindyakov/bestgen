@@ -18,7 +18,7 @@ import {
   savePendingNarration,
   type PendingNarration,
 } from "../persistence/pending";
-import { digest, fileDigest } from "../persistence/digests";
+import { digest, fileDigest } from "../../../infrastructure/digests";
 import { requireNarrationLock } from "../persistence/variant";
 import { readSpeechWords, recognizeSpeechWords, storeSpeechWords } from "../timing/word-cache";
 import type { TimedWord } from "../providers/adapters/contract";
@@ -303,6 +303,7 @@ export async function retryNarrationTiming(
   options?: {
     words: (pending: PendingNarration) => Promise<TimedWord[] | undefined>;
     verify: (pending: PendingNarration) => Promise<void>;
+    published?: (pending: PendingNarration) => Promise<void>;
     publishDraft?: (
       draft: NonNullable<PendingNarration["draft"]>,
       entries: ProjectFileChange[],
@@ -365,6 +366,7 @@ export async function retryNarrationTiming(
         await options.publishDraft(pending.draft, entries);
       },
     });
+    await options?.published?.(pending);
     if (!pending.draft) await clearPendingNarration(folder).catch(() => undefined);
   } finally {
     unlock();

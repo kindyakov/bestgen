@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, readFile, rm, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import { renameFile } from "../../../infrastructure/rename-file";
-import { digest, fileDigest } from "../persistence/digests";
+import { digest, fileDigest } from "../../../infrastructure/digests";
 import { narrationRecordingLimit } from "../persistence/pending";
 import type { TimedWord } from "../providers/adapters/contract";
 const storedWords = z.object({

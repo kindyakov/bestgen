@@ -2,7 +2,11 @@ import { z } from "zod";
 import type { FragmentTakeAudio } from "../persistence/takes";
 import { readSpeechWords } from "./word-cache";
 import type { TimedWord } from "../providers/adapters/contract";
-import { recognizeTakeWords, TakeRecognitionUnavailable } from "./take-recognition";
+import {
+  recognizeTakeWords,
+  TakeRecognitionUnavailable,
+  unknownRecognitionProvider,
+} from "./take-recognition";
 export const assemblyTiming = z.object({
   sourceIndex: z.number().int().nonnegative(),
   start: z.number().nonnegative(),
@@ -27,14 +31,22 @@ export async function timingForTakes(
   recognize: boolean,
   signal?: AbortSignal,
 ) {
-  const words: TimedWord[] = [];
+  const alignments = [];
   for (const [sourceIndex, source] of takes.entries()) {
     signal?.throwIfAborted();
     const activeRanges = ranges.filter((range) => range.sourceIndex === sourceIndex);
     if (!activeRanges.length) continue;
-    let recognized = await readSpeechWords(source.path);
+    const cached = await readSpeechWords(source.path);
+    if (!cached && !recognize) return;
+    if (!cached && !source.provider)
+      throw new NarrationTimingIssue(unknownRecognitionProvider, false);
+    alignments.push({ source, activeRanges, cached });
+  }
+  const words: TimedWord[] = [];
+  for (const { source, activeRanges, cached } of alignments) {
+    signal?.throwIfAborted();
+    let recognized = cached;
     if (!recognized) {
-      if (!recognize) return;
       try {
         recognized = await recognizeTakeWords(source, fetch, signal);
       } catch (error) {

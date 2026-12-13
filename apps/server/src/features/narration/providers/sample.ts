@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "@hono/zod-openapi";
 import { writeProjectFile } from "../../projects/project-files";
-import { digest } from "../persistence/digests";
+import { digest } from "../../../infrastructure/digests";
 import { synthesizeSpeech } from "./synthesis";
 import { scheduleNarrationRequest } from "./queue";
 import {

@@ -2,7 +2,7 @@ import { readFile, lstat, realpath, rm } from "node:fs/promises";
 import { z } from "zod";
 import { projectPath, writeProjectFile } from "../../projects/project-files";
 import { narrationSelection } from "../providers/settings/studio";
-import { digest } from "./digests";
+import { digest } from "../../../infrastructure/digests";
 import { narrationTurnPaths } from "./editable-state";
 import {
   fileContents,

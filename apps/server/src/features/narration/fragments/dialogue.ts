@@ -5,7 +5,7 @@ import {
   type NarrationFragmentPlan,
   type NarrationPronunciation,
 } from "./plan";
-import { digest } from "../persistence/digests";
+import { digest } from "../../../infrastructure/digests";
 import { narrationScript, spokenNarrationText } from "./script";
 import type { NarrationSelection } from "../providers/settings/studio";
 export function planNarrationDialogue(

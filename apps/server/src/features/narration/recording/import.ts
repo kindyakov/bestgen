@@ -1,6 +1,6 @@
 import { withNarration } from "@bestgen/hyperframes/editing";
 import { projectPath, writeProjectFile } from "../../projects/project-files";
-import { digest } from "../persistence/digests";
+import { digest } from "../../../infrastructure/digests";
 import { narrationRecordingLimit } from "../persistence/pending";
 import { narrationRecording } from "../providers/settings/variant";
 import { publishCompositionAudio, readComposition } from "./publication";

@@ -33,8 +33,12 @@ export function isTurnReceiptPath(path: string) {
   return turnIdentity.shape.engine.options.some((engine) => path === receiptPath(engine));
 }
 
-export async function readTurnReceipt(folder: string, engine: TurnIdentity["engine"]) {
-  await waitForProjectFiles(folder);
+export async function readTurnReceipt(
+  folder: string,
+  engine: TurnIdentity["engine"],
+  { withinProjectMutation = false }: { withinProjectMutation?: boolean } = {},
+) {
+  if (!withinProjectMutation) await waitForProjectFiles(folder);
   const saved = await readProjectBytes(folder, receiptPath(engine));
   if (!saved) return undefined;
   const [header, files] = saved.toString("utf8").split("\n", 2);

@@ -7,7 +7,7 @@ import type { PendingNarration } from "../persistence/pending";
 import { retryNarrationTiming as retrySavedTiming } from "./publication";
 import { speechProvider } from "../providers/settings/studio";
 import type { StoredJob } from "../persistence/job-record";
-import { fragmentOptions, loadJob, compositionJob } from "../persistence/jobs";
+import { fragmentOptions, loadJob, compositionJob, saveJob } from "../persistence/jobs";
 import { verifyAgainstSnapshot } from "../jobs/input";
 
 export async function publishedNarrationParts(folder: string, source: string) {
@@ -54,7 +54,10 @@ export async function jobRecognitionProviders(folder: string, job: StoredJob) {
     if (job.pauseIssue && !job.timingIssue && !fragment.pauses?.some(({ at }) => !at)) continue;
     const { source } =
       (await inspectFragment(options, fragment, false).catch(() => undefined)) ?? {};
-    if (source?.provider && !(await readSpeechWords(source.path))) providers.add(source.provider);
+    if (!source) return;
+    if (await readSpeechWords(source.path)) continue;
+    if (!source.provider) return;
+    providers.add(source.provider);
   }
   return recognitionProviderNames(providers);
 }
@@ -78,7 +81,8 @@ export async function recordingRecognitionStatus(folder: string, id: string) {
     [...new Set(providers)].map((provider) => speechProvider(provider)),
   );
   return {
-    recognitionProviders: recognitionProviderNames(providers),
+    recognitionProviders:
+      providers.length === uncached.length ? recognitionProviderNames(providers) : undefined,
     canTranscribe:
       providers.length === uncached.length && settings.every(({ token }) => Boolean(token)),
   };
@@ -104,6 +108,17 @@ export function retryNarrationTiming(
 ) {
   return retrySavedTiming(folder, signal, {
     publishDraft,
+    published: async ({ jobId, file }) => {
+      const job = jobId && (await loadJob(folder, jobId));
+      if (job)
+        await saveJob(folder, {
+          ...job,
+          status: "completed",
+          message: undefined,
+          timingIssue: undefined,
+          publishedFile: file,
+        });
+    },
     words: (pending) => publishedNarrationWords(folder, "", true, signal, pending),
     verify: async (pending) => {
       const job = pending.jobId && (await loadJob(folder, pending.jobId));

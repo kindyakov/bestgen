@@ -2,7 +2,7 @@ import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { narrationAudioPath } from "../narration/recording/publication";
 import { narrationTurnPaths } from "../narration/persistence/editable-state";
-import { digest, fileDigest } from "../narration/persistence/digests";
+import { digest, fileDigest } from "../../infrastructure/digests";
 import {
   applyProjectFiles,
   isEditableProjectPath,

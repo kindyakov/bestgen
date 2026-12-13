@@ -182,7 +182,13 @@ async function duplicateVariant(projectId: string, source: string, destination: 
     const snapshot = compositionSnapshot(projectId, revision);
     if (!snapshot) throw new ProjectError(409, "Не удалось подготовить копию текущего ролика.");
     const html = await readFile(join(snapshot, "index.html"));
-    await copyNarrationVariant(source, destination, original, new Set(files), compositionJob(html));
+    await copyNarrationVariant(
+      source,
+      destination,
+      original,
+      new Set(files),
+      compositionJob(html.toString("utf8")),
+    );
     return { snapshot, files, html };
   }).finally(original.unlock);
   for (const file of files) {

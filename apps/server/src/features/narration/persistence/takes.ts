@@ -6,7 +6,7 @@ import { renameFile } from "../../../infrastructure/rename-file";
 import { narrationDialogueSnapshot } from "../fragments/dialogue-contract";
 import type { NarrationFragment, NarrationTakeReference } from "../fragments/plan";
 import type { SpeechAudio } from "../providers/adapters/contract";
-import { digest, fileDigest } from "./digests";
+import { digest, fileDigest } from "../../../infrastructure/digests";
 const audioInfo = z.object({
   extension: z.enum(["wav", "mp3"]),
   duration: z.number().positive(),

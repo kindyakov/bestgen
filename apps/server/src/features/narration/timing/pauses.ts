@@ -3,7 +3,7 @@ import type { FragmentAudio, FragmentTakeAudio } from "../persistence/takes";
 import { narrationRecordingLimit } from "../persistence/pending";
 import { spokenNarrationText } from "../fragments/script";
 import { readSpeechWords } from "./word-cache";
-import { TakeRecognitionUnavailable } from "./take-recognition";
+import { TakeRecognitionUnavailable, unknownRecognitionProvider } from "./take-recognition";
 import type { TimedWord } from "../providers/adapters/contract";
 import { speechTokens } from "./cues";
 export type RecognizeTake = (take: FragmentTakeAudio) => Promise<TimedWord[]>;
@@ -71,6 +71,15 @@ function spokenBoundary(expected: string[], words: TimedWord[], after: number, d
 }
 
 export async function locateNarrationPauses(sources: Source[], recognize?: RecognizeTake) {
+  if (recognize) {
+    for (const { fragment, source } of sources)
+      if (
+        !source.provider &&
+        fragment.pauses?.some(({ at }) => !at) &&
+        !(await readSpeechWords(source.path))
+      )
+        throw new NarrationPauseIssue(unknownRecognitionProvider, false);
+  }
   const output: (FragmentAudio & { pauses?: AudioPause[] })[] = [];
   for (const { fragment, source } of sources) {
     if (!fragment.pauses?.length) {

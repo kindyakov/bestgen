@@ -1,4 +1,4 @@
-import { digest } from "../persistence/digests";
+import { digest } from "../../../infrastructure/digests";
 import type { NarrationDialogueSnapshot } from "./dialogue-contract";
 import { NarrationFragmentError } from "../providers/request-error";
 import {

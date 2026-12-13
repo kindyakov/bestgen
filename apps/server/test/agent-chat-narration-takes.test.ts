@@ -53,6 +53,13 @@ test("a paid take survives both stopping the chat draft and undoing the publishe
     const originalHtml = await Bun.file(composition).text();
     const originalTake = (await fragments())[0]!.activeTake;
     expect(originalTake).toBeString();
+    const jobsPath = `/projects/${fixture.projectId}/narration/jobs`;
+    const listJobs = async () =>
+      (await fixture.request(jobsPath)).jobs as { id: string; deletionBlocked?: string }[];
+    const originalJob = (await listJobs()).find((job) =>
+      job.deletionBlocked?.includes("текущей композиции"),
+    );
+    expect(originalJob).toBeDefined();
 
     await fixture.send("Запиши другой дубль и обнови монтаж.", async ({ voice, interrupted }) => {
       const { take } = await voice<{ take: string }>({ operation: "take", fragment, mode: "new" });
@@ -92,6 +99,12 @@ test("a paid take survives both stopping the chat draft and undoing the publishe
     expect((await fragments())[0]?.activeTake).toBe(take);
     expect(await Bun.file(composition).text()).not.toBe(originalHtml);
     expect(applied.undo).toBeString();
+    expect((await listJobs()).find(({ id }) => id === originalJob!.id)?.deletionBlocked).toContain(
+      "отмены правки агента",
+    );
+    await expect(fixture.request(`${jobsPath}/${originalJob!.id}`, {}, "DELETE")).rejects.toThrow(
+      "отмены правки агента",
+    );
     await fixture.undo(applied.undo!);
     await fixture.restart();
 

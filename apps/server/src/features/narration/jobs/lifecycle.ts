@@ -1,4 +1,7 @@
 import { rm } from "node:fs/promises";
+import { withProjectFileMutation } from "../../projects/file-transaction";
+import { readTurnReceipt, turnIdentity } from "../../agent-turns/turn-receipt";
+import { loadPendingNarration } from "../persistence/pending";
 import {
   assembleNarrationFragments,
   inspectNarrationFragments,
@@ -59,6 +62,30 @@ async function jobViewOnDisk(
   return jobView(job, progress);
 }
 
+async function protectedNarrationJobs(
+  folder: string,
+  source: string,
+  withinProjectMutation = false,
+) {
+  const protectedJobs = new Map<string, string>();
+  const receipts = await Promise.all(
+    turnIdentity.shape.engine.options.map((engine) =>
+      readTurnReceipt(folder, engine, { withinProjectMutation }),
+    ),
+  );
+  for (const receipt of receipts) {
+    const index = receipt?.files.find(({ path }) => path === "index.html");
+    const id =
+      index?.before && compositionJob(Buffer.from(index.before, "base64").toString("utf8"));
+    if (id) protectedJobs.set(id, "Эта сборка нужна для отмены правки агента.");
+  }
+  const pending = await loadPendingNarration(folder, source);
+  if (pending?.jobId) protectedJobs.set(pending.jobId, "Эта сборка ожидает синхронизации.");
+  const current = compositionJob(source);
+  if (current) protectedJobs.set(current, "Эта сборка используется в текущей композиции.");
+  return protectedJobs;
+}
+
 export async function listNarrationJobs(folder: string) {
   let jobs = await savedJobs(folder);
   if (!jobs.length) return { jobs: [] };
@@ -67,10 +94,13 @@ export async function listNarrationJobs(folder: string) {
     : undefined;
   try {
     if (lock) jobs = await savedJobs(folder);
-    const current = compositionJob(await readComposition(folder));
+    const source = await readComposition(folder);
+    const current = compositionJob(source);
+    const protectedJobs = await protectedNarrationJobs(folder, source);
     const views = await Promise.all(
       jobs.map(async (job) => {
         const view = await jobViewOnDisk(folder, job, current, Boolean(lock));
+        view.deletionBlocked = protectedJobs.get(job.id);
         if (view.pauseIssue || view.timingIssue)
           view.recognitionProviders = await jobRecognitionProviders(folder, job);
         return view;
@@ -228,11 +258,16 @@ export async function deleteNarrationJob(folder: string, id: string) {
   const lock = requireNarrationLock(folder);
   let releasePreview: (() => void) | undefined;
   try {
-    await requireJob(folder, id);
     releasePreview = tryNarrationPreviewLock(folder);
     if (!releasePreview) throw new Error("Сначала завершите прослушивание озвучки.");
-    await rm(jobLocation(folder, id), { recursive: true, force: true });
-    return { deleted: true as const };
+    return await withProjectFileMutation(folder, async () => {
+      await requireJob(folder, id);
+      const source = await readComposition(folder);
+      const blocked = (await protectedNarrationJobs(folder, source, true)).get(id);
+      if (blocked) throw new Error(blocked);
+      await rm(jobLocation(folder, id), { recursive: true, force: true });
+      return { deleted: true as const };
+    });
   } finally {
     releasePreview?.();
     lock.unlock();

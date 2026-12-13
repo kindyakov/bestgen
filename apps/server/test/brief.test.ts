@@ -257,12 +257,12 @@ test("saving the narrator text waits for project publication and checks its vers
     const transaction = new Database(join(folder, ".bestgen-file-transaction.lock"));
     transaction.run("BEGIN IMMEDIATE");
     let responded = false;
-    const save = api
-      .request(path, json("PUT", { ...initial, text: "Старая правка автора" }))
-      .then((response) => {
-        responded = true;
-        return response;
-      });
+    const save = Promise.resolve(
+      api.request(path, json("PUT", { ...initial, text: "Старая правка автора" })),
+    ).then((response) => {
+      responded = true;
+      return response;
+    });
     try {
       await Bun.sleep(100);
       expect(responded).toBe(false);
