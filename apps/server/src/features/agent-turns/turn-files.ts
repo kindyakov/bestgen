@@ -1,5 +1,6 @@
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { narrationAudioPath } from "../narration/recording/publication";
 import { narrationTurnPaths } from "../narration/persistence/editable-state";
 import { digest, fileDigest } from "../narration/persistence/digests";
 import {
@@ -11,7 +12,6 @@ import { copyProjectFile, isProjectInput, projectPath } from "../projects/projec
 
 type Snapshot = Map<string, { bytes?: Buffer; source?: string; digest: string }>;
 export type TurnFile = ProjectFileChange;
-const narrationAudioPath = /^assets\/narration\/([a-f0-9]{64})\.(mp3|wav)$/;
 
 export async function collectFiles(folder: string, narration = false) {
   const files: Snapshot = new Map();

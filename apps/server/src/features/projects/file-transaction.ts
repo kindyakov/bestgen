@@ -1,9 +1,17 @@
 import { lstat, open, readFile, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { z } from "zod";
+import { withLocalFileLock } from "../../infrastructure/local-file-lock";
 import { isProjectInput, projectPath, writeProjectFile } from "./project-files";
 
 const journal = ".bestgen-file-transaction.json";
+const lockName = ".bestgen-file-transaction.lock";
+const projectBusy = "Проект уже сохраняется.";
+
+async function withProjectFileLock<T>(folder: string, operation: () => Promise<T>) {
+  await regularPath(folder, lockName);
+  return withLocalFileLock(projectPath(folder, lockName), projectBusy, operation);
+}
 const active = new Map<string, Promise<unknown>>();
 const bytes = z.string().nullable();
 const change = z.object({ path: z.string(), before: bytes, after: bytes });
@@ -92,7 +100,12 @@ async function recover(folder: string, allowed: (path: string) => boolean) {
 export async function recoverProjectFiles(folder: string, allowed: (path: string) => boolean) {
   const root = resolve(folder);
   while (active.has(root)) await waitForProjectFiles(root);
-  return track(root, recover(root, allowed));
+  if (!(await regularPath(root, journal))) return;
+  while (active.has(root)) await waitForProjectFiles(root);
+  return track(
+    root,
+    withProjectFileLock(root, () => recover(root, allowed)),
+  );
 }
 
 async function track<T>(root: string, operation: Promise<T>) {
@@ -114,8 +127,9 @@ export function applyProjectFiles(
   }: { force?: boolean; durable?: boolean; signal?: AbortSignal } = {},
 ) {
   const root = resolve(folder);
-  if (active.has(root)) throw new Error("Проект уже сохраняется.");
-  return track(root, apply(root, changes, force, durable, signal));
+  if (active.has(root)) throw new Error(projectBusy);
+  const commit = () => apply(root, changes, force, durable, signal);
+  return track(root, durable ? withProjectFileLock(root, commit) : commit());
 }
 
 async function apply(

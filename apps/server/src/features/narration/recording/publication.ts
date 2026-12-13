@@ -41,6 +41,16 @@ export async function publishCompositionAudio(folder: string, source: string, up
     throw new Error("Композиция изменилась во время подключения записи. Повторите операцию.");
 }
 
+export const narrationAudioPath = /^assets\/narration\/([a-f0-9]{64})\.(mp3|wav)$/;
+
+export async function retainNarrationClip(workspace: string, variant: string, file: string) {
+  const match = narrationAudioPath.exec(file);
+  const source = await savedNarrationPath(workspace, file);
+  if (!match || match[1] !== (await fileDigest(source)))
+    throw new Error("Сохранённая запись изменилась в рабочей папке.");
+  await stageAudioFile(variant, source, file);
+}
+
 export async function stageNarrationAudio(
   folder: string,
   source: string,

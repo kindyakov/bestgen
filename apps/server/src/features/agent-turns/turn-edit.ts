@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { isSceneOnlyEdit, type locateEditableScene } from "@bestgen/hyperframes/editing";
 import { publishComposition } from "../compositions/composition-revisions";
 import { compositionJob } from "../narration/persistence/jobs";
+import { validateNarrationTakeEdit } from "../narration/takes/selection-edit";
+import { retainNarrationClip } from "../narration/recording/publication";
 import { pendingTurnChange } from "../narration/persistence/pending";
 import { digest } from "../narration/persistence/digests";
 import {
@@ -46,6 +48,7 @@ export async function publishTurnFiles(
     if (after !== null)
       validateNarrationTurnFile(path, Buffer.from(after, "base64").toString("utf8"));
   }
+  await validateNarrationTakeEdit(folder, entries);
   const receipt =
     turn && entries.length
       ? [await turnReceiptChange(folder, turn.engine, { turn: turn.id, files: entries })]
@@ -89,6 +92,10 @@ export async function beginTurnEdit(folder: string, workspace: string, includeNa
       originalTextVersion: digest(before.get(briefFiles.narration)?.bytes?.toString("utf8") ?? ""),
       changes,
       preconditions,
+      async onStagedClip(file: string) {
+        await retainNarrationClip(workspace, folder, file);
+        stagedAudio.add(file);
+      },
       onStagedAudio(file: string) {
         stagedAudio.add(file);
       },

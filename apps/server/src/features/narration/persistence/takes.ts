@@ -250,24 +250,39 @@ export async function copyReadyNarrationTakes(source: FragmentStore, destination
   }
 }
 
+export async function readSelectedNarrationTake(
+  store: FragmentStore,
+  selectedTake: NarrationTakeReference,
+  synthesisText: string | undefined,
+  recover: boolean,
+) {
+  const directory = fragmentDirectory(store, selectedTake.fragmentId);
+  const saved = (await lstat(directory, { throwIfNoEntry: false }))?.isDirectory()
+    ? await loadAttempt(store, directory, selectedTake)
+    : undefined;
+  if (
+    !saved ||
+    (synthesisText !== undefined &&
+      fragmentSnapshot.parse(saved.record.input).synthesisText !== synthesisText)
+  )
+    throw new Error("Выбранный дубль этого фрагмента недоступен.");
+  const source = await saved.attempt.result(recover);
+  if (!source) throw new Error("Выбранный дубль этого фрагмента недоступен.");
+  return source;
+}
+
 export async function inspectFragment(
   store: FragmentStore,
   fragment: NarrationFragment,
   recover: boolean,
 ): Promise<{ source?: FragmentTakeAudio; unknown: string[] }> {
   if (fragment.selectedTake) {
-    const { selectedTake } = fragment;
-    const directory = fragmentDirectory(store, selectedTake.fragmentId);
-    const saved = (await lstat(directory, { throwIfNoEntry: false }))?.isDirectory()
-      ? await loadAttempt(store, directory, selectedTake)
-      : undefined;
-    if (
-      !saved ||
-      fragmentSnapshot.parse(saved.record.input).synthesisText !== fragment.synthesisText
-    )
-      throw new Error("Выбранный дубль этого фрагмента недоступен.");
-    const source = await saved.attempt.result(recover);
-    if (!source) throw new Error("Выбранный дубль этого фрагмента недоступен.");
+    const source = await readSelectedNarrationTake(
+      store,
+      fragment.selectedTake,
+      fragment.synthesisText,
+      recover,
+    );
     return { source, unknown: [] };
   }
   const attempts = await fragmentAttempts(store, fragment.id);

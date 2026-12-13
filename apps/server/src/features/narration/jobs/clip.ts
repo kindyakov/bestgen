@@ -97,12 +97,7 @@ export async function createPlannedNarrationClip({
       const audio = await generateJobAudio(variant, active, { sourceOnly: true, fetcher });
       active.signal.throwIfAborted();
       if (audio.pauseIssue) throw new NarrationFragmentError("local", audio.pauseIssue.message);
-      const file = await stageNarrationAudio(
-        variant,
-        audio.path,
-        audio.source?.extension ?? "wav",
-        folder,
-      );
+      const file = await stageNarrationAudio(folder, audio.path, audio.source?.extension ?? "wav");
       active.signal.throwIfAborted();
       await rm(jobLocation(variant, job.id), { recursive: true, force: true });
       return { file, duration: audio.duration, takes: audio.takes };
