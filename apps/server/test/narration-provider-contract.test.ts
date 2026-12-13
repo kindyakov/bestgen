@@ -319,6 +319,11 @@ test.each([
       const body = await refreshed.text();
       expect(body).not.toContain("fixture-env-only-key");
       const catalog = JSON.parse(body).providers[provider];
+      expect(
+        initial.providers[provider].models.every(
+          (entry: { capabilities: { dialogue: boolean } }) => !entry.capabilities.dialogue,
+        ),
+      ).toBe(true);
       expect(catalog).toMatchObject({
         model: draft.model,
         voice: draft.voice,
@@ -344,9 +349,9 @@ test.each([
         expect.objectContaining({
           id: "fixture/advertised-features",
           capabilities: expect.objectContaining({
-            parameters: expect.arrayContaining([instructionsParameter, "speakers"]),
+            parameters: ["voice", instructionsParameter],
             instructions: true,
-            dialogue: true,
+            dialogue: false,
           }),
         }),
       );
@@ -355,12 +360,9 @@ test.each([
           expect.objectContaining({
             id: "google/gemini-3.8-flash-tts",
             capabilities: expect.objectContaining({
-              parameters: expect.arrayContaining([
-                "speech_metadata.style",
-                "speech_metadata.speakers",
-              ]),
+              parameters: ["voice", "response_format", "speech_metadata.style"],
               instructions: true,
-              dialogue: true,
+              dialogue: false,
               audioTags: true,
             }),
           }),

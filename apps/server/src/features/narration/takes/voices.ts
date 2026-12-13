@@ -84,9 +84,8 @@ export async function createVoiceDialogue(
       variantSpeechProvider(settingsFolder),
       narrationPronunciation(settingsFolder),
     ]);
-    if (saved.id !== "gemini")
-      throw new Error("Для диалога одним запросом выберите Google Gemini в параметрах озвучки.");
-    const model = (dialogue.model ?? saved.model).replace(/^models\//, "");
+    const requestedModel = dialogue.model ?? saved.model;
+    const model = saved.id === "gemini" ? requestedModel.replace(/^models\//, "") : requestedModel;
     const settings = {
       ...saved,
       model,
@@ -95,7 +94,11 @@ export async function createVoiceDialogue(
     };
     const modelInfo = speechModelFor(settings);
     if (!modelInfo?.capabilities.dialogue)
-      throw new Error("Выберите модель Google Gemini с поддержкой диалога.");
+      throw new Error(
+        saved.id === "gemini"
+          ? "Выберите модель Google Gemini с поддержкой диалога."
+          : "Для диалога одним запросом выберите Google Gemini в параметрах озвучки.",
+      );
     if (dialogue.speakers.some(({ voice }) => !modelInfo.voices.some(({ id }) => id === voice)))
       throw new Error("Выберите встроенные голоса из каталога модели Google Gemini.");
     const selection = effectiveSpeechSelection(settings);

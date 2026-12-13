@@ -42,18 +42,16 @@ const routerGemini: Partial<SpeechCapabilities> = {
   instructions: true,
   audioTags: true,
 };
-const routerGeminiDialogue: Partial<SpeechCapabilities> = {
-  ...routerGemini,
-  parameters: ["voice", "response_format", "speech_metadata.style", "speech_metadata.speakers"],
-  dialogue: true,
-};
 const routerGeminiModels: [string, string, Partial<SpeechCapabilities>][] = [
-  ["google/gemini-3.8-flash-tts", "Gemini 3.8 Flash TTS", routerGeminiDialogue],
+  ["google/gemini-3.8-flash-tts", "Gemini 3.8 Flash TTS", routerGemini],
   ["google/gemini-3.8-flash-lite-tts", "Gemini 3.8 Flash-Lite TTS", routerGemini],
   [
     "google/gemini-3.1-flash-tts-preview",
     "Gemini 3.1 Flash TTS Preview",
-    { ...routerGeminiDialogue, audioTags: false },
+    {
+      ...routerGemini,
+      audioTags: false,
+    },
   ],
 ];
 
@@ -195,14 +193,8 @@ const routerCapabilities = new Map<string, Partial<SpeechCapabilities>>([
   ],
 ]);
 const advertisedParameters: Record<LegacyProvider, readonly string[]> = {
-  routerai: [
-    "speed",
-    "response_format",
-    "speech_metadata.style",
-    "speech_metadata.speakers",
-    "speakers",
-  ],
-  polza: ["speed", "response_format", "instructions", "speakers"],
+  routerai: ["speed", "response_format", "speech_metadata.style"],
+  polza: ["speed", "response_format", "instructions"],
 };
 export type LiveSpeechCatalog = Map<string, SpeechModel>;
 
@@ -254,10 +246,6 @@ export function parseSpeechCatalog(
           capabilities.instructions ||
           parameters.includes("instructions") ||
           parameters.includes("speech_metadata.style"),
-        dialogue:
-          capabilities.dialogue ||
-          parameters.includes("speakers") ||
-          parameters.includes("speech_metadata.speakers"),
         maxTextLength: model.parameters?.max_input_chars ?? capabilities.maxTextLength,
       },
     });
