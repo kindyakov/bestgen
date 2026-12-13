@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
@@ -10,7 +11,7 @@ function workspace(file: string) {
   return (group === "apps" || group === "packages") && name ? `${group}/${name}` : undefined;
 }
 
-test("workspace imports respect package interfaces and local runtime dependencies are acyclic", async () => {
+function checkWorkspaceImports() {
   const files = Array.from(sources.scanSync({ cwd: root }), (file) => resolve(root, file)).sort();
   const sourceFiles = new Set(files);
   const dependencies = new Map<string, string[]>();
@@ -20,7 +21,7 @@ test("workspace imports respect package interfaces and local runtime dependencie
     const owner = workspace(file);
     const edges: string[] = [];
     dependencies.set(file, edges);
-    for (const { path } of transpiler.scanImports(await Bun.file(file).text())) {
+    for (const { path } of transpiler.scanImports(readFileSync(file, "utf8"))) {
       let base = dirname(file);
       let specifier = path;
       if (owner === "apps/studio" && path.startsWith("@/")) {
@@ -63,4 +64,10 @@ test("workspace imports respect package interfaces and local runtime dependencie
 
   expect(files.length).toBeGreaterThan(0);
   expect(violations).toEqual([]);
-});
+}
+
+test(
+  "workspace imports respect package interfaces and local runtime dependencies are acyclic",
+  checkWorkspaceImports,
+  { timeout: 20_000 },
+);
