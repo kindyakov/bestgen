@@ -1,3 +1,4 @@
+import { HardDrive, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { apiRequest } from "@/shared/api/request";
 import type { paths } from "@/shared/api/schema.generated";
@@ -39,13 +40,38 @@ export function NarrationStorage() {
   return (
     <section
       aria-label="Хранилище озвучки"
-      className="mt-4 grid gap-2 border-t border-edge pt-4 text-sm"
+      className="grid min-w-0 gap-3 rounded-xl border border-edge bg-canvas/40 p-4 text-sm"
     >
-      <h3 className="font-semibold">Хранилище озвучки</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 font-semibold">
+          <HardDrive aria-hidden="true" className="size-4 text-subtle" />
+          Хранилище озвучки
+        </h3>
+        <ActionButton
+          intent="quiet"
+          aria-label="Обновить размеры"
+          title="Обновить размеры"
+          className="size-9 shrink-0 px-0!"
+          disabled={busy}
+          onClick={() => load()}
+        >
+          <RefreshCw aria-hidden="true" className="size-4" />
+        </ActionButton>
+      </div>
       {size && (
-        <div className="tabular-nums">
-          <p>Образцы голосов · {formatBytes(size.samplesBytes)}</p>
-          <p>Промежуточные записи · {formatBytes(size.intermediateBytes)}</p>
+        <div className="grid gap-2 tabular-nums">
+          <p className="flex justify-between gap-2">
+            <span className="text-subtle">
+              Образцы голосов<span className="sr-only"> · </span>
+            </span>
+            <span className="shrink-0">{formatBytes(size.samplesBytes)}</span>
+          </p>
+          <p className="flex justify-between gap-2">
+            <span className="text-subtle">
+              Промежуточные записи<span className="sr-only"> · </span>
+            </span>
+            <span className="shrink-0">{formatBytes(size.intermediateBytes)}</span>
+          </p>
         </div>
       )}
       <p className="text-xs text-subtle">
@@ -54,14 +80,12 @@ export function NarrationStorage() {
       </p>
       <div className="flex flex-wrap gap-2">
         <ActionButton
+          className="w-full whitespace-normal!"
           data-agent-confirm="Удаляет временные файлы и образцы голосов"
           disabled={busy || !size}
           onClick={() => load(true)}
         >
           Очистить временные файлы
-        </ActionButton>
-        <ActionButton intent="quiet" disabled={busy} onClick={() => load()}>
-          Обновить размеры
         </ActionButton>
       </div>
       {error && (

@@ -1,9 +1,16 @@
 import { Input } from "@ui-sdk/react/input";
-import { useId } from "react";
+import { Trash2 } from "lucide-react";
+import { useId, type ReactNode } from "react";
 import { ActionButton } from "@/shared/ui/action-button";
 import type { VoiceSettings } from "./use-voice-settings";
 
-export function ProviderKey({ settings }: { settings: NonNullable<VoiceSettings["keyField"]> }) {
+export function ProviderKey({
+  settings,
+  children,
+}: {
+  children: ReactNode;
+  settings: NonNullable<VoiceSettings["keyField"]>;
+}) {
   const { apiKey, configured, gemini, removing, setRemoving, changeKey, save } = settings;
   const keyStatusId = useId();
 
@@ -52,34 +59,43 @@ export function ProviderKey({ settings }: { settings: NonNullable<VoiceSettings[
             rel="noreferrer"
           >
             Получить ключ в Google AI Studio
-          </a>{" "}
-          или задать GEMINI_API_KEY в окружении. Оставьте поле пустым, чтобы сохранить текущий ключ.
+          </a>
+          {configured.hasKey && " · Пустое поле сохраняет текущий ключ."}
         </p>
       )}
-      {configured.keySource === "local" &&
-        !newKey &&
-        (removing ? (
-          <div className="flex flex-wrap gap-2">
-            <p className="text-xs text-subtle">
-              Studio удалит локальный ключ {configured.label} и сохранит выбранные настройки. Если в
-              окружении есть ключ, Studio будет использовать его.
-            </p>
-            <ActionButton
-              className="text-xs text-danger"
-              data-agent-confirm="Удаляет ключ и сохраняет настройки озвучки"
-              onClick={() => save(true)}
-            >
-              Подтвердить удаление
-            </ActionButton>
-            <ActionButton className="text-xs" onClick={() => setRemoving(false)}>
-              Отмена
-            </ActionButton>
-          </div>
-        ) : (
-          <ActionButton className="justify-self-start text-xs" onClick={() => setRemoving(true)}>
-            Удалить ключ
+      {removing ? (
+        <div className="flex flex-wrap gap-2">
+          <p className="text-xs text-subtle">
+            Studio удалит локальный ключ {configured.label} и сохранит выбранные настройки. Если в
+            окружении есть ключ, Studio будет использовать его.
+          </p>
+          <ActionButton
+            intent="danger"
+            className="whitespace-normal!"
+            data-agent-confirm="Удаляет ключ и сохраняет настройки озвучки"
+            onClick={() => save(true)}
+          >
+            Подтвердить удаление
           </ActionButton>
-        ))}
+          <ActionButton className="text-xs" onClick={() => setRemoving(false)}>
+            Отмена
+          </ActionButton>
+        </div>
+      ) : (
+        <div className="mt-1 flex items-center justify-between gap-2">
+          {children}
+          {configured.keySource === "local" && !newKey && (
+            <ActionButton
+              intent="quiet"
+              className="shrink-0 px-2! text-danger! enabled:hover:bg-danger/10!"
+              onClick={() => setRemoving(true)}
+            >
+              <Trash2 aria-hidden="true" className="size-4" />
+              Удалить ключ
+            </ActionButton>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -41,6 +41,7 @@ export function NarrationSettings({ variant }: { variant?: VariantEditor }) {
   } = settings;
   const voiceForm = (
     <form
+      className="min-w-0 rounded-xl border border-edge bg-canvas/40 p-4"
       onSubmit={(event) => {
         event.preventDefault();
         if (!removing) void save();
@@ -58,23 +59,40 @@ export function NarrationSettings({ variant }: { variant?: VariantEditor }) {
             onChange={settings.changeProvider}
           />
         </div>
-        {!variant && <ProviderKey settings={settings.keyField} />}
-        <VoiceCatalog settings={settings.catalog} />
-        <div className="flex flex-wrap items-center gap-3 border-t border-edge pt-4">
+        {!variant && (
+          <div className="grid min-w-0 gap-3">
+            <ProviderKey settings={settings.keyField}>
+              <ActionButton
+                className="min-w-0 whitespace-normal! px-2!"
+                onClick={() => check()}
+                disabled={Boolean(checking) || !hasKey}
+              >
+                {gemini
+                  ? checking
+                    ? "Проверяем подключение…"
+                    : "Проверить подключение"
+                  : checking
+                    ? "Проверяем озвучку…"
+                    : "Проверить ключ"}
+              </ActionButton>
+            </ProviderKey>
+            {checked && (
+              <p role="status" className="wrap-anywhere text-sm text-success">
+                {checked.verification === "connection"
+                  ? "Есть доступ к API Gemini. Синтез речи не проверялся."
+                  : `Озвучка работает. Тестовая фраза создана голосом ${checked.voice} на модели ${checked.model}.`}
+              </p>
+            )}
+          </div>
+        )}
+        <div className="grid min-w-0 gap-3 border-t border-edge pt-4">
+          <h3 className="text-sm font-semibold">Голос и модель</h3>
+          <VoiceCatalog settings={settings.catalog} />
+        </div>
+        <div className="grid gap-2">
           <ActionButton intent="primary" type="submit" disabled={busy || removing}>
             {saving ? "Сохраняем…" : variant ? "Сохранить для варианта" : "Сохранить настройки"}
           </ActionButton>
-          {!variant && (
-            <ActionButton onClick={() => check()} disabled={Boolean(checking) || !hasKey}>
-              {gemini
-                ? checking
-                  ? "Проверяем подключение…"
-                  : "Проверить подключение"
-                : checking
-                  ? "Проверяем озвучку…"
-                  : "Проверить ключ"}
-            </ActionButton>
-          )}
           {saved && (
             <p role="status" className="text-sm text-success">
               {saved === "removed"
@@ -85,18 +103,6 @@ export function NarrationSettings({ variant }: { variant?: VariantEditor }) {
             </p>
           )}
         </div>
-        {checked && (
-          <p role="status" className="wrap-anywhere text-sm text-success">
-            {checked.verification === "connection" ? (
-              "Есть доступ к API Gemini. Синтез речи не проверялся."
-            ) : (
-              <>
-                Озвучка работает. Тестовая фраза создана голосом {checked.voice} на модели{" "}
-                {checked.model}.
-              </>
-            )}
-          </p>
-        )}
       </fieldset>
       {error && (
         <p role="alert" className="mt-2 text-sm text-danger">
@@ -106,11 +112,13 @@ export function NarrationSettings({ variant }: { variant?: VariantEditor }) {
     </form>
   );
   return (
-    <div className="rounded-xl border border-edge bg-canvas/40 p-4">
+    <div className="grid min-w-0 gap-4">
       {voiceForm}
       {!variant && (
         <>
-          <Pronunciation disabled={busy} />
+          <div className="min-w-0 rounded-xl border border-edge bg-canvas/40">
+            <Pronunciation disabled={busy} />
+          </div>
           <NarrationStorage />
         </>
       )}
