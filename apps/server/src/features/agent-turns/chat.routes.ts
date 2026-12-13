@@ -11,8 +11,10 @@ import { findProject } from "../projects/project.service";
 import { chatHistoryUpdate } from "./chat-history";
 import { chatImageId } from "./chat-images";
 import {
+  answerQuestion,
   chatAgentOptions,
   chatImage,
+  clearChatContext,
   decidePermission,
   interruptChat,
   readChat,
@@ -40,6 +42,13 @@ const send = z.object({
     .optional(),
 });
 const permission = z.object({ permission: z.string(), allow: z.boolean() });
+const questionAnswer = z.object({
+  requestId: z.string().min(1).max(200),
+  answers: z
+    .array(z.array(z.string().trim().min(1).max(10_000)).min(1).max(30))
+    .max(30)
+    .optional(),
+});
 const undo = z.object({ turn: z.uuid(), force: z.boolean() });
 const toolStatus = z.enum(["running", "settled", "failed"]);
 const toolResult = z.object({
@@ -61,6 +70,7 @@ const chatState = z.object({
         role: z.enum(["author", "agent"]),
         text: z.string(),
         turn: z.string().optional(),
+        createdAt: z.number().optional(),
         attachmentNames: z.array(z.string()).optional(),
         attachments: z
           .array(z.object({ name: z.string(), imageId: z.string().optional() }))
@@ -93,6 +103,32 @@ const chatState = z.object({
   exportId: z.string().optional(),
   permission: z
     .object({ id: z.string(), name: z.string(), description: z.string().optional() })
+    .optional(),
+  question: z
+    .object({
+      id: z.string(),
+      expiresAt: z.number().optional(),
+      questions: z.array(
+        z.object({
+          question: z.string(),
+          header: z.string().optional(),
+          options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
+          multiSelect: z.boolean().optional(),
+        }),
+      ),
+    })
+    .optional(),
+  subagents: z
+    .array(
+      z.object({
+        id: z.string(),
+        turn: z.string(),
+        name: z.string().optional(),
+        task: z.string().optional(),
+        status: z.enum(["running", "done", "failed", "unknown"]),
+        result: z.string().optional(),
+      }),
+    )
     .optional(),
   undo: z.string().optional(),
 });
@@ -236,6 +272,7 @@ export function registerChatRoutes(api: OpenAPIHono) {
           ),
           model: z.string().optional(),
           contextUsage: contextUsage.optional(),
+          clearContext: z.boolean().optional(),
           reasoningEffort: z.string().optional(),
           reasoningEfforts: z.array(z.string()),
           accepts: z.array(z.string()),
@@ -250,6 +287,7 @@ export function registerChatRoutes(api: OpenAPIHono) {
   });
   for (const [action, schema, title] of [
     ["permission", permission, "Ответ на запрос разрешения"],
+    ["question", questionAnswer, "Ответ на уточнение Codex"],
     ["interrupt", z.object({}), "Остановка запроса"],
   ] as const) {
     api.openAPIRegistry.registerPath({
@@ -259,6 +297,12 @@ export function registerChatRoutes(api: OpenAPIHono) {
       responses: { ...failures, 200: jsonResponse(z.object({ ok: z.literal(true) }), title) },
     });
   }
+  api.openAPIRegistry.registerPath({
+    method: "post",
+    path: "/projects/{id}/chat/{engine}/clear",
+    request: { params, body: jsonBody(z.object({})) },
+    responses: { ...failures, 200: jsonResponse(chatState, "Новый контекст Codex") },
+  });
   api.openAPIRegistry.registerPath({
     method: "post",
     path: "/projects/{id}/chat/{engine}/undo",
@@ -348,6 +392,16 @@ export function registerChatRoutes(api: OpenAPIHono) {
         return c.json({ ...status, ...history }, 202);
       }
       const body = await c.req.json();
+      if (action === "clear") {
+        z.object({}).parse(body);
+        const chat = await clearChatContext(id, engine.data);
+        return c.json({ ...chat, available: true });
+      }
+      if (action === "question") {
+        const { requestId, answers } = questionAnswer.parse(body);
+        await answerQuestion(id, engine.data, requestId, answers);
+        return c.json({ ok: true });
+      }
       if (action === "permission") {
         const decision = permission.parse(body);
         decidePermission(id, engine.data, decision.permission, decision.allow);

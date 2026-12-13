@@ -14,9 +14,20 @@ import {
   type TriggerSuggestion,
 } from "@workerdeck/ui";
 import { ArrowUp, Paperclip, Square, X } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { ActionButton } from "@/shared/ui/action-button";
+import { ChatImageGallery, ChatImageTrigger } from "./chat-image-viewer";
 import { emptyDraft, useChatDrafts } from "./draft-store";
+import { useChatFileDrop } from "./use-chat-file-drop";
 
 type ChatShortcut = { name: string; description?: string };
 
@@ -38,6 +49,7 @@ export function WorkerDeckComposer({
   commands,
   projectFiles,
   skills,
+  dropTarget,
 }: {
   chatKey: string;
   focusRequest?: { id: string };
@@ -56,6 +68,7 @@ export function WorkerDeckComposer({
   commands: readonly ChatShortcut[];
   projectFiles: readonly string[];
   skills: readonly ChatShortcut[];
+  dropTarget: RefObject<HTMLElement | null>;
 }) {
   const composer = useRef<HTMLDivElement>(null);
   const draft = useChatDrafts((state) => state.drafts[chatKey] ?? emptyDraft);
@@ -76,32 +89,57 @@ export function WorkerDeckComposer({
   );
   const [attachmentError, setAttachmentError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  const [images, setImages] = useState<Array<{ id: string; name: string; src: string }>>([]);
 
-  function addFiles(incoming: Iterable<File>) {
-    const current = useChatDrafts.getState().drafts[chatKey] ?? emptyDraft;
-    if (current.sending || !accepts.length) return;
-    const files = Array.from(incoming);
-    for (const file of files) {
-      const problem = chatFileProblem(file);
-      if (problem || !accepts.includes(file.type)) {
-        setAttachmentError(problem ?? "Этот агент не поддерживает формат вложения.");
-        return;
+  useEffect(() => {
+    const next = staged
+      .filter(({ file }) => file.type.startsWith("image/"))
+      .map(({ key, file }) => ({
+        id: key,
+        name: file.name,
+        src: URL.createObjectURL(file),
+      }));
+    setImages(next);
+    return () => next.forEach(({ src }) => URL.revokeObjectURL(src));
+  }, [staged]);
+
+  const addFiles = useCallback(
+    (incoming: Iterable<File>) => {
+      const current = useChatDrafts.getState().drafts[chatKey] ?? emptyDraft;
+      if (current.sending || !accepts.length) return;
+      const combined = [...current.files];
+      let totalSize = combined.reduce((size, { file }) => size + file.size, 0);
+      const rejected: string[] = [];
+      for (const file of incoming) {
+        const problem = chatFileProblem(file);
+        if (problem || !accepts.includes(file.type)) {
+          rejected.push(
+            `${file.name}: ${problem ?? "Этот агент не поддерживает формат вложения."}`,
+          );
+        } else if (
+          combined.some(
+            ({ file: existing }) =>
+              existing.name === file.name &&
+              existing.size === file.size &&
+              existing.type === file.type &&
+              existing.lastModified === file.lastModified,
+          )
+        ) {
+          rejected.push(`${file.name}: этот файл уже прикреплён.`);
+        } else if (combined.length >= chatFileLimit || totalSize + file.size > chatUploadSize) {
+          rejected.push(`${file.name}: можно приложить до пяти файлов общим размером до 20 МБ.`);
+        } else {
+          combined.push({ key: crypto.randomUUID(), file });
+          totalSize += file.size;
+        }
       }
-    }
-    const combined = [
-      ...current.files,
-      ...files.map((file) => ({ key: crypto.randomUUID(), file })),
-    ];
-    if (
-      combined.length > chatFileLimit ||
-      combined.reduce((size, { file }) => size + file.size, 0) > chatUploadSize
-    ) {
-      setAttachmentError("Можно приложить до пяти файлов общим размером до 20 МБ.");
-      return;
-    }
-    setAttachmentError("");
-    update(chatKey, (draft) => ({ ...draft, files: combined }));
-  }
+      setAttachmentError(rejected.join(" "));
+      update(chatKey, (draft) => ({ ...draft, files: combined }));
+    },
+    [accepts, chatKey, update],
+  );
+
+  const dragging = useChatFileDrop(dropTarget, accepts.length > 0 && !sending, addFiles);
 
   async function submit(text: string) {
     const current = useChatDrafts.getState().drafts[chatKey] ?? emptyDraft;
@@ -193,6 +231,14 @@ export function WorkerDeckComposer({
 
   return (
     <>
+      {dragging &&
+        dropTarget.current &&
+        createPortal(
+          <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center rounded-lg border-2 border-dashed border-focus bg-panel/90 text-sm font-medium text-ink">
+            Отпустите файлы, чтобы прикрепить их
+          </div>,
+          dropTarget.current,
+        )}
       {draft.error && (
         <p role="alert" className="px-2 py-1 text-xs text-danger">
           {draft.error}
@@ -212,41 +258,43 @@ export function WorkerDeckComposer({
         ref={composer}
         data-slot="composer"
         className="rounded-lg border border-edge bg-canvas focus-within:border-focus"
-        onDragOver={(event) => {
-          if (accepts.length && !sending && event.dataTransfer.types.includes("Files"))
-            event.preventDefault();
-        }}
-        onDrop={(event) => {
-          if (!accepts.length || !event.dataTransfer.files.length) return;
-          event.preventDefault();
-          addFiles(event.dataTransfer.files);
-        }}
       >
         {staged.length > 0 && (
-          <ul className="flex flex-wrap gap-1 px-2 pt-2">
-            {staged.map(({ key, file }) => (
-              <li
-                key={key}
-                className="flex max-w-full items-center gap-1 rounded bg-raised pl-2 text-xs"
-              >
-                <span className="truncate">{file.name}</span>
-                <ActionButton
-                  intent="quiet"
-                  aria-label={`Убрать вложение ${file.name}`}
-                  disabled={sending}
-                  className="size-6 min-h-6 shrink-0 px-0"
-                  onClick={() =>
-                    update(chatKey, (current) => ({
-                      ...current,
-                      files: current.files.filter((item) => item.key !== key),
-                    }))
-                  }
+          <ChatImageGallery images={images}>
+            <ul className="flex flex-wrap gap-1 px-2 pt-2">
+              {staged.map(({ key, file }) => (
+                <li
+                  key={key}
+                  className="flex max-w-full items-center gap-1 rounded bg-raised pl-2 text-xs"
                 >
-                  <X aria-hidden className="size-3" />
-                </ActionButton>
-              </li>
-            ))}
-          </ul>
+                  {images.some((image) => image.id === key) ? (
+                    <ChatImageTrigger
+                      index={images.findIndex((image) => image.id === key)}
+                      className="truncate text-left hover:underline"
+                    >
+                      {file.name}
+                    </ChatImageTrigger>
+                  ) : (
+                    <span className="truncate">{file.name}</span>
+                  )}
+                  <ActionButton
+                    intent="quiet"
+                    aria-label={`Убрать вложение ${file.name}`}
+                    disabled={sending}
+                    className="size-6 min-h-6 shrink-0 px-0"
+                    onClick={() =>
+                      update(chatKey, (current) => ({
+                        ...current,
+                        files: current.files.filter((item) => item.key !== key),
+                      }))
+                    }
+                  >
+                    <X aria-hidden className="size-3" />
+                  </ActionButton>
+                </li>
+              ))}
+            </ul>
+          </ChatImageGallery>
         )}
         <ComposerEntry
           key={`${chatKey}:${version}`}

@@ -2,26 +2,30 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { locateEditableScene } from "@bestgen/hyperframes/editing";
+import { agentWorkspace, prepareCodexWorkspace, workerDeck } from "@bestgen/workerdeck";
 import {
-  agentWorkspace,
-  prepareCodexWorkspace,
-  stateDirectory,
-  workerDeck,
-} from "@bestgen/workerdeck";
+  clearCodexContext,
+  codexQuestion,
+  isCodexQuestion,
+  resolveCodexQuestion,
+} from "@bestgen/workerdeck/codex-interactions";
+import { isCodexSubagentTool, trackCodexSubagents } from "@bestgen/workerdeck/codex-subagents";
 import type {
   ChatAttachment,
   ChatContextUsage,
   ChatOperation,
+  ChatQuestion,
+  ChatSubagent,
   ChatState,
 } from "@bestgen/workerdeck/chat";
 import { recordToolCalls, recordToolResults } from "./tool-activity";
 import { chatFileKind, chatFileTypes } from "@bestgen/workerdeck/attachments";
 import { errorKind, logger } from "@bestgen/logging";
-import { describeExport, findExport, startExport } from "../exports/export.service";
+import { describeExport, startExport } from "../exports/export.service";
 import { compositionSnapshot } from "../compositions/composition-revisions";
 import { kind, libraryFolder, putMaterial } from "../library/library.service";
 import { createNarration } from "../narration/jobs/lifecycle";
-import { projectPath, writeProjectFile } from "../projects/project-files";
+import { projectPath } from "../projects/project-files";
 import {
   findProject,
   openProject,
@@ -35,6 +39,8 @@ import { startAgentVoice } from "./narration/bridge";
 import { startAgentMotion } from "./agent-motion";
 import { chatSkills } from "./chat-skills";
 import { codexCatalog, sessionModel, applyCodexSettings } from "./codex-catalog";
+import { loadChat, persistChat, conversationDirectory } from "./chat-storage";
+export { persistChat } from "./chat-storage";
 import { readTurnId } from "./turn-receipt";
 import { beginTurnEdit, restoreTurnEdit } from "./turn-edit";
 
@@ -64,6 +70,10 @@ const chats = new Map<string, Chat>();
 const handles = new Map<string, AgentHandle>();
 const interruptions = new Set<string>();
 const narrationCancellations = new Map<string, { stop: () => void; local?: true }>();
+const questionContexts = new Map<
+  string,
+  { sessionId: string; client: Client; pending: Map<string, ChatQuestion>; answering: Set<string> }
+>();
 const turnIdleMs = 12 * 60 * 1000;
 const turnActivity = new Set([
   "assistant_message",
@@ -84,6 +94,17 @@ const turnActivity = new Set([
 const log = logger("agent-turns");
 const key = (id: string, engine: Engine) => `${id}-${engine}`;
 
+function agentSession(
+  sessions: Awaited<ReturnType<Client["listSessions"]>>,
+  id: string,
+  engine: Engine,
+) {
+  const workspace = agentWorkspace(id, engine).toLowerCase();
+  return sessions.find(
+    (session) => session.profile === engine && session.cwd.toLowerCase() === workspace,
+  );
+}
+
 function contextReading(usage: Omit<ChatContextUsage, "model"> | undefined, model?: string) {
   if (!usage) return undefined;
   const { totalTokens, maxTokens } = usage;
@@ -99,16 +120,13 @@ function contextReading(usage: Omit<ChatContextUsage, "model"> | undefined, mode
 
 export async function chatAgentOptions(id: string, engine: Engine, folder: string) {
   const client = await workerDeck();
-  const workspace = agentWorkspace(id, engine).toLowerCase();
   const [{ profile }, sessions, skills, catalog] = await Promise.all([
     client.getProfile(engine),
     client.listSessions(),
     chatSkills(folder, engine),
     engine === "codex" ? codexCatalog() : undefined,
   ]);
-  const session = sessions.find(
-    (row) => row.profile === engine && row.cwd.toLowerCase() === workspace,
-  );
+  const session = agentSession(sessions, id, engine);
   return {
     models:
       catalog?.models ??
@@ -119,6 +137,7 @@ export async function chatAgentOptions(id: string, engine: Engine, folder: strin
       })),
     model: sessionModel(catalog, session?.model) ?? profile.defaultModel,
     contextUsage: contextReading(session?.contextUsage, session?.model),
+    clearContext: engine === "codex" && profile.capabilities?.clearContext === true,
     reasoningEffort: session?.effort ?? undefined,
     reasoningEfforts: profile.capabilities?.reasoningEfforts ?? [],
     skills,
@@ -128,25 +147,8 @@ export async function chatAgentOptions(id: string, engine: Engine, folder: strin
   };
 }
 
-function conversationDirectory(id: string, engine: Engine) {
-  return join(stateDirectory, "chats", key(id, engine));
-}
-
 export function chatImage(id: string, engine: Engine, imageId: string) {
   return readChatImage(conversationDirectory(id, engine), imageId);
-}
-
-export async function persistChat(id: string, engine: Engine, chat: Chat) {
-  const directory = conversationDirectory(id, engine);
-  if (
-    !(await writeProjectFile(
-      directory,
-      "messages.json",
-      JSON.stringify({ messages: chat.messages, undo: chat.undo, exportId: chat.exportId }),
-    ))
-  ) {
-    throw new Error("История чата уже сохраняется.");
-  }
 }
 
 export async function readChat(id: string, engine: Engine): Promise<Chat> {
@@ -162,20 +164,7 @@ export async function readChat(id: string, engine: Engine): Promise<Chat> {
     }
     return active;
   }
-  const serialized = await readFile(
-    join(conversationDirectory(id, engine), "messages.json"),
-    "utf8",
-  ).catch((error) => {
-    if (error.code === "ENOENT") return undefined;
-    throw error;
-  });
-  const stored = serialized ? JSON.parse(serialized) : {};
-  const loaded = {
-    messages: stored.messages ?? [],
-    undo: receipt === undefined ? stored.undo : (receipt ?? undefined),
-    exportId: stored.exportId && findExport(stored.exportId) ? stored.exportId : undefined,
-    running: false,
-  };
+  const loaded = await loadChat(id, engine, receipt);
   const current = chats.get(identity);
   if (current) return current;
   chats.set(identity, loaded);
@@ -185,6 +174,7 @@ export async function readChat(id: string, engine: Engine): Promise<Chat> {
 async function runAgent(
   id: string,
   engine: Engine,
+  turn: string,
   folder: string,
   chat: Chat,
   text: string,
@@ -213,10 +203,7 @@ async function runAgent(
   if (engine === "codex") await prepareCodexWorkspace(workspace);
   const client = await workerDeck();
   const sessions = await client.listSessions();
-  const previous = sessions.find(
-    (session) =>
-      session.profile === engine && session.cwd.toLowerCase() === workspace.toLowerCase(),
-  );
+  const previous = agentSession(sessions, id, engine);
   const settings =
     options.model || options.reasoningEffort || options.files?.length
       ? (await client.getProfile(engine)).profile
@@ -278,7 +265,6 @@ async function runAgent(
     });
     attachmentIds.push(attachment.id);
   }
-  const turn = randomUUID();
   const editIdentity = { engine, id: turn };
   const voice = voiceEnabled
     ? await startAgentVoice(workspace, turn, undefined, folder, {
@@ -296,6 +282,21 @@ async function runAgent(
   log.info({ projectId: id, engine, turnId: turn, resumed: Boolean(previous) }, "turn.attached");
   const identity = key(id, engine);
   const publication = new AbortController();
+  const subagents = engine === "codex" ? trackCodexSubagents(turn) : undefined;
+  const earlierSubagents = chat.subagents ?? [];
+  function showSubagents(current: ChatSubagent[]) {
+    if (current.length) chat.subagents = [...earlierSubagents, ...current];
+  }
+  const questions =
+    engine === "codex"
+      ? {
+          client,
+          sessionId: session.id,
+          pending: new Map<string, ChatQuestion>(),
+          answering: new Set<string>(),
+        }
+      : undefined;
+  if (questions) questionContexts.set(identity, questions);
   const stop = () => {
     publication.abort(new Error("Запрос остановлен. Правки в проект не применены."));
     voice?.cancel();
@@ -385,6 +386,8 @@ async function runAgent(
         const usage = contextReading(event.usage, chosenModel ?? session.model);
         if (usage) chat.contextUsage = usage;
       }
+      const currentSubagents = subagents?.observe(event);
+      if (currentSubagents) showSubagents(currentSubagents);
       if (event.type === "stream_delta" && !event.parentToolUseId)
         chat.streamingText = stream.push(event.seq, event.event) || undefined;
       if (event.type === "assistant_message" && !event.parentToolUseId && !event.replay) {
@@ -398,19 +401,44 @@ async function runAgent(
             : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
         if (message.trim() && !chat.messages.some(({ id: messageId }) => messageId === event.uuid))
           chat.messages.push({ id: event.uuid, role: "agent", text: message, turn });
-        if (Array.isArray(content)) recordToolCalls(chat.messages, content);
+        if (Array.isArray(content)) {
+          const tools = subagents
+            ? content.filter(
+                (part) =>
+                  part.type !== "tool_use" ||
+                  typeof part.name !== "string" ||
+                  !isCodexSubagentTool(part.name),
+              )
+            : content;
+          recordToolCalls(chat.messages, tools);
+        }
         trackAppendedMessages(chat, previousLength);
       }
       if (event.type === "user_message" && !event.replay && Array.isArray(event.message.content)) {
         trackChangedMessages(chat, recordToolResults(chat.messages, event.message.content));
       }
-      if (event.type === "permission_requested")
-        chat.permission = {
-          id: event.request.id,
-          name: event.request.displayName ?? event.request.toolName,
-          description: event.request.description ?? event.request.decisionReason,
-        };
-      if (event.type === "permission_resolved") chat.permission = undefined;
+      if (event.type === "permission_requested") {
+        if (questions && isCodexQuestion(event)) {
+          const question = codexQuestion(event);
+          if (question && !interruptions.has(identity)) {
+            questions.pending.set(question.id, question);
+            chat.question ??= question;
+          }
+        } else {
+          chat.permission = {
+            id: event.request.id,
+            name: event.request.displayName ?? event.request.toolName,
+            description: event.request.description ?? event.request.decisionReason,
+          };
+        }
+      }
+      if (event.type === "permission_resolved") {
+        if (chat.permission?.id === event.requestId) chat.permission = undefined;
+        if (questions) {
+          questions.pending.delete(event.requestId);
+          chat.question = questions.pending.values().next().value;
+        }
+      }
       if (event.type === "session_error") finish(new Error(event.message));
       if (event.type === "session_closed") finish(new Error("WorkerDeck завершил сеанс."));
       if (event.type === "turn_result") {
@@ -421,7 +449,10 @@ async function runAgent(
           result &&
           !chat.messages.some(
             (message) =>
-              "role" in message && message.turn === turn && message.text.trim() === result,
+              "role" in message &&
+              message.role === "agent" &&
+              message.turn === turn &&
+              message.text.trim() === result,
           )
         ) {
           chat.messages.push({ id: `${turn}:result`, role: "agent", text: result, turn });
@@ -459,8 +490,11 @@ async function runAgent(
       chat.canInterrupt = true;
     });
   }).finally(async () => {
+    if (subagents) showSubagents(subagents.finish());
     narrationCancellations.set(identity, { stop, local: true });
     chat.streamingText = undefined;
+    chat.question = undefined;
+    questionContexts.delete(identity);
     const changed: number[] = [];
     for (const [index, entry] of chat.messages.entries()) {
       if ("kind" in entry && entry.kind === "tool" && entry.status === "running") {
@@ -547,16 +581,31 @@ export async function sendChat(id: string, engine: Engine, text: string, options
     unlock();
     throw error;
   }
+  const turn = randomUUID();
+  const author = {
+    id: randomUUID(),
+    role: "author" as const,
+    turn,
+    createdAt: Date.now(),
+    text,
+    attachments,
+  };
+  try {
+    await persistChat(
+      id,
+      engine,
+      { ...chat, issue: undefined, exportId: undefined, messages: [...chat.messages, author] },
+      turn,
+    );
+  } catch (error) {
+    unlock();
+    throw error;
+  }
   chat.running = true;
   chat.issue = undefined;
   chat.exportId = undefined;
   const previousLength = chat.messages.length;
-  chat.messages.push({
-    id: randomUUID(),
-    role: "author",
-    text,
-    attachments,
-  });
+  chat.messages.push(author);
   trackAppendedMessages(chat, previousLength);
   chats.set(key(id, engine), chat);
   const operationLog = log.child({ projectId: id, engine });
@@ -570,8 +619,7 @@ export async function sendChat(id: string, engine: Engine, text: string, options
   const started = performance.now();
   void (async () => {
     try {
-      await persistChat(id, engine, chat);
-      await runAgent(id, engine, project.folder, chat, text, options);
+      await runAgent(id, engine, turn, project.folder, chat, text, options);
       operationLog.info({ durationMs: Math.round(performance.now() - started) }, "turn.completed");
     } catch (error) {
       chat.issue = error instanceof Error ? error.message : "Сбой агента.";
@@ -607,6 +655,57 @@ export function decidePermission(id: string, engine: Engine, permission: string,
   else handle.deny(permission, "Автор отклонил действие.");
 }
 
+export async function answerQuestion(
+  id: string,
+  engine: Engine,
+  requestId: string,
+  answers?: string[][],
+) {
+  const identity = key(id, engine);
+  const chat = chats.get(identity);
+  const context = questionContexts.get(identity);
+  const request = chat?.question;
+  const expired = () => new Error("Запрос уточнения уже завершён.");
+  if (!request || request.id !== requestId || !context || interruptions.has(identity))
+    throw expired();
+  if (request.expiresAt !== undefined && request.expiresAt <= Date.now()) throw expired();
+  if (context.answering.has(requestId)) throw new Error("Ответ уже отправляется.");
+  context.answering.add(requestId);
+  try {
+    const resolved = await resolveCodexQuestion(
+      context.client,
+      context.sessionId,
+      request,
+      answers,
+    );
+    context.pending.delete(requestId);
+    if (chat.question?.id === requestId) chat.question = context.pending.values().next().value;
+    if (!resolved) throw expired();
+  } finally {
+    context.answering.delete(requestId);
+  }
+}
+
+export async function clearChatContext(id: string, engine: Engine) {
+  const unlock = tryLockProject(id);
+  if (!unlock) throw new Error("Дождитесь завершения активного запроса.");
+  try {
+    if (engine !== "codex") throw new Error("Этот агент не поддерживает очистку контекста.");
+    const client = await workerDeck();
+    const { profile } = await client.getProfile(engine);
+    if (profile.capabilities?.clearContext !== true)
+      throw new Error("Этот агент не поддерживает очистку контекста.");
+    const chat = await readChat(id, engine);
+    const previous = agentSession(await client.listSessions(), id, engine);
+    if (!previous) throw new Error("В этом варианте ещё нет контекста Codex.");
+    const session = await clearCodexContext(client, previous);
+    chat.contextUsage = contextReading(session.contextUsage, session.model);
+    return chat;
+  } finally {
+    unlock();
+  }
+}
+
 export function interruptChat(id: string, engine: Engine) {
   const identity = key(id, engine);
   const chat = chats.get(identity);
@@ -614,6 +713,8 @@ export function interruptChat(id: string, engine: Engine) {
   if (!chat?.canInterrupt || !handle) throw new Error("Агент уже завершил выполнение.");
   interruptions.add(identity);
   chat.canInterrupt = false;
+  chat.question = undefined;
+  questionContexts.get(identity)?.pending.clear();
   const narration = narrationCancellations.get(identity);
   narration?.stop();
   if (!narration?.local) handle.interrupt();

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { Browser, Page } from "puppeteer-core";
+import type { Browser, HTTPRequest, Page } from "puppeteer-core";
 import { api } from "../../../apps/server/src/api";
 import { previewFrameUrl } from "../../../apps/studio/src/features/editor/preview-frame";
 import { idleChat, fixtureResponse, type FixtureGates } from "./requests";
@@ -8,6 +8,10 @@ export const previewPath = "/api/bestgen/preview/";
 
 type ScenarioOptions = {
   chat?: typeof idleChat;
+  chatForPath?: (
+    path: string,
+    request: HTTPRequest,
+  ) => typeof idleChat | Response | undefined | Promise<typeof idleChat | Response | undefined>;
   gates?: FixtureGates;
   freshFolder?: string;
   desktopUpdate?: { installedVersion: string; respond: () => Response };
@@ -20,6 +24,7 @@ export function studioFixture(browser: Browser, origin: string, folder: string) 
     action: (page: Page) => Promise<void>,
     {
       chat = idleChat,
+      chatForPath,
       gates,
       freshFolder,
       desktopUpdate,
@@ -97,10 +102,21 @@ export function studioFixture(browser: Browser, origin: string, folder: string) 
                 status: 307,
                 headers: { Location: new URL(path, events.url).href },
               });
+            const chatResponse = path.includes("/chat/")
+              ? await chatForPath?.(path, request)
+              : undefined;
             const response =
               path === "/desktop/update"
                 ? (desktopUpdate?.respond() ?? Response.json({ status: "disabled" }))
-                : await fixtureResponse(request, path, freshFolder ?? folder, chat, gates);
+                : chatResponse instanceof Response
+                  ? chatResponse
+                  : await fixtureResponse(
+                      request,
+                      path,
+                      freshFolder ?? folder,
+                      chatResponse ?? chat,
+                      gates,
+                    );
             if (!page.isClosed())
               await request.respond({
                 status: response.status,

@@ -7,8 +7,29 @@ export type ChatMessage = {
   role: "author" | "agent";
   text: string;
   turn?: string;
+  createdAt?: number;
   attachmentNames?: string[];
   attachments?: ChatAttachment[];
+};
+
+export type ChatQuestion = {
+  id: string;
+  questions: {
+    question: string;
+    header?: string;
+    options: { label: string; description?: string }[];
+    multiSelect?: boolean;
+  }[];
+  expiresAt?: number;
+};
+
+export type ChatSubagent = {
+  id: string;
+  turn: string;
+  name?: string;
+  task?: string;
+  status: "running" | "done" | "failed" | "unknown";
+  result?: string;
 };
 
 export type ChatEntry =
@@ -33,6 +54,8 @@ export interface ChatState {
   reload?: string;
   exportId?: string;
   permission?: { id: string; name: string; description?: string };
+  question?: ChatQuestion;
+  subagents?: ChatSubagent[];
   undo?: string;
 }
 

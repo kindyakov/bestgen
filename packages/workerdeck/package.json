@@ -5,6 +5,8 @@
   "exports": {
     ".": "./src/gateway.ts",
     "./chat": "./src/chat.ts",
+    "./codex-interactions": "./src/codex-interactions.ts",
+    "./codex-subagents": "./src/codex-subagents.ts",
     "./attachments": "./src/attachments.ts"
   },
   "dependencies": {

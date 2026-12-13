@@ -3,15 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatState } from "@bestgen/workerdeck/chat";
 
-type Session = { id: string; cwd: string; profile: string; conversation: number };
+type Session = { id: string; cwd: string; profile: string; conversation: number; status: "idle" };
 type Turn = {
   workspace: string;
+  conversation: number;
   interrupted: Promise<void>;
+  ask(request: { id: string; input: object }): Promise<unknown>;
+  emit(event: { type: string; [key: string]: unknown }): void;
   voice<T>(input: object): Promise<T>;
 };
 type TurnAction = (turn: Turn) => Promise<void>;
 type Provider = (request: Request) => Response | Promise<Response>;
-type SocketState = { seq: number; interrupted: () => void };
+type SocketState = { session: Session; seq: number; interrupted: () => void };
 
 async function waitFor<T>(read: () => Promise<T | undefined>) {
   for (let attempt = 0; attempt < 400; attempt++) {
@@ -28,6 +31,9 @@ export async function chatFixture(provider?: Provider) {
   const folder = join(root, "project");
   const portFile = join(state, "test-port");
   const sessions: Session[] = [];
+  const questions = new Map<string, (answer: unknown) => void>();
+  let canClearContext = true;
+  let clearRefusal: string | undefined;
   let action: TurnAction | undefined;
   let error: unknown;
   const gateway = Bun.serve<SocketState>({
@@ -41,18 +47,44 @@ export async function chatFixture(provider?: Provider) {
           : new Response("Unexpected provider call.", { status: 501 });
       }
       if (pathname === "/v1/meta") return Response.json({});
+      if (pathname === "/v1/profiles/codex")
+        return Response.json({
+          profile: { capabilities: { clearContext: canClearContext, attachments: [] } },
+        });
       if (pathname === "/v1/sessions") {
         if (request.method === "GET") return Response.json({ sessions });
         const { cwd, profile } = (await request.json()) as { cwd: string; profile: string };
-        const session = { id: String(sessions.length + 1), cwd, profile, conversation: 0 };
+        const session: Session = {
+          id: String(sessions.length + 1),
+          cwd,
+          profile,
+          conversation: 1,
+          status: "idle",
+        };
         sessions.push(session);
         return Response.json({ session });
       }
-      if (
-        pathname.endsWith("/ws") &&
-        server.upgrade(request, { data: { seq: 0, interrupted() {} } })
-      )
-        return;
+      const session = sessions.find(({ id }) => pathname.startsWith(`/v1/sessions/${id}/`));
+      if (request.method === "POST" && session && pathname.endsWith("/conversations")) {
+        const { expectedGeneration } = (await request.json()) as { expectedGeneration: number };
+        if (clearRefusal || expectedGeneration !== session.conversation)
+          return Response.json({ error: clearRefusal ?? "Conversation changed." }, { status: 409 });
+        session.conversation++;
+        return Response.json({ session, conversation: session.conversation });
+      }
+      const permission = /^\/v1\/sessions\/(\d+)\/permissions\/(.+)$/.exec(pathname);
+      if (request.method === "POST" && session && permission) {
+        const key = `${session.id}:${permission[2]}`;
+        const resolve = questions.get(key);
+        if (!resolve) return Response.json({ error: "Question expired." }, { status: 404 });
+        const answer = await request.json();
+        questions.delete(key);
+        resolve(answer);
+        return Response.json({ resolved: true });
+      }
+      if (pathname.endsWith("/ws") && session) {
+        if (server.upgrade(request, { data: { session, seq: 0, interrupted() {} } })) return;
+      }
       return new Response("Unexpected WorkerDeck request " + pathname, { status: 404 });
     },
     websocket: {
@@ -69,18 +101,43 @@ export async function chatFixture(provider?: Provider) {
         socket.send(JSON.stringify({ type: "ack", clientId: frame.clientId }));
         const interrupted = Promise.withResolvers<void>();
         socket.data.interrupted = interrupted.resolve;
+        const emit: Turn["emit"] = (event) =>
+          socket.send(
+            JSON.stringify({
+              type: "event",
+              event: { ...event, seq: ++socket.data.seq, ts: Date.now() },
+            }),
+          );
         error = undefined;
         try {
           const helper = /(?:["'])(\.bestgen-voice-[a-f0-9-]+[\\/]narration\.mjs)(?:["'])/.exec(
             frame.text,
           )?.[1];
-          const workspace = sessions.at(-1)!.cwd;
+          const workspace = socket.data.session.cwd;
           const current = action;
           action = undefined;
           if (!current) throw new Error("No action queued for WorkerDeck fixture.");
           await current({
             workspace,
+            conversation: socket.data.session.conversation,
             interrupted: interrupted.promise,
+            emit,
+            async ask(request) {
+              const { promise, resolve } = Promise.withResolvers<unknown>();
+              const key = `${socket.data.session.id}:${request.id}`;
+              questions.set(key, resolve);
+              emit({
+                type: "permission_requested",
+                request: { toolName: "AskUserQuestion", toolUseId: "question-item", ...request },
+              });
+              try {
+                const answer = await Promise.race([promise, interrupted.promise]);
+                emit({ type: "permission_resolved", requestId: request.id, resolvedBy: "client" });
+                return answer;
+              } finally {
+                questions.delete(key);
+              }
+            },
             async voice<T>(input: object) {
               if (!helper) throw new Error("Prompt does not contain the narration helper.");
               const inputPath = join(workspace, ".bestgen-test-request.json");
@@ -103,21 +160,14 @@ export async function chatFixture(provider?: Provider) {
         } catch (problem) {
           error = problem;
         } finally {
-          socket.send(
-            JSON.stringify({
-              type: "event",
-              event: {
-                type: "turn_result",
-                seq: ++socket.data.seq,
-                ts: Date.now(),
-                isError: Boolean(error),
-                errors: error ? [String(error)] : undefined,
-                result: "Готово",
-                durationMs: 1,
-                totalCostUsd: 0,
-              },
-            }),
-          );
+          emit({
+            type: "turn_result",
+            isError: Boolean(error),
+            errors: error ? [String(error)] : undefined,
+            result: "Готово",
+            durationMs: 1,
+            totalCostUsd: 0,
+          });
         }
       },
     },
@@ -204,6 +254,13 @@ export async function chatFixture(provider?: Provider) {
     request,
     open,
     chat,
+    waitFor,
+    setClearContextSupport(value: boolean) {
+      canClearContext = value;
+    },
+    setClearRefusal(value?: string) {
+      clearRefusal = value;
+    },
     async send(text: string, run: TurnAction) {
       action = run;
       return request(`/projects/${projectId}/chat/codex/send`, { text });

@@ -1,0 +1,113 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { OpenProject } from "@/shared/api/projects";
+import { apiRequest } from "@/shared/api/request";
+import { applyChatResponse, pollChat, type Chat, type ChatResponse } from "./chat-poll";
+
+type Snapshot = { data?: Chat; cursor: string; etag?: string };
+
+export function useChatConnection(
+  path: string,
+  folder: string,
+  onUpdated: (project: OpenProject) => void,
+  onStartupPart: (part: "chat") => void,
+) {
+  const [data, setData] = useState<Chat>();
+  const [offline, setOffline] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const latest = useRef<Snapshot>({ cursor: "" });
+  const seen = useRef<string | undefined>(undefined);
+  const pending = useRef(false);
+  const generation = useRef(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+
+  const accept = useCallback((response: ChatResponse, etag?: string) => {
+    const value = applyChatResponse(latest.current.data, response);
+    latest.current = { data: value, cursor: "cursor" in response ? response.cursor : "", etag };
+    setData(value);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      const start = generation.current;
+      const current = () => !controller.signal.aborted && start === generation.current;
+      try {
+        if (pending.current) return;
+        const snapshot = latest.current;
+        const next = await pollChat(path, snapshot.cursor, snapshot.etag, controller.signal);
+        if (!current()) return;
+        if (next) accept(next.body, next.etag);
+        const chat = latest.current.data;
+        setOffline(false);
+        onStartupPart("chat");
+        if (snapshot.data?.running && !chat?.running && !chat?.issue) {
+          const author = snapshot.data.messages.findLast(
+            (entry) => "role" in entry && entry.role === "author",
+          );
+          if (
+            author &&
+            "turn" in author &&
+            author.turn &&
+            !chat?.messages.some((entry) => "turn" in entry && entry.turn === author.turn)
+          ) {
+            setNotice("Итог запроса неизвестен. Проверьте проект перед повторной отправкой.");
+          }
+        }
+        const reload = chat?.reload;
+        if (reload && seen.current !== reload) {
+          const opened = await apiRequest<OpenProject>("/projects/open", "POST", { folder });
+          if (current()) {
+            seen.current = reload;
+            onUpdated(opened);
+          }
+        }
+      } catch {
+        if (current()) {
+          setOffline(true);
+          onStartupPart("chat");
+        }
+      } finally {
+        if (!controller.signal.aborted)
+          timer = setTimeout(refresh, latest.current.data?.running ? 700 : 3000);
+      }
+    }
+    void refresh();
+    window.addEventListener("online", retry);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [path, folder, onUpdated, onStartupPart, retry, attempt, accept]);
+
+  async function submit(body: object) {
+    if (offline) throw new Error("Дождитесь восстановления связи. Черновик сохранён.");
+    const query = new URLSearchParams({ since: latest.current.cursor });
+    pending.current = true;
+    generation.current++;
+    setNotice("");
+    try {
+      accept(await apiRequest<ChatResponse>(`${path}/send?${query}`, "POST", body));
+    } catch (error) {
+      if (error instanceof TypeError || error instanceof SyntaxError) {
+        setOffline(true);
+        throw new Error("Нет подтверждения отправки. Проверьте историю перед повтором.", {
+          cause: error,
+        });
+      }
+      throw error;
+    } finally {
+      pending.current = false;
+      retry();
+    }
+  }
+
+  function replace(chat: Chat) {
+    generation.current++;
+    accept(chat);
+    retry();
+  }
+  return { data, offline, retry, submit, replace, notice };
+}

@@ -12,6 +12,11 @@ import { checkTimeline } from "./editor/timeline";
 import { checkDocuments } from "./projects/documents";
 import { checkAssets } from "./projects/assets";
 import { checkConversation } from "./chat/conversation";
+import { checkChatWorkspace } from "./chat/workspace";
+import { checkChatReconnect } from "./chat/reconnect";
+import { checkChatComposer } from "./chat/composer";
+import { checkChatHistory } from "./chat/history";
+import { checkChatCodexInteractions } from "./chat/codex-interactions";
 
 export async function checkStudio(browser: Browser, origin: string, folder: string) {
   await checkUpdateConfirmation(browser);
@@ -29,4 +34,9 @@ export async function checkStudio(browser: Browser, origin: string, folder: stri
   await checkDocuments(studio);
   await checkAssets(studio);
   await checkConversation(studio);
+  await checkChatWorkspace(studio);
+  await checkChatReconnect(studio);
+  await checkChatComposer(studio);
+  await checkChatHistory(studio);
+  await checkChatCodexInteractions(studio);
 }

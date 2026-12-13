@@ -2,10 +2,13 @@
 
 import type { ChatOperation } from "@bestgen/workerdeck/chat";
 import { Input } from "@ui-sdk/react/input";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
-import { BookmarkPlus, Download, Plus, X, MessageSquareText, Undo2 } from "lucide-react";
+import { ChatActions, operations } from "./chat-actions";
+import { Download, X } from "lucide-react";
+import { ClearContextDialog } from "./engine/clear-context-dialog";
+import { QuestionPrompt } from "./engine/question-prompt";
+import { useChatDrafts } from "./draft-store";
 import dynamic from "next/dynamic";
-import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ProjectFileDialog } from "@/features/projects/project-file-dialog";
 import type { BriefField } from "@/shared/api/brief";
@@ -15,8 +18,9 @@ import type { OpenProject } from "@/shared/api/projects";
 import type { paths } from "@/shared/api/schema.generated";
 import { ActionButton } from "@/shared/ui/action-button";
 import { StudioSelect } from "@/shared/ui/studio-select";
+import { ChatHeader, useExpandedChat, type Engine } from "./chat-header";
 import { ChatAudioDialog, type ChatAudio } from "./chat-audio-dialog";
-import { applyChatResponse, pollChat, type Chat, type ChatResponse } from "./chat-poll";
+import { useChatConnection } from "./use-chat-connection";
 
 const WorkerDeckTranscript = dynamic(
   () => import("./worker-deck-transcript").then((module) => module.WorkerDeckTranscript),
@@ -26,27 +30,14 @@ const WorkerDeckComposer = dynamic(
   () => import("./worker-deck-chat").then((module) => module.WorkerDeckComposer),
   { ssr: false },
 );
-const engines = [
-  { value: "codex", label: "Codex" },
-  { value: "claude", label: "Claude Code" },
-] as const;
+
 const materialKinds = [
   { value: "style", label: "Стиль" },
   { value: "image", label: "Изображение" },
   { value: "audio", label: "Аудио" },
   { value: "settings", label: "Настройки" },
 ] as const;
-const operations = [
-  { value: "narrate", label: "Озвучка", description: "Подготовить озвучку" },
-  { value: "export", label: "Экспорт MP4", description: "Экспортировать текущий ролик" },
-  {
-    value: "narrate-and-export",
-    label: "MP4 с озвучкой",
-    description: "Подготовить озвучку и экспортировать MP4",
-  },
-] as const;
 
-type Engine = (typeof engines)[number]["value"];
 type MaterialKind = (typeof materialKinds)[number]["value"];
 type ChatOptions =
   paths["/projects/{id}/chat/{engine}/options"]["get"]["responses"][200]["content"]["application/json"];
@@ -74,29 +65,25 @@ export function ChatPanel({
   onStartupPart: (part: "chat") => void;
 }) {
   const [engine, setEngine] = useState<Engine>("codex");
+  const dropTarget = useRef<HTMLElement>(null);
+  const display = useExpandedChat(dropTarget);
   const [statusSlot, setStatusSlot] = useState<HTMLDivElement | null>(null);
   return (
     <aside
-      className="bestgen-chat wd-root flex h-[min(47rem,calc(100svh-8.5rem))] min-h-[28rem] min-w-0 flex-col overflow-hidden rounded-xl border border-edge bg-panel md:col-span-2 lg:col-span-1 lg:h-full lg:min-h-0"
+      ref={dropTarget}
+      data-agent-chat=""
+      className={`bestgen-chat wd-root flex min-w-0 flex-col overflow-hidden bg-panel ${display.expanded ? "fixed inset-0 z-30" : "relative h-[min(47rem,calc(100svh-8.5rem))] min-h-[28rem] rounded-xl border border-edge md:col-span-2 lg:col-span-1 lg:h-full lg:min-h-0"}`}
       aria-label="Чат с агентом"
     >
-      <header className="flex min-h-11 shrink-0 items-center justify-between gap-2 border-b border-edge px-3 sm:px-4">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <MessageSquareText aria-hidden="true" className="size-4 shrink-0 text-focus" /> Чат с
-            агентом
-          </h2>
-          <div ref={setStatusSlot} />
-        </div>
-        <StudioSelect
-          label="Агент"
-          value={engine}
-          onChange={setEngine}
-          options={engines}
-          className="h-7 min-h-7! w-auto min-w-0 shrink-0"
-        />
-      </header>
+      <ChatHeader
+        {...display}
+        engine={engine}
+        onEngine={setEngine}
+        onOpenDocument={onOpenDocument}
+        statusSlot={setStatusSlot}
+      />
       <Conversation
+        dropTarget={dropTarget}
         key={engine}
         project={project}
         scene={scene}
@@ -112,6 +99,7 @@ export function ChatPanel({
 }
 
 function Conversation({
+  dropTarget,
   project,
   scene,
   onClearScene,
@@ -125,12 +113,24 @@ function Conversation({
   scene?: SceneFocus;
   onClearScene: (scene: SceneFocus) => void;
   engine: Engine;
+  dropTarget: RefObject<HTMLElement | null>;
   statusSlot: HTMLDivElement | null;
   onOpenDocument: (field: BriefField) => void;
   onUpdated: (project: OpenProject) => void;
   onStartupPart: (part: "chat") => void;
 }) {
-  const [data, setData] = useState<Chat>();
+  const path = `/projects/${project.projectId}/chat/${engine}`;
+  const { data, offline, retry, submit, notice, replace } = useChatConnection(
+    path,
+    project.folder,
+    onUpdated,
+    onStartupPart,
+  );
+  const [confirmClear, setConfirmClear] = useState(false);
+  const sending = useChatDrafts((state) => state.drafts[path]?.sending);
+  const clearDisabled = Boolean(
+    offline || sending || data?.running || !data?.available || !data.messages.length,
+  );
   const transcript = useDeferredValue(data);
   const [audio, setAudio] = useState<ChatAudio>();
   const [file, setFile] = useState<string>();
@@ -148,7 +148,7 @@ function Conversation({
   const [duration, setDuration] = useState("");
   const [exportJob, setExportJob] = useState<ExportState>();
   const [error, setError] = useState("");
-  const [connectionError, setConnectionError] = useState("");
+
   const [conflicts, setConflicts] = useState<string[]>();
   const [publish, setPublish] = useState(false);
   const [material, setMaterial] = useState("");
@@ -159,12 +159,7 @@ function Conversation({
   const [libraryOptions, setLibraryOptions] = useState<
     Array<{ id: string; name: string; assets: Array<{ id: string; filename: string }> }>
   >([]);
-  const seen = useRef<string | undefined>(undefined);
-  const latest = useRef<{ data?: Chat; cursor: string; etag?: string }>({ cursor: "" });
-  const pendingSend = useRef(false);
-  const pollGeneration = useRef(0);
-  const path = `/projects/${project.projectId}/chat/${engine}`;
-  const currentFolder = project.folder;
+
   const running = data?.running ?? false;
   const exportId = data?.exportId;
   const result = exportJob?.id === exportId ? exportJob : undefined;
@@ -181,52 +176,6 @@ function Conversation({
       active = false;
     };
   }, [path, data?.available]);
-
-  useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    async function refresh() {
-      const generation = pollGeneration.current;
-      try {
-        if (pendingSend.current) return;
-        const next = await pollChat(path, latest.current.cursor, latest.current.etag);
-        if (!active || generation !== pollGeneration.current) return;
-        if (next) {
-          const value = applyChatResponse(latest.current.data, next.body);
-          latest.current = {
-            data: value,
-            cursor: "cursor" in next.body ? next.body.cursor : "",
-            etag: next.etag,
-          };
-          setData(value);
-        }
-        setConnectionError("");
-        onStartupPart("chat");
-        const reload = latest.current.data?.reload;
-        if (reload && seen.current !== reload) {
-          const opened = await apiRequest<OpenProject>("/projects/open", "POST", {
-            folder: currentFolder,
-          });
-          if (active && generation === pollGeneration.current) {
-            seen.current = reload;
-            onUpdated(opened);
-          }
-        }
-      } catch (failure) {
-        if (active && generation === pollGeneration.current) {
-          setConnectionError(failure instanceof Error ? failure.message : "Сбой чата.");
-          onStartupPart("chat");
-        }
-      } finally {
-        if (active) timer = setTimeout(refresh, running ? 700 : 3000);
-      }
-    }
-    void refresh();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [path, onUpdated, onStartupPart, currentFolder, running]);
 
   useEffect(() => {
     if (!exportId) return;
@@ -316,18 +265,8 @@ function Conversation({
       for (const file of files) form.append("files", file);
       body = form;
     }
-    const query = new URLSearchParams({ since: latest.current.cursor });
-    pendingSend.current = true;
-    pollGeneration.current++;
-    try {
-      const response = await apiRequest<ChatResponse>(`${path}/send?${query}`, "POST", body);
-      const value = applyChatResponse(latest.current.data, response);
-      latest.current = { data: value, cursor: "cursor" in response ? response.cursor : "" };
-      setData(value);
-      if (scene) onClearScene(scene);
-    } finally {
-      pendingSend.current = false;
-    }
+    await submit(body);
+    if (scene) onClearScene(scene);
     setOperation("edit");
   }
 
@@ -367,30 +306,39 @@ function Conversation({
     }
   }
 
-  const status = !data
-    ? "Подключаемся"
-    : !data.available
-      ? "Агент недоступен"
-      : data.permission
-        ? "Нужно разрешение"
-        : running
-          ? "Агент работает"
-          : "Готов к работе";
+  const status = offline
+    ? "Восстанавливаем связь"
+    : !data
+      ? "Подключаемся"
+      : !data.available
+        ? "Агент недоступен"
+        : data.question
+          ? "Нужен ответ"
+          : data.permission
+            ? "Нужно разрешение"
+            : running
+              ? "Агент работает"
+              : "Готов к работе";
 
   return (
     <>
       {statusSlot &&
         createPortal(
-          <div className="flex items-center gap-1.5 text-xs text-subtle" role="status">
+          <div
+            className="flex items-center gap-1.5 text-xs text-subtle"
+            role="status"
+            title={status}
+          >
             <span
               aria-hidden="true"
               className={`size-1.5 shrink-0 rounded-full ${running ? "bg-focus motion-safe:animate-pulse" : data?.available ? "bg-success" : "bg-subtle"}`}
             />
-            {status}
+            <span className="sr-only @[21rem]:not-sr-only">{status}</span>
           </div>,
           statusSlot,
         )}
       <WorkerDeckTranscript
+        key={path}
         chat={transcript}
         chatPath={path}
         project={project}
@@ -409,7 +357,28 @@ function Conversation({
         generating={running}
         onClose={() => setAudio(undefined)}
       />
+      {confirmClear && (
+        <ClearContextDialog
+          path={path}
+          disabled={clearDisabled}
+          projectName={project.variant?.name ?? project.name}
+          onCleared={(chat) => {
+            replace(chat);
+            setOptions((previous) => ({ ...previous, contextUsage: chat.contextUsage }));
+          }}
+          onClose={() => setConfirmClear(false)}
+        />
+      )}
       <div className="max-h-[55%] shrink-0 space-y-2 overflow-auto bg-panel px-1 pb-1">
+        {data?.question && (
+          <QuestionPrompt
+            key={data.question.id}
+            path={path}
+            question={data.question}
+            disabled={offline}
+            onResolved={retry}
+          />
+        )}
         {data?.permission && (
           <div className="space-y-2 rounded-lg border border-edge bg-raised p-3 text-sm">
             <p className="font-medium">
@@ -433,12 +402,23 @@ function Conversation({
             </div>
           </div>
         )}
-        {(error || connectionError || data?.issue) && (
+        {offline && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-raised p-2 text-sm"
+          >
+            Связь прервана. Сверяем историю с сервером…
+            <ActionButton aria-label="Восстановить соединение" intent="quiet" onClick={retry}>
+              Повторить подключение
+            </ActionButton>
+          </div>
+        )}
+        {(error || notice || data?.issue) && (
           <p
             role="alert"
             className="max-h-24 overflow-auto rounded-md bg-raised p-2 text-sm text-danger"
           >
-            {error || connectionError || data?.issue}
+            {error || notice || data?.issue}
           </p>
         )}
         {result?.downloadUrl && (
@@ -561,6 +541,7 @@ function Conversation({
         )}
         {data?.available && (
           <WorkerDeckComposer
+            dropTarget={dropTarget}
             chatKey={path}
             focusRequest={scene}
             projectFiles={project.files}
@@ -579,53 +560,17 @@ function Conversation({
                   ]
             }
             actions={
-              (!scene || data.undo) && (
-                <Menu
-                  onAction={(value) => {
-                    const item = operations.find((item) => item.value === value);
-                    if (item) setOperation(item.value);
-                    else if (value === "publish") void togglePublish();
-                    else void act("undo", { turn: data?.undo, force: false });
-                  }}
-                >
-                  <MenuTrigger
-                    render={<ActionButton intent="quiet" className="size-8 min-h-8 px-0" />}
-                    aria-label="Добавить действие"
-                    title="Добавить действие"
-                  >
-                    <Plus aria-hidden="true" className="size-4" />
-                  </MenuTrigger>
-                  <MenuContent className="z-50 min-w-48 rounded-lg border border-edge bg-panel p-1 text-sm text-ink shadow-xl">
-                    {!scene &&
-                      operations.map((item) => (
-                        <MenuItem
-                          key={item.value}
-                          value={item.value}
-                          className="cursor-pointer rounded-md px-3 py-2 data-highlighted:bg-control-hover"
-                        >
-                          {item.label}
-                        </MenuItem>
-                      ))}
-                    {!scene && (
-                      <MenuItem
-                        value="publish"
-                        className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 data-highlighted:bg-control-hover"
-                      >
-                        <BookmarkPlus aria-hidden="true" className="size-4" />{" "}
-                        {publish ? "Скрыть настройки публикации" : "Сохранить в библиотеку"}
-                      </MenuItem>
-                    )}
-                    {data?.undo && !running && (
-                      <MenuItem
-                        value="undo"
-                        className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 data-highlighted:bg-control-hover"
-                      >
-                        <Undo2 aria-hidden="true" className="size-4" /> Отменить правку агента
-                      </MenuItem>
-                    )}
-                  </MenuContent>
-                </Menu>
-              )
+              <ChatActions
+                scene={Boolean(scene)}
+                publish={publish}
+                canUndo={Boolean(data.undo && !running)}
+                clearContext={options.clearContext}
+                clearDisabled={clearDisabled}
+                onOperation={setOperation}
+                onClear={() => setConfirmClear(true)}
+                onPublish={() => void togglePublish()}
+                onUndo={() => void act("undo", { turn: data.undo, force: false })}
+              />
             }
             running={Boolean(data.canInterrupt)}
             accepts={options.accepts}

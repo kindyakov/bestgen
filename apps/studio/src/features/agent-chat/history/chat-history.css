@@ -1,0 +1,33 @@
+::highlight(bestgen-chat-matches) {
+  color: #261b03;
+  background-color: #ffe294;
+}
+
+::highlight(bestgen-chat-active-match) {
+  color: #261b03;
+  background-color: #ffb738;
+}
+
+.chat-history-rail {
+  position: relative;
+}
+
+.chat-history-rail::before {
+  position: absolute;
+  inset: 0 0.375rem;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--bestgen-subtle) 0 1px,
+    transparent 1px 9px
+  );
+  content: "";
+}
+
+.chat-history-marker {
+  position: absolute;
+  inset-inline: 0.125rem;
+  height: 0.25rem;
+  border-radius: 0.25rem;
+  background: var(--bestgen-focus);
+  transform: translateY(-50%);
+}
