@@ -3,6 +3,7 @@ import type { FragmentTakeAudio } from "./narration-fragment-store";
 import { readSpeechWords, recognizeSpeechWords } from "./narration-word-cache";
 import type { TimedWord } from "./speech-adapters";
 import type { speechProvider } from "./speech-provider";
+import { speechWords } from "./speech-timing";
 
 export const assemblyTiming = z.object({
   sourceIndex: z.number().int().nonnegative(),
@@ -14,7 +15,10 @@ export const assemblyTiming = z.object({
 export type AssemblyTiming = z.infer<typeof assemblyTiming>;
 
 export class NarrationTimingIssue extends Error {
-  constructor(message: string, readonly canRecognize: boolean) {
+  constructor(
+    message: string,
+    readonly canRecognize: boolean,
+  ) {
     super(message);
   }
 }
@@ -34,9 +38,13 @@ export async function timingForTakes(
     if (!recognized) {
       if (!settings) return;
       const { token, adapter } = settings;
-      if (!token) throw new NarrationTimingIssue(`Укажите API-ключ ${adapter.name} в настройках озвучки.`, false);
+      if (!token)
+        throw new NarrationTimingIssue(
+          `Укажите API-ключ ${adapter.name} в настройках озвучки.`,
+          false,
+        );
       recognized = await recognizeSpeechWords(source.path, (audio) =>
-        adapter.transcribe({ audio, extension: source.extension, fetcher: fetch, token, signal }),
+        speechWords(audio, fetch, settings, signal, source.extension),
       );
     }
     for (const entry of recognized) {

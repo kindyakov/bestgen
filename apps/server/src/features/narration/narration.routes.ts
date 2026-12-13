@@ -262,7 +262,14 @@ export function registerNarrationRoutes(api: OpenAPIHono) {
   const pendingPath = "/projects/{id}/narration/pending";
   const transcriptionPath = "/projects/{id}/narration/transcribe";
   const pendingResponse = z.object({
-    pending: z.object({ file: z.string(), duration: z.number(), message: z.string(), jobId: z.uuid().optional() }).nullable(),
+    pending: z
+      .object({
+        file: z.string(),
+        duration: z.number(),
+        message: z.string(),
+        jobId: z.uuid().optional(),
+      })
+      .nullable(),
     canTranscribe: z.boolean(),
     hasTranscript: z.boolean(),
     source: z.string().optional(),
@@ -270,13 +277,17 @@ export function registerNarrationRoutes(api: OpenAPIHono) {
   const transcriptionResponse = z.object({
     text: z.string(),
     words: z.array(z.object({ word: z.string(), start: z.number(), end: z.number() })).optional(),
-    discrepancies: z.array(z.object({
-      kind: z.enum(["missing", "repeated", "number"]),
-      start: z.number(),
-      expected: z.string().optional(),
-      actual: z.string().optional(),
-      fragmentId: z.string().optional(),
-    })).optional(),
+    discrepancies: z
+      .array(
+        z.object({
+          kind: z.enum(["missing", "repeated", "number"]),
+          start: z.number(),
+          expected: z.string().optional(),
+          actual: z.string().optional(),
+          fragmentId: z.string().optional(),
+        }),
+      )
+      .optional(),
   });
   const readResponses = {
     403: responses[403],
@@ -307,10 +318,15 @@ export function registerNarrationRoutes(api: OpenAPIHono) {
     createRoute({
       method: "post",
       path: transcriptionPath,
-      request: { params, body: jsonBody(z.object({
-        mode: z.enum(["text", "words"]),
-        allowRecognition: z.boolean().optional(),
-      })) },
+      request: {
+        params,
+        body: jsonBody(
+          z.object({
+            mode: z.enum(["text", "words"]),
+            allowRecognition: z.boolean().optional(),
+          }),
+        ),
+      },
       responses: {
         200: jsonResponse(transcriptionResponse, "Распознанная речь"),
         ...readResponses,
@@ -324,7 +340,15 @@ export function registerNarrationRoutes(api: OpenAPIHono) {
       if (!project) return c.json({ message: "Откройте проект заново." }, 404);
       try {
         const { mode, allowRecognition } = c.req.valid("json");
-        return c.json(await transcribeNarration(project.folder, mode, Boolean(allowRecognition), c.req.raw.signal), 200);
+        return c.json(
+          await transcribeNarration(
+            project.folder,
+            mode,
+            Boolean(allowRecognition),
+            c.req.raw.signal,
+          ),
+          200,
+        );
       } catch (error) {
         return c.json(
           { message: error instanceof Error ? error.message : "Не удалось распознать речь." },

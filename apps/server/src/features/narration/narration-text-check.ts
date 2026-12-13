@@ -32,7 +32,11 @@ export function narrationDiscrepancies(parts: ScriptPart[], words: TimedWord[]) 
     const fragmentId = written?.fragmentId ?? expected[script - 1]?.fragmentId;
     if (written && spoken && /^\d+$/.test(written.token) && /^\d+$/.test(spoken.token)) {
       discrepancies.push({
-        kind: "number", start: spoken.start, expected: written.token, actual: spoken.token, fragmentId,
+        kind: "number",
+        start: spoken.start,
+        expected: written.token,
+        actual: spoken.token,
+        fragmentId,
       });
       script++;
       audio++;
@@ -43,12 +47,22 @@ export function narrationDiscrepancies(parts: ScriptPart[], words: TimedWord[]) 
     const upcomingScript = expected.slice(script + 1, script + lookAhead + 1);
     const heardLater = upcomingSpeech.findIndex(({ token }) => token === written?.token);
     const writtenLater = upcomingScript.findIndex(({ token }) => token === spoken?.token);
-    const repeated = spoken && expected
-      .slice(Math.max(0, script - lookAhead), script)
-      .some(({ token }) => token === spoken.token);
-    if (spoken && (repeated || !written || (heardLater >= 0 && (writtenLater < 0 || heardLater < writtenLater)))) {
+    const repeated =
+      spoken &&
+      expected
+        .slice(Math.max(0, script - lookAhead), script)
+        .some(({ token }) => token === spoken.token);
+    if (
+      spoken &&
+      (repeated || !written || (heardLater >= 0 && (writtenLater < 0 || heardLater < writtenLater)))
+    ) {
       if (repeated) {
-        discrepancies.push({ kind: "repeated", start: spoken.start, actual: spoken.token, fragmentId });
+        discrepancies.push({
+          kind: "repeated",
+          start: spoken.start,
+          actual: spoken.token,
+          fragmentId,
+        });
       }
       audio++;
       continue;
