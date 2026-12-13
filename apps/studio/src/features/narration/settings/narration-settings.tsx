@@ -10,7 +10,7 @@ import { useVoiceSettings, type VariantEditor } from "./use-voice-settings";
 export function NarrationSettings({ variant }: { variant?: VariantEditor }) {
   const settings = useVoiceSettings(variant);
   const { error } = settings;
-  if (settings.retry)
+  if (settings.status === "loading")
     return error ? (
       <div className="space-y-2">
         <p role="alert" className="text-sm text-danger">

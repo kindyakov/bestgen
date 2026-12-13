@@ -55,6 +55,7 @@ export function useVoiceSettings(variant?: VariantEditor) {
 
   if (!settings)
     return {
+      status: "loading" as const,
       error,
       retry() {
         setError("");
@@ -189,6 +190,7 @@ export function useVoiceSettings(variant?: VariantEditor) {
   }
 
   return {
+    status: "ready" as const,
     error,
     providers,
     selectedProvider,
