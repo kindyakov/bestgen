@@ -22,7 +22,8 @@
     "dev": "bun scripts/dev.ts"
   },
   "dependencies": {
-    "@bestgen/child-env": "workspace:*"
+    "@bestgen/child-env": "workspace:*",
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",

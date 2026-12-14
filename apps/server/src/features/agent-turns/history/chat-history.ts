@@ -59,6 +59,7 @@ export function chatHistoryUpdate(chat: ChatState, since: string) {
     if (addedAt > version) changes.push({ index, entry });
     else if (changedAt > version && "kind" in entry && entry.kind === "tool")
       changes.push({ index, status: entry.status, result: entry.result });
+    else if (changedAt > version) changes.push({ index, entry });
   }
   return { cursor, changes };
 }

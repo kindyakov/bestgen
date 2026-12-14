@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { InteractiveSession } from "@bestgen/interactive-chat/message";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { locateEditableScene } from "@bestgen/hyperframes/editing";
@@ -15,10 +16,11 @@ import { openProject, openSavedProject } from "../../projects/project.service";
 import { turnTranscript } from "./turn-transcript";
 import { trackAppendedMessages } from "../history/chat-history";
 import { startAgentVoice } from "../narration/bridge";
+import { startAgentUi } from "../interactive/agent-ui";
 import { startAgentMotion } from "../motion/agent-motion";
 import { applyCodexSettings } from "../session/codex-catalog";
 import { prepareSession } from "../session/prepare-session";
-import { contextReading, type Engine } from "../session/chat-session";
+import { contextReading, sameInteractiveSession, type Engine } from "../session/chat-session";
 import { beginTurnEdit } from "../edits/turn-edit";
 import { attachRequest, finishRemoteWork, updateQuestion, turnIdleMs } from "./request-control";
 import { turnPrompt } from "./turn-prompt";
@@ -68,6 +70,7 @@ export async function runAgent(
   chat: Chat,
   text: string,
   options: SendOptions,
+  expectedSession?: InteractiveSession,
 ) {
   const workspace = agentWorkspace(id, engine);
   const operation = options.operation ?? (options.render ? "narrate-and-export" : "edit");
@@ -90,7 +93,7 @@ export async function runAgent(
   }
   await edit.prepareWorkspace();
   const { client, session, previous, chosenModel, model, reasoningEffort, attachmentIds } =
-    await prepareSession(id, engine, workspace, chat, options);
+    await prepareSession(id, engine, workspace, chat, options, expectedSession);
   const editIdentity = { engine, id: turn };
   const voice = voiceEnabled
     ? await startAgentVoice(workspace, turn, undefined, folder, {
@@ -102,6 +105,21 @@ export async function runAgent(
     operation === "edit" || narrate
       ? await startAgentMotion(workspace, turn, options.scene?.id).catch(async (error: unknown) => {
           await voice?.close();
+          throw error;
+        })
+      : undefined;
+  const ui =
+    engine === "codex" && operation === "edit" && !options.scene
+      ? await startAgentUi(
+          workspace,
+          turn,
+          {
+            sessionId: session.id,
+            conversation: session.conversation ?? 1,
+          },
+          chat,
+        ).catch(async (error: unknown) => {
+          await Promise.all([voice?.close(), motion?.close()]);
           throw error;
         })
       : undefined;
@@ -120,6 +138,7 @@ export async function runAgent(
   const stop = () => {
     publication.abort(new Error("Запрос остановлен. Правки в проект не применены."));
     voice?.cancel();
+    ui?.cancel();
   };
 
   await new Promise<void>((resolve, reject) => {
@@ -162,6 +181,7 @@ export async function runAgent(
       exportVideo,
       voice,
       motion,
+      ui,
       options,
       text,
     });
@@ -225,9 +245,15 @@ export async function runAgent(
         );
       }
     });
-    handle.on("attached", () => {
+    handle.on("attached", ({ session: attached }) => {
       // A restored WorkerDeck session can open its socket before it accepts commands.
       if (completed || sentAt !== undefined) return;
+      if (expectedSession && !sameInteractiveSession(attached, expectedSession)) {
+        finish(
+          new Error("Контекст карточки изменился до отправки. Продолжите обсуждение текстом."),
+        );
+        return;
+      }
       if (engine === "codex" && previous) {
         applyCodexSettings(handle, model, reasoningEffort);
       }
@@ -243,7 +269,7 @@ export async function runAgent(
       questions.pending.clear();
       updateQuestion(chat, questions);
     }
-    await Promise.all([voice?.close(), motion?.close()]);
+    await Promise.all([voice?.close(), motion?.close(), ui?.close()]);
   });
 
   publication.signal.throwIfAborted();

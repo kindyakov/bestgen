@@ -220,6 +220,10 @@ export function Conversation({
         key={path}
         chat={transcript}
         chatPath={path}
+        interactiveDisabled={Boolean(offline || running || sending || !data?.available)}
+        onInteractiveReply={async (reply) => {
+          await submit(reply, "interactive");
+        }}
         project={project}
         onOpenDocument={onOpenDocument}
         onOpenAudio={setAudio}

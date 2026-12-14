@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
+import type { InteractiveRequest } from "@bestgen/interactive-chat/message";
 import { workerDeck } from "@bestgen/workerdeck";
 import { clearCodexContext } from "@bestgen/workerdeck/codex-interactions";
 import type { ChatAttachment, ChatState as Chat } from "@bestgen/workerdeck/chat";
 import { chatFileKind, chatFileTypes } from "@bestgen/workerdeck/attachments";
 import { errorKind, logger } from "@bestgen/logging";
 import { findProject, openSavedProject, tryLockProject } from "../projects/project.service";
-import { trackAppendedMessages } from "./history/chat-history";
+import { trackAppendedMessages, trackChangedMessages } from "./history/chat-history";
 import { readChatImage, saveChatAttachments } from "./history/chat-images";
 import { chatSkills } from "./session/chat-skills";
 import {
@@ -24,8 +25,15 @@ import {
 export { persistChat } from "./history/chat-storage";
 import { readTurnId } from "./edits/turn-receipt";
 import { restoreTurnEdit } from "./edits/turn-edit";
-import { agentSession, contextReading, reconcileTurn, type Engine } from "./session/chat-session";
+import {
+  agentSession,
+  contextReading,
+  reconcileTurn,
+  sameInteractiveSession,
+  type Engine,
+} from "./session/chat-session";
 export type { Engine } from "./session/chat-session";
+import { prepareInteractiveReply } from "./interactive/reply";
 import { runAgent, type SendOptions } from "./execution/run-agent";
 import * as controls from "./execution/request-control";
 export type { SendOptions } from "./execution/run-agent";
@@ -98,7 +106,17 @@ export async function readChat(id: string, engine: Engine): Promise<Chat> {
     : reconcileCompaction(loaded, id, engine);
 }
 
-export async function sendChat(id: string, engine: Engine, text: string, options: SendOptions) {
+export function sendInteractiveChat(id: string, engine: Engine, request: InteractiveRequest) {
+  return sendChat(id, engine, "", {}, request);
+}
+
+export async function sendChat(
+  id: string,
+  engine: Engine,
+  text: string,
+  options: SendOptions,
+  interactive?: InteractiveRequest,
+) {
   if (
     options.scene &&
     ((options.operation && options.operation !== "edit") || options.render || options.publish)
@@ -110,9 +128,21 @@ export async function sendChat(id: string, engine: Engine, text: string, options
   if (!unlock) throw new Error("Предыдущая правка проекта ещё выполняется.");
   let chat: Chat;
   let attachments: ChatAttachment[] | undefined;
+  let reply: ReturnType<typeof prepareInteractiveReply> | undefined;
   try {
     chat = await readChat(id, engine);
     if (chat.running) throw new Error("Предыдущая правка проекта ещё выполняется.");
+    if (interactive) {
+      if (engine !== "codex") throw new Error("Интерактивные сообщения доступны с Codex.");
+      reply = prepareInteractiveReply(chat, interactive);
+      const client = await workerDeck();
+      const session = agentSession(await client.listSessions(), id, engine);
+      if (!sameInteractiveSession(session, reply.session))
+        throw new Error("Контекст карточки изменился. Продолжите обсуждение текстом.");
+      if (session?.status !== "idle" && session?.status !== "parked")
+        throw new Error("Дождитесь завершения активного запроса Codex.");
+      text = reply.text;
+    }
     if (options.messageId) {
       if (acceptedCompaction(chat, options.messageId))
         throw new Error("Идентификатор сообщения уже использован для другого запроса.");
@@ -139,12 +169,14 @@ export async function sendChat(id: string, engine: Engine, text: string, options
     text,
     attachments,
   };
+  const messages = [...chat.messages, author];
+  if (reply) messages[reply.index] = reply.entry;
   try {
     await persistChat(
       id,
       engine,
-      { ...chat, issue: undefined, exportId: undefined, messages: [...chat.messages, author] },
-      { pendingTurn: turn },
+      { ...chat, issue: undefined, exportId: undefined, messages },
+      { pendingTurn: turn, durable: Boolean(reply) },
     );
   } catch (error) {
     unlock();
@@ -154,7 +186,8 @@ export async function sendChat(id: string, engine: Engine, text: string, options
   chat.issue = undefined;
   chat.exportId = undefined;
   const previousLength = chat.messages.length;
-  chat.messages.push(author);
+  chat.messages = messages;
+  if (reply) trackChangedMessages(chat, [reply.index]);
   trackAppendedMessages(chat, previousLength);
   chats.set(key(id, engine), chat);
   const operationLog = log.child({ projectId: id, engine });
@@ -168,7 +201,7 @@ export async function sendChat(id: string, engine: Engine, text: string, options
   const started = performance.now();
   void (async () => {
     try {
-      await runAgent(id, engine, turn, project.folder, chat, text, options);
+      await runAgent(id, engine, turn, project.folder, chat, text, options, reply?.session);
       operationLog.info({ durationMs: Math.round(performance.now() - started) }, "turn.completed");
     } catch (error) {
       chat.issue = error instanceof Error ? error.message : "Сбой агента.";

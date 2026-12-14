@@ -15,6 +15,7 @@ type Turn = {
   workspace: string;
   prompt: string;
   conversation: number;
+  sessionId: string;
   interrupted: Promise<void>;
   ask(request: { id: string; input: object; expiresAt?: number }): Promise<unknown>;
   emit(event: { type: string; [key: string]: unknown }): void;
@@ -165,6 +166,7 @@ export async function chatFixture(provider?: Provider) {
             workspace,
             prompt,
             conversation: socket.data.session.conversation,
+            sessionId: session.id,
             interrupted: interrupted.promise,
             emit,
             async ask(request) {
@@ -307,6 +309,7 @@ export async function chatFixture(provider?: Provider) {
       sessionsAvailable = value;
     },
     request,
+    fetch: (path: string, init?: RequestInit) => fetch(base + path, init),
     open,
     chat,
     waitFor,
@@ -318,6 +321,9 @@ export async function chatFixture(provider?: Provider) {
     },
     setClearRefusal(value?: string) {
       clearRefusal = value;
+    },
+    onNextTurn(run: TurnAction) {
+      action = run;
     },
     async send(text: string, run: TurnAction) {
       action = run;

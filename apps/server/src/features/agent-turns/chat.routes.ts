@@ -17,12 +17,14 @@ import {
   interruptChat,
   readChat,
   sendChat,
+  sendInteractiveChat,
   undoTurn,
 } from "./chat.service";
 import {
   compact,
   engineSchema,
   imageParams,
+  interactiveAnswer,
   permission,
   questionAnswer,
   registerChatContract,
@@ -59,6 +61,13 @@ export function registerChatRoutes(api: OpenAPIHono) {
       maxSize: chatUploadSize + 1024 * 1024,
       onError: (c) =>
         c.json({ message: "Вложения должны занимать не больше 20 МБ суммарно." }, 413),
+    }),
+  );
+  api.use(
+    "/projects/:id/chat/:engine/interactive",
+    bodyLimit({
+      maxSize: 64 * 1024,
+      onError: (c) => c.json({ message: "Ответ на карточку слишком большой." }, 413),
     }),
   );
   api.get("/projects/:id/chat/:engine/options", async (c) => {
@@ -135,6 +144,16 @@ export function registerChatRoutes(api: OpenAPIHono) {
         return c.json({ ...status, ...history }, 202);
       }
       const body = await c.req.json();
+      if (action === "interactive") {
+        const request = interactiveAnswer.parse(body);
+        const issue = await chatAgentIssue(engine.data);
+        if (issue) return c.json({ message: issue }, 409);
+        const chat = await sendInteractiveChat(id, engine.data, request);
+        const since = c.req.query("since");
+        if (since === undefined) return c.json({ ...chat, available: true }, 202);
+        const { status, history } = chatPollState(chat, true, since);
+        return c.json({ ...status, ...history }, 202);
+      }
       if (action === "compact") {
         const { messageId } = compact.parse(body);
         const chat = await compactChatContext(id, engine.data, messageId);

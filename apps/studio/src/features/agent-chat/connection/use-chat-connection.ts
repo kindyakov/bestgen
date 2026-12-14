@@ -108,7 +108,7 @@ export function useChatConnection(
     };
   }, [path, folder, onUpdated, onStartupPart, retry, attempt, accept]);
 
-  async function submit(body: object, operation: "send" | "compact" = "send") {
+  async function submit(body: object, operation: "send" | "compact" | "interactive" = "send") {
     if (offline) throw new Error("Дождитесь восстановления связи. Черновик сохранён.");
     const query = new URLSearchParams({ since: latest.current.cursor });
     pending.current = true;
