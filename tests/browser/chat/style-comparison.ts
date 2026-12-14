@@ -111,22 +111,11 @@ export async function checkStyleComparison(studio: Studio) {
         await page.keyboard.up("Control");
         await page.keyboard.type("#4a80ff");
         await page.keyboard.press("Enter");
-        const material = `${modal} [role="combobox"][aria-label="Изображение"]`;
-        await page.locator(material).click();
-        await page
-          .waitForSelector('[role="option"]', { visible: true, timeout: 3000 })
-          .catch(async (cause: unknown) => {
-            const controls = await page.$$eval(
-              `${material}, [data-slot="select-content"]`,
-              (elements) => elements.map((element) => element.outerHTML),
-            );
-            throw new Error(JSON.stringify(controls), { cause });
-          });
-        const choice = await page.$$eval('[role="option"]', (options) =>
-          options.map((option) => option.textContent?.trim()),
-        );
-        assert.ok(choice.includes("Вариант · assets/reference.webp"), JSON.stringify(choice));
-        await page.locator("::-p-text(Вариант · assets/reference.webp)").click();
+        const material = `${modal} select[aria-label="Изображение"]`;
+        await page.waitForSelector(`${material} option[value="p:assets/reference.webp"]`);
+        assert.deepEqual(await page.select(material, "p:assets/reference.webp"), [
+          "p:assets/reference.webp",
+        ]);
         await page.waitForSelector(`${modal} img[src^="blob:"]`, { visible: true });
         assert.match(
           await page.$eval(modal, (dialog) => dialog.textContent ?? ""),
@@ -139,7 +128,7 @@ export async function checkStyleComparison(studio: Studio) {
         );
         if (evidence)
           await page.screenshot({
-            path: join(evidence, "a2ui-style-comparison.png") as `${string}.png`,
+            path: join(evidence, "a2ui-style-settings.png") as `${string}.png`,
           });
 
         await page.locator('[aria-label="Закрыть интерактивное сообщение"]').click();
@@ -151,13 +140,23 @@ export async function checkStyleComparison(studio: Studio) {
           surface,
         );
         await page.locator('[aria-label="Развернуть чат"]').click();
-        await page.locator(`${surface} ::-p-aria([name="Отправить выбор"][role="button"])`).click();
+        const request = page.waitForResponse(
+          (response) =>
+            response.url().includes(`${chat}/interactive?`) &&
+            response.request().method() === "POST",
+        );
+        await page
+          .locator(`${surface} button[data-agent-confirm^="Продолжи с выбранной концепцией."]`)
+          .click();
+        const result = await request;
+        assert.equal(result.status(), 202, await result.text());
+        const completed = await fixture.waitForIdle();
+        assert.equal(replies, 1, JSON.stringify(completed.messages.slice(-3)));
         await page.waitForFunction(() =>
           document
             .querySelector('[role="log"]')
             ?.textContent?.includes("Получил оформление и пожелание."),
         );
-        assert.equal(replies, 1);
       },
       {
         freshFolder: fixture.folder,

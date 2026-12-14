@@ -108,6 +108,7 @@ export function InteractiveStand() {
               .map((item) => (
                 <button
                   key={item.name}
+                  data-stand-example={item.name}
                   onClick={() => {
                     setSource(item.source);
                     void compile(item.source);

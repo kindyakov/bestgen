@@ -12,7 +12,6 @@ import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Paintbrush } from "lucide-react";
 import { useContext, useId } from "react";
 import { ActionButton } from "@/shared/ui/action-button";
-import { StudioSelect } from "@/shared/ui/studio-select";
 import { StyleBeforeAfter, StyleMedia } from "./style-media";
 import { SurfaceInteraction, useChoiceValues } from "./surface-interaction";
 
@@ -68,6 +67,7 @@ export const styleImplementations = {
     const { disabled, readOnly, assets, assetIssue, responseAssetLabel, selectedAssetImage } =
       useContext(SurfaceInteraction);
     const model = context.dataContext.dataModel;
+    const id = useId();
     const value = useSignalValue(model.getSignal<string>(assetPath)) ?? "";
     const options = [
       { value: "", label: "Без материала" },
@@ -78,19 +78,26 @@ export const styleImplementations = {
     ];
     return (
       <Field className="grid min-w-0 gap-1.5">
-        <FieldLabel className="text-xs font-semibold text-subtle">{props.label}</FieldLabel>
+        <FieldLabel htmlFor={id} className="text-xs font-semibold text-subtle">
+          {props.label}
+        </FieldLabel>
         {readOnly ? (
           <p>{responseAssetLabel ?? "Без материала"}</p>
         ) : (
-          <StudioSelect
-            label={props.label}
+          <select
+            id={id}
+            aria-label={props.label}
             value={value}
-            onChange={(next) => model.set(assetPath, next)}
+            onChange={(event) => model.set(assetPath, event.currentTarget.value)}
             disabled={disabled || assets === undefined}
-            virtualFocus
-            options={options}
-            className="w-full min-w-0"
-          />
+            className="min-h-9 w-full min-w-0 rounded-md border border-edge bg-raised px-3 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50"
+          >
+            {options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         )}
         {selectedAssetImage && (
           <img

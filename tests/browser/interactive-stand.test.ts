@@ -48,13 +48,17 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
         "BeforeAfter",
       ]) {
         await page.select("select", component);
-        await page.locator('::-p-aria([name="Сравнение трёх концепций"][role="button"])').wait();
+        await page.waitForSelector('button[data-stand-example="Сравнение трёх концепций"]', {
+          timeout: 3000,
+        });
       }
-      await page.locator('::-p-aria([name="Сравнение трёх концепций"][role="button"])').click();
-      await page.waitForSelector('iframe[title="Атлас"][sandbox=""]');
-      await page.waitForSelector('[aria-label="Изображение"]');
-      await page.waitForSelector('input[aria-label="Акцент, HEX"]');
-      await page.waitForSelector('[aria-label="Сравнение титров"][role="slider"]');
+      await page.click('button[data-stand-example="Сравнение трёх концепций"]');
+      await page.waitForSelector('iframe[title="Атлас"][sandbox=""]', { timeout: 5000 });
+      await page.waitForSelector('select[aria-label="Изображение"]', { timeout: 3000 });
+      await page.waitForSelector('input[aria-label="Акцент, HEX"]', { timeout: 3000 });
+      await page.waitForSelector('[aria-label="Сравнение титров"][role="slider"]', {
+        timeout: 3000,
+      });
       const editor = await page.$(
         'textarea[aria-label="\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 A2UI"]',
       );

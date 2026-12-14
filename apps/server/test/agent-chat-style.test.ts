@@ -90,6 +90,13 @@ test("concept previews are preserved at publication and unavailable or foreign f
       );
       assert.equal(forbidden.status, 1, forbidden.output);
       assert.match(forbidden.output, /внутри варианта/);
+      const misleading = await publishCard(
+        workspace,
+        prompt,
+        styleComparison.replace('Event("submit"', 'Event("apply_style"'),
+      );
+      assert.equal(misleading.status, 1, misleading.output);
+      assert.match(misleading.output, /Для применения стиля используй ApplyStyle/);
       await Bun.write(
         join(workspace, "assets/atlas.html"),
         '<p>Снимок Атласа</p><script>window.effect = true</script><img src="reference.webp">',
