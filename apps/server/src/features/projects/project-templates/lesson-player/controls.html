@@ -2,6 +2,13 @@
 #lesson .lesson-slide[data-hidden]{display:none!important}
 #lesson .lesson-slide.lp-selected{pointer-events:auto!important;display:block!important;visibility:visible!important;opacity:1!important}
 #lesson [data-control]{cursor:pointer}
+#lesson [role=progressbar]::before{transition:none}
+#lesson .bm-fx-badge,#lesson .bm-fx-listen svg{transition:none}
+#lesson [data-player-tile] [role=status]{width:204px}
+#lesson [data-player-tile] .backdrop-blur-sm{backdrop-filter:none;-webkit-backdrop-filter:none}
+#lesson [data-lesson-player-viewport=desktop] [data-player-tile] .bm-stage{scale:.88;transform-origin:0 0;left:6%;top:6%}
+#lesson .lp-modes{position:relative;display:flex;flex-direction:column;gap:inherit;flex:1;min-height:0;overflow:clip}
+#lesson .lp-modes .lp-chat{position:absolute;inset:0}
 #lesson [data-control][data-hit],#lesson [data-lesson-hit]{filter:brightness(.86);translate:0 2px;box-shadow:0 0 0 4px #365df242}
 #lesson .lp-chat{display:flex;flex-direction:column;flex:1;min-height:0;gap:12px;background:white;border-radius:22px;padding:12px;color:#152246}
 #lesson .lp-chat[hidden],#lesson .lp-panel[hidden],#lesson .lp-off{display:none!important}
@@ -37,6 +44,11 @@
   const aside = shell.querySelector("aside");
   const voice = aside.querySelectorAll("[data-lesson-voice]");
   const chat = aside.querySelector("[data-lesson-chat]");
+  const modes = document.createElement("div");
+  modes.className = "lp-modes";
+  voice[0].before(modes);
+  modes.append(...voice, chat);
+  for (const node of voice) node.hidden = false;
   chat.className = "lp-chat";
   chat.innerHTML =
     '<div class="lp-thread" role="log"></div><form><input aria-label="Сообщение Бестичу" placeholder="Напиши Бестичу…" autocomplete="off"><button type="submit" aria-label="Отправить сообщение">↑</button></form>';
@@ -98,6 +110,8 @@
       at: 0,
       paused: false,
       mode: "voice",
+      modeAt: -Infinity,
+      modeFrom: 0,
       open: false,
       cc: true,
       mic: false,
@@ -222,7 +236,9 @@
     mutedBefore.clear();
     manualTransport = false;
   }
+  let liveHitTimer;
   function clearHits() {
+    clearTimeout(liveHitTimer);
     shell.querySelectorAll("[data-hit],[data-lesson-hit]").forEach((el) => {
       delete el.dataset.hit;
       delete el.dataset.lessonHit;
@@ -307,6 +323,43 @@
     }
     panel.hidden = false;
   }
+  const modeDuration = 0.26;
+  let liveModeFrame;
+  function modeMix(progress) {
+    const target = state.mode === "chat" ? 1 : 0;
+    return target + (state.modeFrom - target) * (1 - progress) ** 3;
+  }
+  function paintMode(progress) {
+    const mix = modeMix(progress);
+    chat.style.opacity = String(mix);
+    chat.style.transform = "translateX(" + (1 - mix) * 24 + "px)";
+    chat.hidden = mix === 0 && state.mode !== "chat";
+    for (const node of voice) {
+      node.style.opacity = String(1 - mix);
+      node.style.transform = mix ? "translateX(" + -24 * mix + "px)" : "";
+    }
+  }
+  function switchMode(mode, at, live) {
+    if (state.mode === mode) return;
+    state.modeFrom = liveModeFrame !== undefined
+      ? Number(chat.style.opacity)
+      : modeMix(Math.min(1, (at - state.modeAt) / modeDuration));
+    cancelAnimationFrame(liveModeFrame);
+    liveModeFrame = undefined;
+    state.mode = mode;
+    state.modeAt = at;
+    // A click in a stopped preview has no advancing composition clock.
+    if (live && !window.__player?.isPlaying?.()) {
+      state.modeAt = -Infinity;
+      const start = performance.now();
+      const tick = () => {
+        const progress = Math.min(1, (performance.now() - start) / (modeDuration * 1000));
+        paintMode(progress);
+        liveModeFrame = progress < 1 ? requestAnimationFrame(tick) : undefined;
+      };
+      tick();
+    }
+  }
   function perform({ action, value = "", target = "", at }, live = false) {
     clearHits();
     const index = current(at);
@@ -325,14 +378,14 @@
       case "chat":
       case "ask":
       case "tutor":
-        state.mode = action === "ask" || action === "chat" ? "chat" : "voice";
+        switchMode(action === "ask" || action === "chat" ? "chat" : "voice", at, live);
         state.open = true;
         panel.hidden = true;
         break;
       case "send":
       case "reply":
       case "type":
-        state.mode = "chat";
+        switchMode("chat", at, live);
         state.open = true;
         if (action === "type") input.value = value;
         else {
@@ -473,6 +526,7 @@
       if (action !== "slide" || button.dataset.value === value) button.dataset.hit = "";
     if (action === "send") chat.querySelector("button").dataset.lessonHit = "";
     state.hitUntil = at + 0.22;
+    if (live && !window.__player?.isPlaying?.()) liveHitTimer = setTimeout(clearHits, 220);
     shell.dispatchEvent(
       new CustomEvent("lesson-action", { bubbles: true, detail: { action, value, target, at } }),
     );
@@ -512,11 +566,8 @@
       shell.dataset.voiceActive = String(state.mic);
       aside.classList.toggle("lp-open", mobile && state.open);
       if (mobile) aside.hidden = !state.open;
-      for (const node of voice) {
-        node.hidden = state.mode === "chat";
-        node.classList.toggle("lp-off", node.hidden);
-      }
-      chat.hidden = state.mode !== "chat";
+      for (const node of voice) node.inert = state.mode === "chat";
+      chat.inert = state.mode !== "chat";
       for (const mode of ["voice", "chat", "mic", "subtitles", "play"]) {
         const pressed =
           mode === "mic"
@@ -555,9 +606,10 @@
         el.classList.toggle("lp-off", i !== index);
       });
     }
+    if (liveModeFrame === undefined) paintMode(Math.min(1, (time - state.modeAt) / modeDuration));
     window.dispatchEvent(
       new CustomEvent("lesson-frame", {
-        detail: { ...frame, levelAt, expanded: mobile && state.open && state.mode === "voice" },
+        detail: { ...frame, levelAt, expanded: mobile && state.open },
       }),
     );
     if (thread.children.length !== state.count) {
@@ -594,6 +646,10 @@
     }
   }
   function advance(t) {
+    if (liveModeFrame !== undefined && t !== lastTime) {
+      cancelAnimationFrame(liveModeFrame);
+      liveModeFrame = undefined;
+    }
     if (t < lastTime) {
       actions = [...authored, ...manual].sort((a, b) => a.at - b.at);
       rebuild();
