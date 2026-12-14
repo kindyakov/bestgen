@@ -1,0 +1,58 @@
+import { expect, test } from "bun:test";
+import puppeteer from "puppeteer-core";
+test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BROWSER)(
+  "dev stand renders valid card and reports validation errors",
+  async () => {
+    const origin = process.env.BESTGEN_TEST_STUDIO_URL;
+    const executablePath = process.env.BESTGEN_TEST_BROWSER;
+    if (!origin || !executablePath)
+      throw new Error("Set BESTGEN_TEST_STUDIO_URL and BESTGEN_TEST_BROWSER");
+    const browser = await puppeteer.launch({ executablePath, headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.goto(origin + "/dev/interactive", { waitUntil: "networkidle2" });
+      await page.waitForSelector(
+        '[aria-label="\u0418\u043d\u0442\u0435\u0440\u0430\u043a\u0442\u0438\u0432\u043d\u043e\u0435 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435"] [role="radio"]',
+      );
+      await page.click(
+        '[aria-label="\u0418\u043d\u0442\u0435\u0440\u0430\u043a\u0442\u0438\u0432\u043d\u043e\u0435 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435"] [role="radio"]',
+      );
+      await page.type(
+        '[aria-label="\u0418\u043d\u0442\u0435\u0440\u0430\u043a\u0442\u0438\u0432\u043d\u043e\u0435 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435"] textarea',
+        "Demo comment",
+      );
+      await page.click('button[aria-label="Большой диалог"]');
+      expect(
+        await page.$eval(
+          '[role="dialog"] textarea',
+          (input) => (input as HTMLTextAreaElement).value,
+        ),
+      ).toBe("Demo comment");
+      await page.locator('[role="dialog"] button').click();
+      await page.click(
+        '[aria-label="\u0418\u043d\u0442\u0435\u0440\u0430\u043a\u0442\u0438\u0432\u043d\u043e\u0435 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435"] button[data-slot="button"]',
+      );
+      await page.waitForFunction(() => document.body.textContent?.includes("Demo comment"));
+      await page.click(
+        'button[aria-label="\u0421\u0432\u0435\u0442\u043b\u0430\u044f \u0442\u0435\u043c\u0430 \u0441\u0442\u0435\u043d\u0434\u0430"]',
+      );
+      expect(
+        await page.$eval("[data-stand-theme]", (el) => el.getAttribute("data-stand-theme")),
+      ).toBe("light");
+      const editor = await page.$(
+        'textarea[aria-label="\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 A2UI"]',
+      );
+      if (!editor) throw new Error("Missing editor");
+      await editor.click({ clickCount: 3 });
+      await page.keyboard.press("Backspace");
+      await page.keyboard.type("<a2ui>invalid</a2ui>");
+      await page.click(
+        'button[aria-label="\u041f\u0440\u043e\u0432\u0435\u0440\u0438\u0442\u044c \u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0435"]',
+      );
+      await page.waitForSelector('[role="alert"]');
+    } finally {
+      await browser.close();
+    }
+  },
+  30000,
+);

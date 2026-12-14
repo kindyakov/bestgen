@@ -11,6 +11,7 @@ import { registerLibraryRoutes } from "./features/library/library.routes";
 import { registerChatRoutes } from "./features/agent-turns/chat.routes";
 import { registerDesktopUpdateRoutes } from "./features/desktop/desktop-update.routes";
 import { requestLogging } from "./infrastructure/request-logging";
+import { registerInteractiveDevRoute } from "./features/agent-turns/interactive/dev-route";
 
 export const api = new OpenAPIHono();
 api.use("*", requestLogging);
@@ -25,6 +26,8 @@ registerNarrationRoutes(api);
 registerLibraryRoutes(api);
 registerChatRoutes(api);
 registerDesktopUpdateRoutes(api);
+if (process.env.BESTGEN_INTERACTIVE_DEV === "1" && process.env.NODE_ENV !== "production")
+  registerInteractiveDevRoute(api);
 const health = createRoute({
   method: "get",
   path: "/health",
