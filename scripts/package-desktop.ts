@@ -43,6 +43,7 @@ const workspaces = [
   "apps/studio",
   "packages/child-env",
   "packages/hyperframes",
+  "packages/interactive-chat",
   "packages/logging",
   "packages/workerdeck",
 ];

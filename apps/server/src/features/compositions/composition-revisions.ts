@@ -14,7 +14,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { compileLessonMedia } from "@bestgen/hyperframes/editing";
-import { bundleToSingleHtml, seekReadyScript } from "@bestgen/hyperframes/compiler";
+import {
+  anchorSceneAnimations,
+  bundlePreview,
+  seekReadyScript,
+} from "@bestgen/hyperframes/compiler";
 import { logger } from "@bestgen/logging";
 import { isProjectInput } from "../projects/project-files";
 import { fileDigest } from "../../infrastructure/digests";
@@ -185,9 +189,9 @@ export async function publishComposition(
       if (!/\bdata-composition-id\s*=/.test(source)) {
         throw new Error("В index.html отсутствует композиция HyperFrames (data-composition-id).");
       }
-      // The editor and agent compare the exact authored source. Split lesson
-      // sound only in the sibling snapshot shared by the preview and MP4.
-      const compiled = compileLessonMedia(source);
+      // Keep the editable source intact. Apply timing and media transforms
+      // once to the sibling snapshot shared by preview and MP4.
+      const compiled = anchorSceneAnimations(compileLessonMedia(source));
       let renderFolder = folder;
       if (compiled !== source) {
         renderFolder = join(directory, "render");
@@ -199,11 +203,7 @@ export async function publishComposition(
         );
         await writeFile(join(renderFolder, "index.html"), compiled);
       }
-      const html = await bundleToSingleHtml(renderFolder, {
-        runtime: "inline",
-        inlineAssets: true,
-        stampHfIds: true,
-      });
+      const html = await bundlePreview(renderFolder);
       bundleMs = Math.round(performance.now() - bundlingAt);
       entry = cache.get(identity);
       if (!entry) {

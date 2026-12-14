@@ -1,3 +1,9 @@
+import { motionDirections } from "@bestgen/interactive-chat/animation";
+import {
+  hexPattern,
+  maxCommentLength,
+  maxInteractiveReplyLength,
+} from "@bestgen/interactive-chat/catalog";
 import { z, type OpenAPIHono } from "@hono/zod-openapi";
 import { chatFileLimit } from "@bestgen/workerdeck/attachments";
 import { binary, jsonBody, jsonResponse, problem } from "../../../infrastructure/openapi";
@@ -25,6 +31,85 @@ export const send = z.object({
     })
     .optional(),
 });
+import { maxSceneCommentLength, maxSceneIdLength } from "@bestgen/interactive-chat/storyboard";
+
+const choiceValues = z
+  .strictObject({
+    choice: z.string().regex(/^[A-Za-z0-9_-]{0,80}$/),
+    comment: z.string().max(maxCommentLength),
+    color: z.string().regex(hexPattern).optional(),
+    asset: z.string().max(512).optional(),
+  })
+  .openapi("InteractiveChoiceValues");
+const animationValues = z
+  .strictObject({
+    duration: z.number(),
+    direction: z.enum(motionDirections),
+    smooth: z.boolean(),
+  })
+  .openapi("InteractiveAnimationValues");
+const reviewValues = z
+  .strictObject({
+    approved: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,79}$/), z.boolean()),
+  })
+  .openapi("InteractiveReviewValues");
+const storyboardValues = z
+  .strictObject({
+    sceneId: z.string().min(1).max(maxSceneIdLength),
+    comment: z.string().max(maxSceneCommentLength),
+  })
+  .openapi("InteractiveStoryboardValues");
+const interactiveValues = z.union([choiceValues, animationValues, reviewValues, storyboardValues]);
+export const interactiveAnswer = z.strictObject({
+  messageId: z.uuid(),
+  action: z.string().min(1).max(100),
+  values: interactiveValues,
+  libraryFolder: z.string().min(1).max(2048).optional(),
+  shownText: z.string().max(maxInteractiveReplyLength).optional(),
+  submissionId: z.uuid().optional(),
+});
+export const cancelInteractiveAnswer = z.strictObject({
+  messageId: z.uuid(),
+  deliveryId: z.uuid(),
+});
+export const closeInteractiveMessage = z.strictObject({ messageId: z.uuid() });
+const interactiveSession = z.object({
+  sessionId: z.string(),
+  conversation: z.number().int().positive(),
+});
+const interactiveMessage = z
+  .object({
+    surfaceId: z.string(),
+    closed: z.boolean().optional(),
+    delivery: z
+      .object({
+        id: z.uuid(),
+        status: z.enum(["queued", "sending", "unknown", "failed"]),
+        text: z.string(),
+      })
+      .optional(),
+    session: interactiveSession,
+    originSession: interactiveSession.optional(),
+    messages: z.array(z.record(z.string(), z.unknown())).openapi({
+      description: "Сообщения от агента к рендереру по протоколу A2UI v1.0.",
+    }),
+    response: interactiveValues.optional(),
+    responseAction: z.string().optional(),
+    responseAssetLabel: z.string().optional(),
+    scenes: z
+      .array(z.object({ id: z.string(), name: z.string(), position: z.number().int().positive() }))
+      .optional(),
+    snapshots: z
+      .record(
+        z.string(),
+        z.union([
+          z.object({ mediaId: z.string(), kind: z.enum(["image", "html", "audio"]) }),
+          z.object({ unavailable: z.literal(true) }),
+        ]),
+      )
+      .optional(),
+  })
+  .openapi("InteractiveChatMessage");
 export const permission = z.object({ permission: z.string(), allow: z.boolean() });
 export const questionAnswer = z.object({
   requestId: z.string().min(1),
@@ -56,6 +141,7 @@ const chatState = z.object({
         turn: z.string().optional(),
         createdAt: z.number().optional(),
         attachmentNames: z.array(z.string()).optional(),
+        interactive: interactiveMessage.optional(),
         attachments: z
           .array(z.object({ name: z.string(), imageId: z.string().optional() }))
           .optional(),
@@ -266,6 +352,35 @@ export function registerChatContract(api: OpenAPIHono) {
     responses: {
       ...failures,
       202: jsonResponse(z.union([chatPoll, chatState]), "Сжатие контекста Codex запущено"),
+    },
+  });
+  api.openAPIRegistry.registerPath({
+    method: "post",
+    path: "/projects/{id}/chat/{engine}/interactive",
+    request: { params, query: historyQuery, body: jsonBody(interactiveAnswer) },
+    responses: {
+      ...failures,
+      202: jsonResponse(z.union([chatPoll, chatState]), "Ответ на карточку принят"),
+      409: problem("Требуется установка агента или вход"),
+      413: problem("Превышен допустимый размер ответа"),
+    },
+  });
+  api.openAPIRegistry.registerPath({
+    method: "post",
+    path: "/projects/{id}/chat/{engine}/interactive-cancel",
+    request: { params, query: historyQuery, body: jsonBody(cancelInteractiveAnswer) },
+    responses: {
+      ...failures,
+      202: jsonResponse(z.union([chatPoll, chatState]), "Поручение удалено из очереди"),
+    },
+  });
+  api.openAPIRegistry.registerPath({
+    method: "post",
+    path: "/projects/{id}/chat/{engine}/interactive-close",
+    request: { params, query: historyQuery, body: jsonBody(closeInteractiveMessage) },
+    responses: {
+      ...failures,
+      202: jsonResponse(z.union([chatPoll, chatState]), "Карточка закрыта"),
     },
   });
   api.openAPIRegistry.registerPath({

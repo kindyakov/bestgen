@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Studio } from "../fixtures/studio";
-import { loader, transcript } from "../fixtures/selectors";
+import { waitForStudioReady, transcript } from "../fixtures/selectors";
 import { idleChat } from "../fixtures/requests";
 
 const composer = '[data-slot="composer"] [contenteditable="true"]';
@@ -14,7 +14,7 @@ export async function checkChatWorkspace({ check, origin }: Studio) {
     async (page) => {
       await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
       await page.goto(origin, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudioReady(page);
       await page.waitForSelector(transcript, { visible: true });
       await page.waitForSelector(composer, { visible: true });
       const timeline = ".bestgen-timeline";
@@ -62,7 +62,7 @@ export async function checkChatWorkspace({ check, origin }: Studio) {
     "Chat expands in place and opens each project document",
     async (page) => {
       await page.goto(origin, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudioReady(page);
       await page.locator(composer).fill("Черновик для правки");
       const expand = 'button[aria-label="Развернуть чат"]';
       const menu = 'button[aria-label="Документы ролика"]';
@@ -141,7 +141,7 @@ export async function checkChatWorkspace({ check, origin }: Studio) {
       assert.equal(await page.$eval(composer, (el) => el.textContent), "Черновик для правки");
       assert.equal(await page.$(widthMenu), null);
       await page.reload({ waitUntil: "domcontentloaded" });
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudioReady(page);
       await page.locator(expand).click();
       await page.waitForSelector(widthMenu);
       assert.deepEqual(await measure(), [768, 768]);

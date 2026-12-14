@@ -1,3 +1,5 @@
+import type { InteractiveMessage } from "@bestgen/interactive-chat/message";
+
 export type TurnEvent = import("@workerdeck/client").SessionHandleEvents["event"];
 
 export type ChatAttachment = { name: string; imageId?: string };
@@ -12,6 +14,7 @@ export type ChatMessage = {
   createdAt?: number;
   attachmentNames?: string[];
   attachments?: ChatAttachment[];
+  interactive?: InteractiveMessage;
 };
 
 export type ChatQuestion = {

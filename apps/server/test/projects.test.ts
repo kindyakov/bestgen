@@ -751,9 +751,10 @@ test("changing a dependency publishes a new immutable preview revision", async (
       [after, "blue"],
     ]) {
       const path = result.previewUrl.replace("/api/bestgen", "");
-      expect(await (await api.request(path.replace("index.html", "scene.css"))).text()).toContain(
-        color,
-      );
+      expect((await api.request(path)).headers.get("Cache-Control")).toBe("no-store");
+      const styleResponse = await api.request(path.replace("index.html", "scene.css"));
+      expect(styleResponse.headers.get("Cache-Control")).toContain("immutable");
+      expect(await styleResponse.text()).toContain(color);
     }
   } finally {
     await rm(folder, { recursive: true, force: true });

@@ -13,6 +13,10 @@ export async function checkLessonPlayback(page: Page) {
         "</main>",
         `<div hidden data-lesson-action="chat" data-start="oops"></div>
       <div hidden data-lesson-action="speaker" data-start="1" data-value="male"></div>
+      <div hidden data-mascot-state="speaking" data-start="0.4" data-duration="0.4"></div>
+      <div hidden data-lesson-action="chat" data-start="1.2"></div>
+      <div hidden data-lesson-action="voice" data-start="1.6"></div>
+      <div hidden data-lesson-action="close" data-start="1.95"></div>
       <div hidden data-lesson-action="pause" data-start="2"></div>
       <div hidden data-lesson-action="resume" data-start="4"></div>
       <div hidden data-lesson-caption="Первый шаг" data-start="1" data-duration="2"></div>
@@ -36,6 +40,33 @@ export async function checkLessonPlayback(page: Page) {
           document.querySelector(".lp-toast")?.textContent,
         ];
       }, at);
+    const progress = () =>
+      page.$eval("[role=progressbar]", (el) =>
+        Math.round((100 * parseFloat(getComputedStyle(el, "::before").width)) / el.clientWidth),
+      );
+    const rigAt = async (time: number) => {
+      await seek(time);
+      return page.$eval(".bm[data-active=true]", (el) => el.getAttribute("data-rig"));
+    };
+    assert.equal(await rigAt(0.48), "point");
+    assert.equal(await rigAt(0.56), "talk");
+    assert.equal(await rigAt(0.88), "talk");
+    assert.equal(await rigAt(0.98), "point");
+    assert.equal(await rigAt(0.48), "point");
+    await seek(5.5);
+    if (format === "16:9") assert.equal(await progress(), 100);
+    await seek(1.3);
+    if (format === "16:9") assert.equal(await progress(), 50);
+    const opacity = () =>
+      page.$eval("[data-lesson-chat]", (el) => Number(getComputedStyle(el).opacity));
+    const halfway = await opacity();
+    assert.ok(halfway > 0 && halfway < 1);
+    await seek(1.55);
+    assert.equal(await opacity(), 1);
+    await seek(1.3);
+    assert.equal(await opacity(), halfway);
+    await seek(1.7);
+    assert.ok((await opacity()) < 1 && (await opacity()) > 0);
     assert.deepEqual(await seek(3.8), [2, "1/2", "Первый шаг", ""]);
     const skin = () => page.$eval(".bm[data-active=true]", (el) => el.getAttribute("data-skin"));
     assert.equal(await skin(), "blue");
@@ -47,6 +78,16 @@ export async function checkLessonPlayback(page: Page) {
     );
     await seek(0.25);
     assert.equal(await skin(), "pink");
+    if (format === "16:9") {
+      await page.click("aside [data-control=chat][aria-pressed=false]");
+      await page.waitForFunction(() => document.activeElement?.matches(".lp-chat input"));
+      await page.waitForFunction(
+        () => document.querySelector<HTMLElement>(".lp-chat")?.style.opacity === "1",
+      );
+      await page.click("aside [data-control=voice]");
+      await page.waitForFunction(() => document.querySelector<HTMLElement>(".lp-chat")?.hidden);
+      await page.evaluate(() => Reflect.get(window, "bestgenLesson").clear());
+    }
     if (format === "9:16") await page.click("[data-control=tutor]");
     for (const [color, label] of [
       ["blue", "Мужской"],

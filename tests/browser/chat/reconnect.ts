@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Studio } from "../fixtures/studio";
 import { idleChat } from "../fixtures/requests";
-import { loader, transcript } from "../fixtures/selectors";
+import { waitForStudioReady, transcript } from "../fixtures/selectors";
 
 export async function checkChatReconnect({ check, origin }: Studio) {
   let submitted = 0;
@@ -10,7 +10,7 @@ export async function checkChatReconnect({ check, origin }: Studio) {
     "Chat reconciles an accepted message after a lost POST acknowledgement",
     async (page) => {
       await page.goto(origin, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudioReady(page);
       const composer = '[data-slot="composer"] [contenteditable="true"]';
       await page.locator(composer).fill("Запусти монтаж");
       await page.locator('button[aria-label="Отправить"]').click();
@@ -48,7 +48,7 @@ export async function checkChatReconnect({ check, origin }: Studio) {
     async (page) => {
       const composer = '[data-slot="composer"] [contenteditable="true"]';
       await page.goto(origin, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudioReady(page);
       await page.locator(composer).fill("Следующий вопрос");
       assert.equal(await page.$eval(composer, (el) => el.textContent), "Следующий вопрос");
       phase = "offline";

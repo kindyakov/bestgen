@@ -1,5 +1,6 @@
 "use client";
 
+import type { InteractiveRequest } from "@bestgen/interactive-chat/message";
 import type { ChatEntry, ChatMessage, ChatState, ChatSubagent } from "@bestgen/workerdeck/chat";
 import {
   Loader,
@@ -21,6 +22,8 @@ import { SubagentStrip } from "./engine/subagent-strip";
 import { ChatNavigator, ChatReadingActions, ChatSearch } from "./history/chat-history-controls";
 import { ChatAgentResponse, CopyChatMessage } from "./history/chat-message-copy";
 import { useChatReading } from "./history/chat-reading";
+import { InteractiveCard } from "./interactive/interactive-card";
+import { interactiveDraftKey } from "./interactive/card/card-draft";
 
 type ToolEntry = Extract<ChatEntry, { kind: "tool" }>;
 type SummaryEntry = Extract<ChatEntry, { kind: "result" }>;
@@ -129,6 +132,10 @@ function TurnResult({ entry }: { entry: SummaryEntry }) {
 export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
   chat,
   chatPath,
+  interactiveDisabled,
+  onInteractiveReply,
+  onInteractiveCancel,
+  onInteractiveClose,
   project,
   onOpenDocument,
   onOpenAudio,
@@ -136,7 +143,13 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
 }: {
   chat?: ChatState;
   chatPath: string;
-  project: Pick<OpenProject, "previewUrl" | "files">;
+  interactiveDisabled: boolean;
+  onInteractiveReply: (reply: InteractiveRequest) => Promise<void>;
+  onInteractiveCancel: (
+    request: import("@bestgen/interactive-chat/message").CancelInteractiveRequest,
+  ) => Promise<void>;
+  onInteractiveClose: (messageId: string) => Promise<void>;
+  project: Pick<OpenProject, "projectId" | "revision" | "previewUrl" | "files" | "variant">;
   onOpenDocument: (field: BriefField) => void;
   onOpenAudio: (audio: ChatAudio) => void;
   onOpenFile: (file: string) => void;
@@ -220,7 +233,7 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
           onClick={(event) => {
             if (
               event.target instanceof Element &&
-              !event.target.closest("a, button, input, [tabindex]")
+              !event.target.closest("a, button, input, textarea, label, [tabindex]")
             )
               reading.viewport.current?.focus({ preventScroll: true });
           }}
@@ -241,6 +254,33 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
           {rows.map((entry) => {
             if ("tools" in entry) return <ToolRun key={entry.id} tools={entry.tools} />;
             if ("kind" in entry) return <TurnResult key={entry.id} entry={entry} />;
+            if (entry.interactive)
+              return (
+                <div
+                  key={entry.id}
+                  ref={remember(entry.id)}
+                  className="w-full max-w-[56rem] min-w-0"
+                >
+                  <InteractiveCard
+                    id={entry.id}
+                    message={entry.interactive}
+                    disabled={interactiveDisabled}
+                    onReply={onInteractiveReply}
+                    chatPath={chatPath}
+                    project={project}
+                    variantName={project.variant?.name ?? "Основной"}
+                    busy={Boolean(chat?.running)}
+                    onCancel={onInteractiveCancel}
+                    onClose={onInteractiveClose}
+                    draftKey={interactiveDraftKey(
+                      chatPath,
+                      entry.turn,
+                      entry.id,
+                      entry.interactive,
+                    )}
+                  />
+                </div>
+              );
             return (
               <div key={entry.id} ref={remember(entry.id)}>
                 <Message from={entry.role === "author" ? "user" : "assistant"}>

@@ -124,6 +124,7 @@
     pink: { suffix: "-pink", blush: "#ff2a6d" },
   };
   const STAGE_W = 300;
+  const SWAP_MS = 500;
   const STAGE_H = 330;
   const FEET_Y = 306;
   const FIG_H = 286;
@@ -394,7 +395,12 @@
       seed = 1;
       this.rigName = this.baseRig;
       this.rig = RIGS[this.rigName];
+      this.pendingRig = null;
+      this.swapStart = -Infinity;
       this.state = "idle";
+      this.stateStart = -Infinity;
+      this.fxStart = -Infinity;
+      this.previousFx = null;
       this.gesturePose = null;
       this.nextNodAt = 0;
       this.prevInput = 0;
@@ -653,6 +659,11 @@
     }
     setState(state) {
       if (this.state === state) return;
+      this.stateStart = this.clock || -Infinity;
+      if (PROFILES[this.state].fx !== PROFILES[state].fx) {
+        this.previousFx = PROFILES[this.state].fx;
+        this.fxStart = this.stateStart;
+      }
       this.state = state;
       const profile = PROFILES[state];
       if (!profile.gestures) this.gesturePose = null;
@@ -662,6 +673,16 @@
       this.s.sy.kick(-0.25);
     }
     swapRig(name) {
+      if (name === this.pendingRig) return;
+      if (name === this.rigName) {
+        this.pendingRig = null;
+        return;
+      }
+      if (this.clock > 0) {
+        this.pendingRig = name;
+        this.swapStart = this.clock;
+        return;
+      }
       this.rigName = name;
       this.rig = RIGS[name];
     }
@@ -685,8 +706,18 @@
       this.host.dataset.state = this.state;
       this.host.dataset.rig = this.rigName;
       this.figure.setAttribute("aria-label", "Бестич: " + stateLabels[this.state]);
-      for (const [key, badge] of Object.entries(this.fxEls))
-        badge.classList.toggle("is-on", PROFILES[this.state].fx === key);
+      // CSS transitions run on wall time and can freeze at any point during a seek.
+      const age = this.clock - this.fxStart;
+      for (const [key, badge] of Object.entries(this.fxEls)) {
+        const active = PROFILES[this.state].fx === key;
+        const opacity = active ? clamp(age / 180, 0, 1)
+          : key === this.previousFx ? clamp(1 - age / 180, 0, 1) : 0;
+        badge.classList.toggle("is-on", opacity > 0);
+        badge.style.opacity = String(opacity);
+        const p = active ? clamp(age / 320, 0, 1) - 1 : opacity - 1;
+        const scale = 1 + 0.6 * p * p * (2.7 * p + 1.7);
+        badge.style.transform = "scale(" + scale + ") translateY(" + 10 * (1 - opacity) + "px)";
+      }
       this.render();
       for (const animation of this.fx.getAnimations({ subtree: true })) {
         animation.pause();
@@ -699,6 +730,12 @@
       this.inputLevel = state === "user-speaking" ? level : 0;
       this.level = state === "user-speaking" ? 0 : level;
       this.setState(state);
+      // Swap at the bottom of the dip, while the eyes are shut.
+      if (this.pendingRig && this.clock - this.swapStart >= SWAP_MS * 0.26) {
+        this.rigName = this.pendingRig;
+        this.rig = RIGS[this.rigName];
+        this.pendingRig = null;
+      }
       this.update(this.clock, 1 / 60);
       for (const spring of Object.values(this.s)) {
         spring.step(1 / 120);
@@ -899,6 +936,15 @@
         blush,
         limbs,
       };
+      const swap = (now - this.swapStart) / SWAP_MS;
+      if (swap < 1) {
+        const dip = Math.sin(clamp(swap / 0.52, 0, 1) * Math.PI);
+        const up = Math.sin(clamp((swap - 0.4) / 0.6, 0, 1) * Math.PI);
+        ctx.sy += -0.05 * dip + 0.024 * up;
+        ctx.sx += 0.03 * dip - 0.012 * up;
+        ctx.y += 4 * dip - 4 * up;
+        if (swap > 0.1 && swap < 0.42) ctx.blinkL = ctx.blinkR = 1;
+      }
       s.x.target = ctx.x;
       s.y.target = ctx.y;
       s.rot.target = ctx.rot;
@@ -1275,6 +1321,11 @@
         status.dataset.status = engine.state;
         status.dataset.currentState = engine.state;
         label.textContent = "Бестич " + stateLabels[engine.state];
+      }
+      if (label && status.dataset.currentState) {
+        const enter = clamp((engine.clock - engine.stateStart) / 180, 0, 1);
+        label.style.opacity = String(enter);
+        label.style.transform = "translateY(" + 5 * (1 - enter) + "px)";
       }
     }
     window.addEventListener("hf-seek", ({ detail }) => {

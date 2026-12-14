@@ -1,8 +1,9 @@
+import type { InteractiveSession } from "@bestgen/interactive-chat/message";
 import { prepareCodexWorkspace, workerDeck } from "@bestgen/workerdeck";
 import { chatFileKind } from "@bestgen/workerdeck/attachments";
 import type { ChatState } from "@bestgen/workerdeck/chat";
 import { codexCatalog, sessionModel } from "./codex-catalog";
-import { agentSession, contextReading, type Engine } from "./chat-session";
+import { agentSession, contextReading, sameInteractiveSession, type Engine } from "./chat-session";
 
 export async function prepareSession(
   id: string,
@@ -10,11 +11,17 @@ export async function prepareSession(
   workspace: string,
   chat: ChatState,
   options: { model?: string; reasoningEffort?: string | null; files?: File[] },
+  expectedSession?: InteractiveSession | null,
 ) {
   if (engine === "codex") await prepareCodexWorkspace(workspace);
   const client = await workerDeck();
   const sessions = await client.listSessions();
   const previous = agentSession(sessions, id, engine);
+  if (
+    (expectedSession === null && previous) ||
+    (expectedSession && !sameInteractiveSession(previous, expectedSession))
+  )
+    throw new Error("Контекст карточки изменился до отправки. Продолжите обсуждение текстом.");
   const settings =
     options.model || options.reasoningEffort || options.files?.length
       ? (await client.getProfile(engine)).profile

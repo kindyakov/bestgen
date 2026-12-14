@@ -2,15 +2,14 @@ import assert from "node:assert/strict";
 import type { Page } from "puppeteer-core";
 import type { ChatMessage } from "../../../packages/workerdeck/src/chat";
 import { chatImageFixture, idleChat } from "../fixtures/requests";
-import { loader, transcript } from "../fixtures/selectors";
+import { waitForStudioReady, transcript } from "../fixtures/selectors";
 import type { Studio } from "../fixtures/studio";
 import { confirmTemplate } from "../projects/templates";
 
 const search = 'input[aria-label="Поиск по чату"]';
 const navigator = 'button[aria-label="Навигатор запросов"]';
 const find = (label: string) => `button[aria-label="${label}"]`;
-const waitForStudio = (page: Page) =>
-  page.waitForSelector(loader, { hidden: true, timeout: 30_000 });
+const waitForStudio = (page: Page) => waitForStudioReady(page, 30_000);
 const mainHistory = Array.from({ length: 60 }, (_, index): ChatMessage => ({
   id: `message-${index}`,
   role: index % 2 === 0 ? "author" : "agent",

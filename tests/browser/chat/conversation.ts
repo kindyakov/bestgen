@@ -4,7 +4,7 @@ import { holdRequest, idleChat, chatImageFixture } from "../fixtures/requests";
 import type { Studio } from "../fixtures/studio";
 
 import {
-  loader,
+  waitForStudioReady,
   preview,
   play,
   backdrop,
@@ -39,7 +39,7 @@ export async function checkConversation({ check, origin }: Studio) {
     "Chat previews image attachments and shows context next to the model",
     async (page) => {
       await page.goto(origin, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudioReady(page);
       const thumbnail = `${transcript} button[aria-label="Открыть изображение кадр 01.png"]`;
       await page.waitForFunction(
         (selector) => Boolean(document.querySelector<HTMLImageElement>(selector)?.naturalWidth),
@@ -159,7 +159,7 @@ export async function checkConversation({ check, origin }: Studio) {
         delayedLongChatPreview.release();
       }
       await page.waitForSelector(play, { visible: true });
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudioReady(page);
       await page.locator(play).click();
       await page.waitForFunction(
         (selector) => {

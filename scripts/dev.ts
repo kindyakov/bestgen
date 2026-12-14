@@ -7,7 +7,7 @@ const next = createRequire(join(process.cwd(), "apps/studio/package.json")).reso
 );
 const server = Bun.spawn([process.execPath, "--watch", "src/index.ts"], {
   cwd: "apps/server",
-  env: process.env,
+  env: { ...process.env, BESTGEN_INTERACTIVE_DEV: "1" },
   stdout: "inherit",
   stderr: "inherit",
 });

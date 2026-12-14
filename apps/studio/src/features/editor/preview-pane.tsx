@@ -18,7 +18,7 @@ import { CanvasHandles } from "./canvas-handles";
 import { CanvasProperties } from "./canvas-properties";
 import { CanvasTextEditor } from "./canvas-text-editor";
 import { PlaybackControls } from "./playback-controls";
-import { previewFrameUrl, waitForSeek } from "./preview-frame";
+import { previewFrameUrl, seekPreview, waitForSeek } from "./preview-frame";
 
 const defaultRatio = 9 / 16;
 const initialPlayback = { ready: false, time: 0, duration: 0, paused: true, ratio: defaultRatio };
@@ -157,8 +157,9 @@ export function PreviewPane({
       element.setAttribute("disable-click-to-play", "");
       element.volume = audio.current.volume / 100;
       element.muted = audio.current.muted;
+      const loading = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
+      await loadPlayer(target, element, previewFrameUrl(source, window.location.origin), loading);
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]);
-      await loadPlayer(target, element, previewFrameUrl(source, window.location.origin), signal);
       const nextFrame = element.iframeElement;
 
       const previous = player.current;
@@ -168,7 +169,8 @@ export function PreviewPane({
         previous.pause();
         do {
           time = Math.min(element.duration, previous.currentTime);
-          if (time > 0 || element.currentTime > 0) element.seek(time);
+          if (time === 0 && element.currentTime === 0) break;
+          element.seek(time);
           await waitForSeek(nextFrame, time, signal);
           const latest = Math.min(element.duration, previous.currentTime);
           if (Math.abs(latest - time) <= 0.08) break;
@@ -213,7 +215,21 @@ export function PreviewPane({
       restoreSelection(nextFrame);
     }
 
-    void preparePlayer(host).catch((error: unknown) => {
+    async function replacePreview(target: HTMLDivElement) {
+      try {
+        await preparePlayer(target);
+      } catch (error) {
+        if (request.signal.aborted || !player.current || !pending) throw error;
+        // A failed navigation leaves the old revision visible. Retry once with
+        // a fresh iframe, without resuming an obsolete or detached player.
+        pending.remove();
+        pending = undefined;
+        releasePrevious();
+        await preparePlayer(target);
+      }
+    }
+
+    void replacePreview(host).catch((error: unknown) => {
       pending?.remove();
       if (request.signal.aborted) return;
       releasePrevious();
@@ -416,7 +432,7 @@ export function PreviewPane({
             else element?.pause();
           }}
           onSeek={(seconds) => {
-            player.current?.seek(seconds);
+            seekPreview(player.current, seconds);
             setPlayback((state) => ({ ...state, time: seconds }));
           }}
         />

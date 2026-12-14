@@ -9,6 +9,7 @@ import { isInstallerFolder } from "../../infrastructure/desktop-paths";
 import userFiles from "../../infrastructure/user-files.json";
 import { publishComposition, type CompositionSave } from "../compositions/composition-revisions";
 import { briefFiles } from "../video-brief/brief.service";
+import { isStyleReceiptPath } from "../video-brief/style-application";
 import { isArchivedProjectFolder, parentProjectFolder } from "./project-files";
 import { renderProjectTemplate, type ProjectTemplateId } from "./project-templates";
 import { type ProjectTemplateConfig, TemplateInputError } from "./project-templates/fields";
@@ -89,6 +90,7 @@ export function recoverSavedProjectFiles(folder: string) {
       isRecoverableProjectPath(path) ||
       narrationTurnPaths.includes(path) ||
       isTurnReceiptPath(path) ||
+      isStyleReceiptPath(path) ||
       path === pendingNarrationPath,
   );
 }

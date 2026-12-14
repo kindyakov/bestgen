@@ -12,17 +12,24 @@ import {
   chatAgentOptions,
   chatImage,
   clearChatContext,
+  closeInteractiveChat,
   compactChatContext,
   decidePermission,
   interruptChat,
   readChat,
   sendChat,
+  sendInteractiveChat,
+  cancelInteractiveChat,
   undoTurn,
 } from "./chat.service";
+import { registerInteractiveMediaRoutes } from "./interactive/media/media.routes";
 import {
   compact,
+  closeInteractiveMessage,
   engineSchema,
   imageParams,
+  interactiveAnswer,
+  cancelInteractiveAnswer,
   permission,
   questionAnswer,
   registerChatContract,
@@ -37,6 +44,7 @@ function chatPollState(chat: ChatState, available: boolean, since: string, issue
 }
 
 export function registerChatRoutes(api: OpenAPIHono) {
+  registerInteractiveMediaRoutes(api);
   registerChatContract(api);
   api.get("/projects/:id/chat/:engine/images/:imageId", async (c) => {
     const request = imageParams.safeParse(c.req.param());
@@ -59,6 +67,13 @@ export function registerChatRoutes(api: OpenAPIHono) {
       maxSize: chatUploadSize + 1024 * 1024,
       onError: (c) =>
         c.json({ message: "Вложения должны занимать не больше 20 МБ суммарно." }, 413),
+    }),
+  );
+  api.use(
+    "/projects/:id/chat/:engine/interactive",
+    bodyLimit({
+      maxSize: 64 * 1024,
+      onError: (c) => c.json({ message: "Ответ на карточку слишком большой." }, 413),
     }),
   );
   api.get("/projects/:id/chat/:engine/options", async (c) => {
@@ -135,6 +150,30 @@ export function registerChatRoutes(api: OpenAPIHono) {
         return c.json({ ...status, ...history }, 202);
       }
       const body = await c.req.json();
+      if (
+        action === "interactive" ||
+        action === "interactive-cancel" ||
+        action === "interactive-close"
+      ) {
+        if (action === "interactive") {
+          const issue = await chatAgentIssue(engine.data);
+          if (issue) return c.json({ message: issue }, 409);
+        }
+        const chat =
+          action === "interactive-cancel"
+            ? await cancelInteractiveChat(id, engine.data, cancelInteractiveAnswer.parse(body))
+            : action === "interactive-close"
+              ? await closeInteractiveChat(
+                  id,
+                  engine.data,
+                  closeInteractiveMessage.parse(body).messageId,
+                )
+              : await sendInteractiveChat(id, engine.data, interactiveAnswer.parse(body));
+        const since = c.req.query("since");
+        if (since === undefined) return c.json({ ...chat, available: true }, 202);
+        const { status, history } = chatPollState(chat, true, since);
+        return c.json({ ...status, ...history }, 202);
+      }
       if (action === "compact") {
         const { messageId } = compact.parse(body);
         const chat = await compactChatContext(id, engine.data, messageId);
