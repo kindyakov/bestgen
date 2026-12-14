@@ -23,6 +23,7 @@ import { ChatNavigator, ChatReadingActions, ChatSearch } from "./history/chat-hi
 import { ChatAgentResponse, CopyChatMessage } from "./history/chat-message-copy";
 import { useChatReading } from "./history/chat-reading";
 import { InteractiveCard } from "./interactive/interactive-card";
+import { interactiveDraftKey } from "./interactive/card-draft";
 
 type ToolEntry = Extract<ChatEntry, { kind: "tool" }>;
 type SummaryEntry = Extract<ChatEntry, { kind: "result" }>;
@@ -134,6 +135,7 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
   interactiveDisabled,
   onInteractiveReply,
   onInteractiveCancel,
+  onInteractiveClose,
   project,
   onOpenDocument,
   onOpenAudio,
@@ -146,6 +148,7 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
   onInteractiveCancel: (
     request: import("@bestgen/interactive-chat/message").CancelInteractiveRequest,
   ) => Promise<void>;
+  onInteractiveClose: (messageId: string) => Promise<void>;
   project: Pick<OpenProject, "previewUrl" | "files" | "variant">;
   onOpenDocument: (field: BriefField) => void;
   onOpenAudio: (audio: ChatAudio) => void;
@@ -267,6 +270,13 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
                     variantName={project.variant?.name ?? "Основной"}
                     busy={Boolean(chat?.running)}
                     onCancel={onInteractiveCancel}
+                    onClose={onInteractiveClose}
+                    draftKey={interactiveDraftKey(
+                      chatPath,
+                      entry.turn,
+                      entry.id,
+                      entry.interactive,
+                    )}
                   />
                 </div>
               );

@@ -67,24 +67,58 @@ export async function checkChatVoice(studio: Studio) {
           await page.$eval(surface, (card) => card.textContent ?? ""),
           /Образец недоступен/,
         );
-        await page.focus(`${radios}[aria-checked="true"]`);
-        await page.keyboard.press("ArrowDown");
         const submit = `${surface} [aria-label="Отправить голос"]`;
+        await (await page.$$(radios))[1]!.click();
+        const comment = "Оставь спокойный темп.";
+        await page.locator(`${surface} textarea`).fill(comment);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await page.waitForSelector(`${radios}[aria-checked="true"]`);
+        assert.match((await selected()) ?? "", /Спокойный голос/);
+        assert.equal(await page.$eval(`${surface} textarea`, (field) => field.value), comment);
+        await page.waitForFunction(
+          (selector) => {
+            const button = document.querySelector<HTMLButtonElement>(selector);
+            return button && !button.disabled && button.dataset.agentConfirm?.includes("routerai");
+          },
+          {},
+          submit,
+        );
         assert.match(
           await page.$eval(submit, (button) => button.getAttribute("data-agent-confirm") ?? ""),
           /Голос: Спокойный голос \(routerai · fixture-tts · Puck\)/,
         );
-        assert.deepEqual(turns, []);
-        await page.focus(submit);
-        await page.keyboard.press("Enter");
-        await page.waitForFunction(
-          (selector) => document.querySelector(selector)?.textContent?.includes("Ответ отправлен"),
-          {},
-          surface,
-        );
+        assert.equal(turns.length, 0);
+        await page.locator(submit).click();
+        await page
+          .waitForFunction(
+            (selector) =>
+              document.querySelector(selector)?.textContent?.includes("Ответ отправлен"),
+            {},
+            surface,
+          )
+          .catch(async (cause: unknown) => {
+            throw new Error(await page.$eval(surface, (card) => card.textContent ?? ""), { cause });
+          });
         await fixture.waitForIdle();
         assert.equal(turns.length, 1);
         assert.match(turns[0]!, /Голос: Спокойный голос \(routerai · fixture-tts · Puck\)/);
+        assert.ok(turns[0]?.includes(`Комментарий: ${comment}`));
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForFunction(
+          (selector, note) => {
+            const text = document.querySelector(selector)?.textContent;
+            return (
+              text?.includes("Спокойный голос (routerai · fixture-tts · Puck)") &&
+              text.includes(note)
+            );
+          },
+          {},
+          surface,
+          comment,
+        );
+        assert.equal(await page.$(submit), null);
+        assert.equal(turns.length, 1);
         assert.deepEqual(narrationWrites, []);
       },
       {

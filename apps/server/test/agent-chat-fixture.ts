@@ -43,6 +43,7 @@ export async function chatFixture(
   const folder = join(root, "project");
   const portFile = join(state, "test-port");
   const sessions: Session[] = [];
+  let nextSessionId = 0;
   const questions = new Map<string, (answer: unknown) => void>();
   let canClearContext = true;
   let canCompactContext = true;
@@ -81,7 +82,7 @@ export async function chatFixture(
             : Response.json({ error: "WorkerDeck is unavailable." }, { status: 503 });
         const { cwd, profile } = (await request.json()) as { cwd: string; profile: string };
         const session: Session = {
-          id: String(sessions.length + 1),
+          id: String(++nextSessionId),
           cwd,
           profile,
           conversation: 1,
@@ -318,6 +319,9 @@ export async function chatFixture(
     },
     setSessionStatus(status: Session["status"]) {
       sessions.at(-1)!.status = status;
+    },
+    loseSession() {
+      sessions.pop();
     },
     setSessionsAvailable(value: boolean) {
       sessionsAvailable = value;

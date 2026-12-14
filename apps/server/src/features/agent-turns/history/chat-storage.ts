@@ -48,20 +48,24 @@ export function conversationDirectory(id: string, engine: Engine) {
   return join(stateDirectory, "chats", `${id}-${engine}`);
 }
 
-export async function persistChat(
+type PendingWork = Pick<StoredChat, "pendingTurn" | "compaction">;
+const pendingWork = new Map<string, PendingWork>();
+const writes = new Map<string, Promise<void>>();
+
+export function checkpointChat(id: string, engine: Engine, chat: ChatWithReceipts) {
+  const pending = pendingWork.get(conversationDirectory(id, engine));
+  return persistChat(id, engine, chat, { ...pending, durable: true });
+}
+
+export function persistChat(
   id: string,
   engine: Engine,
   chat: ChatWithReceipts,
-  {
-    pendingTurn,
-    compaction,
-    durable,
-  }: {
-    pendingTurn?: string;
-    compaction?: Compaction;
-    durable?: boolean;
-  } = {},
+  { pendingTurn, compaction, durable }: PendingWork & { durable?: boolean } = {},
 ) {
+  const directory = conversationDirectory(id, engine);
+  if (pendingTurn || compaction) pendingWork.set(directory, { pendingTurn, compaction });
+  else pendingWork.delete(directory);
   const { messages, undo, exportId, subagents } = chat;
   const value: StoredChat = {
     messages,
@@ -73,17 +77,17 @@ export async function persistChat(
     failed: Boolean(chat.issue),
     compactionReceipts: chat[receipts],
   };
-  if (
-    !(await writeProjectFile(
-      conversationDirectory(id, engine),
-      "messages.json",
-      JSON.stringify(value),
-      undefined,
-      durable,
-    ))
-  ) {
-    throw new Error("История чата уже сохраняется.");
-  }
+  const serialized = JSON.stringify(value);
+  const write = async () => {
+    if (!(await writeProjectFile(directory, "messages.json", serialized, undefined, durable)))
+      throw new Error("История чата уже сохраняется.");
+  };
+  const pending = writes.get(directory);
+  const current = (pending ? pending.then(write, write) : write()).finally(() => {
+    if (writes.get(directory) === current) writes.delete(directory);
+  });
+  writes.set(directory, current);
+  return current;
 }
 
 export async function loadChat(
@@ -99,6 +103,11 @@ export async function loadChat(
     throw error;
   });
   const stored: StoredChat = serialized ? JSON.parse(serialized) : { messages: [] };
+  if (stored.pendingTurn || stored.compaction)
+    pendingWork.set(conversationDirectory(id, engine), {
+      pendingTurn: stored.pendingTurn,
+      compaction: stored.compaction,
+    });
   return {
     pendingTurn: stored.pendingTurn,
     compaction: stored.compaction,

@@ -32,7 +32,7 @@ export async function checkChatAnimation(studio: Studio) {
       });
     });
     await studio.check(
-      "Animation settings change the visible movement before a single chat reply",
+      "Animation settings survive reload and change the visible movement before a single chat reply",
       async (page) => {
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
         await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
@@ -68,6 +68,10 @@ export async function checkChatAnimation(studio: Studio) {
         await page.keyboard.press("ArrowDown");
         await page.keyboard.press("Enter");
         await page.click(`${surface} [role="switch"]`);
+        await fixture.waitForIdle();
+        await page.goto("about:blank");
+        await fixture.restart();
+        await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
 
         await page.waitForFunction(
           (selector) => {

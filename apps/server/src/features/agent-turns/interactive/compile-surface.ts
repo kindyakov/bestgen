@@ -8,7 +8,9 @@ import {
   hexColor,
   interactiveButtons,
 } from "@bestgen/interactive-chat/catalog";
+import { reviewBindings, reviewForm } from "@bestgen/interactive-chat/review";
 import { animationExample } from "@bestgen/interactive-chat/examples/animation";
+import { reviewExample } from "@bestgen/interactive-chat/examples/review";
 import { surfaceComponents, type InteractiveMessage } from "@bestgen/interactive-chat/message";
 import { voiceSamplesIn } from "@bestgen/interactive-chat/voice";
 
@@ -43,6 +45,8 @@ export function interactiveHelp() {
     "Для настройки анимации укажи ID целевой сцены в Row.motionScene. Slider и NumberField задают длительность одного движения в секундах с одинаковыми границами и шагом. Используй направление из left, right, up, down, а для плавности Switch. Превью показывает движение на демонстрационном элементе. Выбери подходящие границы и начальные значения, обязательно передай все три поля через Event.",
     animationExample,
     "Для выбора голоса получи список готовых образцов командой bun <путь к publish.mjs> --voice-samples. Перенеси в каждый Audio значения sample, provider, model и voice из одной записи. Укажи title и используй его же в RadioGroup, где value равен sample. Размести элементы Audio рядом со списком выбора и отправь choice и comment через Button или IconButton. Прослушивание образцов происходит в Studio.",
+    "Для независимого выбора замечаний привяжи каждый Checkbox к отдельному /approved/<id>, инициализируй все значения как false и передай approved: $/approved в каждую кнопку. Для отправки нужно выбрать хотя бы один пункт.",
+    reviewExample,
     [
       "## Сравнение оформления",
       "Размести по одному Image или HtmlPreview на концепцию внутри Grid и используй те же названия в RadioGroup. Для HtmlPreview подготовь статичный HTML со встроенными стилями. Image и BeforeAfter принимают PNG, JPEG, WebP или AVIF. Пути относительные к варианту. Bestgen сохраняет снимки файлов при публикации.",
@@ -101,7 +105,30 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
       );
     const initialData = surface.dataModel.get("/");
     const motion = animationForm(nodes);
-    if (motion) {
+    const review = reviewForm(nodes);
+    if (review) {
+      for (const { context } of events) reviewBindings.parse(context);
+      if (
+        motion ||
+        nodes.some(({ component }) =>
+          [
+            "RadioGroup",
+            "TextArea",
+            "ApplyStyle",
+            "ColorPicker",
+            "AssetPicker",
+            "Slider",
+            "NumberField",
+            "Select",
+            "Switch",
+            "Audio",
+          ].includes(component),
+        )
+      )
+        throw new Error("Не смешивай замечания с другими формами выбора.");
+      const initial = review.validate(initialData, true);
+      if (initial.selected.length) throw new Error("Изначально замечания должны быть не отмечены.");
+    } else if (motion) {
       for (const { context } of events) animationBindings.parse(context);
       if (
         nodes.some(({ component }) =>

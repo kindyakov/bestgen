@@ -15,6 +15,7 @@ import { useContext } from "react";
 import { ReplyButton } from "./reply-button";
 import { animationImplementations } from "./animation-components";
 import { styleImplementations } from "./render-style-catalog";
+import { reviewImplementations } from "./render-review-catalog";
 import { SurfaceInteraction } from "./surface-interaction";
 import { voiceImplementations } from "./voice-components";
 
@@ -24,6 +25,7 @@ const implementations = {
   ...animationImplementations,
   ...styleImplementations,
   ...voiceImplementations,
+  ...reviewImplementations,
   Column: createComponentImplementation(components.Column, ({ props, buildChild }) => (
     <div className="grid min-w-0 gap-4">
       {props.children.map((child) => (

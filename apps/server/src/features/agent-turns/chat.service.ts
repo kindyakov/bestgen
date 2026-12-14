@@ -21,6 +21,7 @@ import {
 import { codexCatalog, sessionModel } from "./session/codex-catalog";
 import {
   acceptedCompaction,
+  checkpointChat,
   loadChat,
   persistChat,
   conversationDirectory,
@@ -37,6 +38,7 @@ import {
 } from "./session/chat-session";
 export type { Engine } from "./session/chat-session";
 import { prepareInteractiveReply } from "./interactive/reply";
+import { closeInteractiveCard } from "./interactive/close-card";
 import { applyStyleDocument } from "../video-brief/style-application";
 import { applyStyleAction } from "@bestgen/interactive-chat/catalog";
 import { libraryMaterialCopy, resolveInteractiveMaterial } from "./interactive/materials";
@@ -154,6 +156,19 @@ export async function cancelInteractiveChat(
   return chat;
 }
 
+export async function closeInteractiveChat(id: string, engine: Engine, messageId: string) {
+  const chat = await readChat(id, engine);
+  const unlock = tryLockProject(id);
+  if (!unlock && !chat.running) throw new Error("Дождитесь завершения активного запроса.");
+  try {
+    const index = chat.messages.findIndex(({ id }) => id === messageId);
+    await closeInteractiveCard(chat, index, () => checkpointChat(id, engine, chat));
+    return chat;
+  } finally {
+    unlock?.();
+  }
+}
+
 function resumeInteractiveQueue(id: string, engine: Engine, chat: Chat) {
   void deliverNextInteractiveReply(chat, (request, deliveryId) =>
     sendChat(id, engine, "", { messageId: deliveryId }, request, deliveryId),
@@ -179,7 +194,8 @@ export async function sendChat(
   if (!unlock) throw new Error("Предыдущая правка проекта ещё выполняется.");
   let chat: Chat;
   let attachments: ChatAttachment[] | undefined;
-  let reply: Awaited<ReturnType<typeof prepareInteractiveReply>> | undefined;
+  let reply: ReturnType<typeof prepareInteractiveReply> | undefined;
+  let expectedSession: Parameters<typeof runAgent>[7];
   try {
     chat = await readChat(id, engine);
     if (chat.running) throw new Error("Предыдущая правка проекта ещё выполняется.");
@@ -196,10 +212,14 @@ export async function sendChat(
       const client = await workerDeck();
       const session = agentSession(await client.listSessions(), id, engine);
       reply = prepareInteractiveReply(chat, interactive, asset, deliveryId);
-      if (!sameInteractiveSession(session, reply.session))
+      const current = sameInteractiveSession(session, reply.session);
+      if (!current && session?.id === reply.session.sessionId)
         throw new Error("Контекст карточки изменился. Продолжите обсуждение текстом.");
-      if (session?.status !== "idle" && session?.status !== "parked")
+      if (session && session.status !== "idle" && session.status !== "parked")
         throw new Error("Дождитесь завершения активного запроса Codex.");
+      if (session)
+        expectedSession = { sessionId: session.id, conversation: session.conversation ?? 1 };
+      if (!current) reply.agentText += `\n\n${reply.recoveredContext}`;
       if (reply.document !== undefined && reply.entry) {
         await applyStyleDocument(
           project.folder,
@@ -286,7 +306,7 @@ export async function sendChat(
         chat,
         reply?.agentText ?? text,
         options,
-        reply?.session,
+        expectedSession,
       );
       operationLog.info({ durationMs: Math.round(performance.now() - started) }, "turn.completed");
     } catch (error) {

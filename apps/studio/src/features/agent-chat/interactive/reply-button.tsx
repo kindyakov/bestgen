@@ -1,3 +1,4 @@
+import { useSignalValue } from "@a2ui/react";
 import type { ComponentContext } from "@a2ui/web_core";
 import { applyStyleAction, components } from "@bestgen/interactive-chat/catalog";
 import { choiceReplyText } from "@bestgen/interactive-chat/message";
@@ -26,6 +27,7 @@ export function ReplyButton({
     readOnly,
     labels,
     motion,
+    review,
     voices,
     assets,
     selectedAssetImage,
@@ -36,6 +38,7 @@ export function ReplyButton({
   const model = context.dataContext.dataModel;
   const values = useChoiceValues(model);
   const animation = useAnimationValues(model);
+  const approved = useSignalValue(model.getSignal<Record<string, boolean>>("/approved"));
   const { action } = components.Button.schema.pick({ action: true }).parse({
     action: context.componentModel.properties.action,
   });
@@ -47,8 +50,15 @@ export function ReplyButton({
     const selected = voices.get(values.choice);
     text = voiceReplyText(action.event.userMessage, selected?.voice, values.comment);
     valid = values.choice ? Boolean(selected?.url) : final === false;
-  }
-  if (motion) {
+  } else if (review) {
+    try {
+      text = review.replyText(action.event.userMessage, { approved });
+      valid = true;
+    } catch {
+      text = action.event.userMessage;
+      valid = false;
+    }
+  } else if (motion) {
     try {
       text = motion.replyText(action.event.userMessage, animation);
       valid = true;

@@ -4,6 +4,7 @@ import {
   components,
   interactiveButtons,
 } from "@bestgen/interactive-chat/catalog";
+import { reviewForm } from "@bestgen/interactive-chat/review";
 import {
   choiceReplyText,
   styleDocument,
@@ -46,9 +47,11 @@ export function prepareInteractiveReply(
   const { values } = request;
   const final = applying || button?.final !== false;
   const { text, document } =
-    "duration" in event.context
-      ? { text: animationForm(nodes)?.replyText(event.userMessage, values), document: undefined }
-      : prepareChoice(nodes, event, values, final, applying, apply, asset, interactive.snapshots);
+    "approved" in event.context
+      ? { text: reviewForm(nodes)?.replyText(event.userMessage, values), document: undefined }
+      : "duration" in event.context
+        ? { text: animationForm(nodes)?.replyText(event.userMessage, values), document: undefined }
+        : prepareChoice(nodes, event, values, final, applying, apply, asset, interactive.snapshots);
   if (!text) throw new Error("Карточка анимации недоступна.");
   if (request.shownText !== undefined && request.shownText !== text)
     throw new Error("Поручение изменилось. Проверьте текст карточки перед отправкой.");
@@ -72,7 +75,39 @@ export function prepareInteractiveReply(
     text,
     document,
     agentText: `${text}\n\nКарточка A2UI: ${interactive.surfaceId}`,
+    recoveredContext: recoveredContext(chat, original.turn, nodes),
   };
+}
+
+function recoveredContext(
+  chat: ChatState,
+  turn: string | undefined,
+  nodes: ReturnType<typeof surfaceComponents>,
+) {
+  const author = chat.messages.find(
+    (entry) => "role" in entry && entry.role === "author" && entry.turn === turn,
+  );
+  const request = author && "text" in author ? author.text.slice(0, 1000) : "";
+  const heading = nodes.find(
+    (node) =>
+      node.component === "Text" && node.variant === "heading" && typeof node.text === "string",
+  );
+  const group = nodes.find(({ component }) => component === "RadioGroup");
+  const choices = components.RadioGroup.schema
+    .pick({ options: true })
+    .safeParse({ options: group?.options });
+  return [
+    "Контекст восстановленной карточки A2UI",
+    request && `Исходный запрос автора: ${request}`,
+    typeof heading?.text === "string" && `Заголовок: ${heading.text.slice(0, 500)}`,
+    choices.success &&
+      `Предложения: ${choices.data.options
+        .map(({ label, value }) => `${label} (${value})`)
+        .join(", ")
+        .slice(0, 1000)}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function prepareChoice(

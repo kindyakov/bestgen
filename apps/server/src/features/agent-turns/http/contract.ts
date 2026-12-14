@@ -42,7 +42,12 @@ const animationValues = z
     smooth: z.boolean(),
   })
   .openapi("InteractiveAnimationValues");
-const interactiveValues = z.union([choiceValues, animationValues]);
+const reviewValues = z
+  .strictObject({
+    approved: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,79}$/), z.boolean()),
+  })
+  .openapi("InteractiveReviewValues");
+const interactiveValues = z.union([choiceValues, animationValues, reviewValues]);
 export const interactiveAnswer = z.strictObject({
   messageId: z.uuid(),
   action: z.string().min(1).max(100),
@@ -55,6 +60,7 @@ export const cancelInteractiveAnswer = z.strictObject({
   messageId: z.uuid(),
   deliveryId: z.uuid(),
 });
+export const closeInteractiveMessage = z.strictObject({ messageId: z.uuid() });
 const interactiveMessage = z
   .object({
     surfaceId: z.string(),
@@ -346,6 +352,15 @@ export function registerChatContract(api: OpenAPIHono) {
     responses: {
       ...failures,
       202: jsonResponse(z.union([chatPoll, chatState]), "Поручение удалено из очереди"),
+    },
+  });
+  api.openAPIRegistry.registerPath({
+    method: "post",
+    path: "/projects/{id}/chat/{engine}/interactive-close",
+    request: { params, query: historyQuery, body: jsonBody(closeInteractiveMessage) },
+    responses: {
+      ...failures,
+      202: jsonResponse(z.union([chatPoll, chatState]), "Карточка закрыта"),
     },
   });
   api.openAPIRegistry.registerPath({
