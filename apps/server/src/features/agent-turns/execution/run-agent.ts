@@ -18,7 +18,10 @@ import { trackAppendedMessages } from "../history/chat-history";
 import { chatMessageWriter, conversationDirectory } from "../history/chat-storage";
 import { startAgentVoice } from "../narration/bridge";
 import { startAgentUi } from "../interactive/publication/agent-ui";
-import { finishInteractiveSteering, startInteractiveSteering } from "../interactive/replies/delivery";
+import {
+  finishInteractiveSteering,
+  startInteractiveSteering,
+} from "../interactive/replies/delivery";
 import type { InteractivePromptDelivery } from "../interactive/replies/reply-receipt";
 import { startAgentMotion } from "../motion/agent-motion";
 import { applyCodexSettings } from "../session/codex-catalog";

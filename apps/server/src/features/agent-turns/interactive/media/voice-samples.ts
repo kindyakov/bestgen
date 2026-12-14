@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import type { InteractiveSnapshot } from "@bestgen/interactive-chat/message";
 import { voiceSnapshotKey, type VoiceSample } from "@bestgen/interactive-chat/voice";
-import { readSavedNarrationSample, savedNarrationSamples } from "../../../narration/providers/sample";
+import {
+  readSavedNarrationSample,
+  savedNarrationSamples,
+} from "../../../narration/providers/sample";
 import { writeProjectFile } from "../../../projects/project-files";
 
 const sampleLimit = 8 * 1024 * 1024;

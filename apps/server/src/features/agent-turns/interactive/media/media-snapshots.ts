@@ -25,6 +25,7 @@ const htmlPolicy =
   "sandbox; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
 
 export function safeMediaPath(file: string) {
+  // eslint-disable-next-line no-control-regex -- Control characters are invalid in media paths.
   return isEditableProjectPath(file) && !/[\x00-\x1f?#%]/.test(file);
 }
 
