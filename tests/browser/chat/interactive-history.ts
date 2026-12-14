@@ -57,6 +57,7 @@ export async function checkChatInteractiveHistory(studio: Studio) {
         await fixture.restart();
         await fixture.request("/projects/open", { folder: duplicate.folder });
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
         await page.waitForSelector(expand(first), { visible: true });
         assert.equal(await page.$(comment(first)), null);
         assert.match(
@@ -64,6 +65,7 @@ export async function checkChatInteractiveHistory(studio: Studio) {
           /Старая текстовая переписка/,
         );
         await page.locator(expand(first)).click();
+        await page.waitForSelector(comment(first), { visible: true });
         assert.equal(
           await page.$eval(comment(first), (input) => (input as HTMLTextAreaElement).value),
           "Основной черновик",

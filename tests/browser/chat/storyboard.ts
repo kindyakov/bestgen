@@ -112,6 +112,7 @@ export async function checkChatStoryboard(studio: Studio) {
         );
         assert.equal(submissions, 0);
         await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
         await page.waitForFunction(
           (selector) =>
             document.querySelector<HTMLInputElement>(selector)?.value === "Задержи заголовок.",

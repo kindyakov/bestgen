@@ -72,6 +72,7 @@ export async function checkChatAnimation(studio: Studio) {
         await page.goto("about:blank");
         await fixture.restart();
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
 
         await page.waitForFunction(
           (selector) => {
