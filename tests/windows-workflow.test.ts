@@ -69,3 +69,14 @@ test("stability separates intermittent, persistent and slow tests across files",
   expect(report).toContain("FAILED b.test.ts — sample (0 ms max) failing seeds: 1, 2");
   expect(report).toContain("SLOW a.test.ts — slow");
 });
+
+test("stability does not attribute Bun's failure summary to the last file", () => {
+  const results = new Map();
+  const count = collect(
+    results,
+    "a.test.ts:\n(fail) first\nb.test.ts:\n(pass) second\n\n1 tests failed:\n(fail) first",
+    1,
+  );
+  expect(count).toBe(2);
+  expect(summarize(results)).toEqual(["- FAILED a.test.ts — first (0 ms max) failing seeds: 1"]);
+});

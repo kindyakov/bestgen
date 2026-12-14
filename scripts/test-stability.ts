@@ -6,6 +6,7 @@ export function collect(results: Map<string, Result>, text: string, seed: number
   let file = "";
   let count = 0;
   for (const line of text.split(/\r?\n/)) {
+    if (/^\d+ tests? failed:$/.test(line)) break;
     if (/\.(test|spec)\.[jt]sx?:$/.test(line)) file = line.slice(0, -1);
     const match = /^\((pass|fail)\) (.+?)(?: \[([\d.]+)ms\])?$/.exec(line);
     if (!match || !file) continue;

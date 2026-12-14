@@ -124,7 +124,7 @@ test("keeps a second take available without changing the published recording unt
   } finally {
     transport.mockRestore();
   }
-});
+}, 30_000); // Includes four jobs on disk and reopening a copied project.
 
 test("reuses unchanged pronunciation and keeps the published audio when the middle fragment fails", async () => {
   const paragraphs = [
