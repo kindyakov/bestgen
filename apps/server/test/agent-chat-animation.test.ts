@@ -10,11 +10,12 @@ test("the animation card validates its published range and delivers parameters w
   const replyPath = `/projects/${fixture.projectId}/chat/codex/interactive`;
   const composition = Bun.file(join(fixture.folder, "index.html"));
   const original = await composition.text();
+  const source = animation.replace('{label: "Вверх", value: "up"}, ', "");
   try {
     await fixture.send("Настрой анимацию вступления", async ({ workspace, prompt }) => {
-      const invalid = await publishCard(workspace, prompt, animation.replace("= 0.6", "= 4"));
+      const invalid = await publishCard(workspace, prompt, source.replace("= 0.6", "= 4"));
       assert.equal(invalid.status, 1, invalid.output);
-      const result = await publishCard(workspace, prompt, animation);
+      const result = await publishCard(workspace, prompt, source);
       assert.equal(result.status, 0, result.output);
     });
     const pending = await fixture.waitForIdle();
@@ -31,6 +32,12 @@ test("the animation card validates its published range and delivers parameters w
     await expect(
       fixture.request(replyPath, { ...answer, values: { ...answer.values, duration: 1.45 } }),
     ).rejects.toThrow("допустимую длительность");
+    await expect(
+      fixture.request(replyPath, { ...answer, values: { ...answer.values, direction: "up" } }),
+    ).rejects.toThrow("направление анимации из карточки");
+    await expect(
+      fixture.request(replyPath, { ...answer, shownText: "Сцена: outro" }),
+    ).rejects.toThrow("Поручение изменилось");
     expect(await fixture.chat()).toEqual(pending);
 
     const prompts: string[] = [];
