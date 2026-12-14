@@ -6,8 +6,10 @@ import { dirname, join } from "node:path";
 import {
   editableScenes,
   locateEditableScene,
+  narrationCueEvents,
   parseEditableTimeline,
   updateElementInHtml,
+  withMascotLevels,
   withNarration,
 } from "@bestgen/hyperframes/editing";
 import { startAgentMotion } from "../src/features/agent-turns/agent-motion";
@@ -140,7 +142,7 @@ for (const format of projectFormats) {
     expect(() => seq.edit({ action: "set_scene_duration", scene: second, duration: 1 })).toThrow(
       "вложенный",
     );
-    expect(source).toContain("#lesson :not(.lesson-slide, .lesson-slide *)");
+    expect(source).toContain("#lesson :not(.lesson-slide, .lesson-slide *, .bm-fx *)");
   });
 }
 
@@ -243,6 +245,74 @@ test("the next slide's cue changes every full poster layer like a scene resize",
     expect(updated.scenes[0]!.clips).toEqual(resized.scenes[0]!.clips);
     expect(updated.scenes[1]!.startTime).toBe(duration);
   }
+});
+
+test("mascot cues follow retakes without creating captions or moving slides", () => {
+  const source = projectTemplateComposition("lesson-player", "16:9").replace(
+    "</main>",
+    '<div hidden data-mascot-state="thinking" data-bestgen-cue="question" data-duration="1.25"></div></main>',
+  );
+  expect(narrationCueEvents(source).map((event) => event.phrase)).toEqual(["question"]);
+  let html = source;
+  for (const start of [1, 3.5]) {
+    html = withNarration(html, "voice.wav", 6, { cueStarts: new Map([["question", start]]) });
+    expect(html).toContain(
+      `data-bestgen-cue="question" data-duration="1.25" data-start="${start}"`,
+    );
+    expect(parseEditableTimeline(html).elements.map((clip) => clip.type)).toEqual([
+      "scene",
+      "scene",
+      "audio",
+    ]);
+    expect(editableScenes(html).scenes.map((scene) => scene.startTime)).toEqual([0, 3]);
+  }
+});
+
+test("lesson actions and subtitles follow speech and lose stale positions after replacing audio", () => {
+  const source = projectTemplateComposition("lesson-player", "16:9").replace(
+    "</main>",
+    '<div hidden data-lesson-action="chat" data-bestgen-cue="question"></div><div hidden data-lesson-caption="Ответ" data-duration="1" data-bestgen-cue="answer"></div><div data-hidden><div hidden data-lesson-action="send" data-bestgen-cue="ignored"></div></div></main>',
+  );
+  expect(narrationCueEvents(source).map((e) => e.phrase)).toEqual(["question", "answer"]);
+  const timed = withNarration(source, "voice.wav", 6, {
+    cueStarts: new Map([
+      ["question", 1],
+      ["answer", 3],
+    ]),
+    words: [{ word: "Ответ", start: 3, end: 4 }],
+  });
+  expect(timed.includes('data-bestgen-cue="question" data-start="1"')).toBe(true);
+  expect(timed.includes('data-bestgen-cue="answer" data-start="3"')).toBe(true);
+  expect(timed.includes('data-bestgen-words="[[3,4,&quot;Ответ&quot;]]"')).toBe(true);
+  const replaced = withNarration(timed, "next.wav", 6);
+  expect(/data-bestgen-cue="(question|answer)" data-start=/.test(replaced)).toBe(false);
+  expect(replaced.includes("data-bestgen-words=")).toBe(false);
+  expect(() =>
+    narrationCueEvents(source.replace('data-lesson-action="chat"', 'data-lesson-action="bad"')),
+  ).toThrow("Неизвестное действие");
+  expect(() =>
+    narrationCueEvents(
+      source.replace('data-lesson-action="chat"', 'class="clip" data-lesson-action="chat"'),
+    ),
+  ).toThrow("отдельный");
+});
+
+test("mascot levels are reused for repeated lines and replaced with the audio source", async () => {
+  const html =
+    '<script data-bestgen-mascot></script><main><audio src="./line.wav"></audio><audio src="line.wav"></audio><audio src="music.wav"></audio></main>';
+  const reads: string[] = [];
+  const load = async (file: string) => {
+    reads.push(file);
+    if (file === "line.wav") return "AAE=";
+    if (file === "other.wav") return "AgM=";
+  };
+  const once = await withMascotLevels(html, load);
+  expect(reads).toEqual(["line.wav", "music.wav"]);
+  expect(once.match(/data-bestgen-levels="line.wav\|AAE="/g)).toHaveLength(2);
+  expect(await withMascotLevels(once, load)).toBe(once);
+  const changed = await withMascotLevels(once.replace("./line.wav", "other.wav"), load);
+  expect(changed).toContain('src="other.wav" data-bestgen-levels="other.wav|AgM="');
+  expect(changed).toContain('<audio src="music.wav"></audio>');
 });
 
 test("track zero never makes an independent caption part of a scene", () => {

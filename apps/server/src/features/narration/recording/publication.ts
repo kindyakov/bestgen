@@ -1,7 +1,14 @@
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { narrationLevels } from "../audio/wave";
 import { reconcileSceneTransitions } from "../../compositions/motion/source";
-import { narrationCueEvents, withNarration as retimeNarration } from "@bestgen/hyperframes/editing";
+import {
+  hasLessonPlayer,
+  narrationCueEvents,
+  withMascotLevels,
+  withLessonWords,
+  withNarration as retimeNarration,
+} from "@bestgen/hyperframes/editing";
 import type { TurnIdentity } from "../../agent-turns/turn-receipt";
 import {
   fileContents,
@@ -96,6 +103,7 @@ export async function publishNarration({
   ensureFresh,
   allowRecognition,
   words,
+  captions,
 }: {
   folder: string;
   source: string;
@@ -109,6 +117,7 @@ export async function publishNarration({
   ensureFresh: () => Promise<void>;
   allowRecognition: boolean;
   words: () => Promise<TimedWord[] | undefined>;
+  captions?: () => Promise<TimedWord[] | undefined>;
 }) {
   const variant = draft?.variantFolder ?? folder;
   const filename = await stageNarrationAudio(variant, audio.path, "wav", folder);
@@ -161,11 +170,12 @@ export async function publishNarration({
     await publishCompositionAudio(
       folder,
       source,
-      withNarration(
+      await withNarration(
+        folder,
         source,
         filename,
         duration,
-        undefined,
+        hasLessonPlayer(source) ? { words: await captions?.() } : undefined,
         narrationRecording(filename, duration, settings, jobId),
       ),
       verify,
@@ -232,15 +242,20 @@ async function syncPendingNarration(
     const after = Buffer.from(timing).toString("base64");
     if (before !== null && before !== after) throw new Error("Файл временных меток изменился.");
     timingChange = { path: file, before, after };
-    updated = withNarration(
+    updated = retimeNarration(
       source,
       pending.file,
       pending.duration,
-      { cueStarts, file },
+      {
+        cueStarts,
+        file,
+        words: hasLessonPlayer(source)
+          ? await readSpeechWords(await savedNarrationPath(audioFolder, pending.file))
+          : undefined,
+      },
       narrationRecording(pending.file, pending.duration, pending.settings, pending.jobId),
     );
-    if (saveTiming)
-      await savePendingNarration(folder, { ...pending, publishedDigest: digest(updated) });
+    updated = reconcileSceneTransitions(source, updated);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "Не удалось получить временные метки.";
     const message = `${pendingMessage} ${reason}`;
@@ -250,6 +265,17 @@ async function syncPendingNarration(
       error instanceof NarrationTimingIssue && error.canRecognize,
     );
   }
+  signal?.throwIfAborted();
+  try {
+    updated = await syncMascotAudio(audioFolder, updated);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "Не удалось обработать звук урока.";
+    const message = pendingMessage + " " + reason;
+    await savePendingNarration(folder, { ...pending, message });
+    throw new NarrationTimingIssue(message, false);
+  }
+  if (saveTiming)
+    await savePendingNarration(folder, { ...pending, publishedDigest: digest(updated) });
   signal?.throwIfAborted();
   await publish(updated, timingChange);
 }
@@ -374,6 +400,26 @@ export async function retryNarrationTiming(
   }
 }
 
-export function withNarration(...args: Parameters<typeof retimeNarration>) {
-  return reconcileSceneTransitions(args[0], retimeNarration(...args));
+export async function withNarration(
+  folder: string,
+  source: string,
+  media: string,
+  duration: number,
+  timing: Parameters<typeof retimeNarration>[3],
+  recording: string,
+) {
+  const updated = retimeNarration(source, media, duration, timing, recording);
+  return syncMascotAudio(folder, reconcileSceneTransitions(source, updated));
+}
+
+export function syncMascotAudio(
+  folder: string,
+  html: string,
+  captions = new Map<string, TimedWord[]>(),
+) {
+  return withMascotLevels(withLessonWords(html, captions), async (file) => {
+    if (!narrationAudioPath.test(file)) return;
+    const path = await savedNarrationPath(folder, file);
+    return narrationLevels(path);
+  });
 }

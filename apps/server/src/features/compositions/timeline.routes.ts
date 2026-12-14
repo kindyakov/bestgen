@@ -1,3 +1,4 @@
+import { syncMascotAudio } from "../narration/recording/publication";
 import { withProjectFileMutation } from "../projects/file-transaction";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
@@ -146,6 +147,8 @@ export function registerTimelineRoutes(api: OpenAPIHono) {
           explicitMoves,
         );
       }
+      if (changes.some((edit) => "hidden" in edit && !edit.hidden))
+        updated = await syncMascotAudio(project.folder, updated);
       if (changes.some((edit) => "startTime" in edit)) {
         try {
           updated = reconcileSceneTransitions(source, updated);

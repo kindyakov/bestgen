@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { locateEditableScene } from "@bestgen/hyperframes/editing";
+import { hasLessonPlayer, lessonContract, locateEditableScene } from "@bestgen/hyperframes/editing";
 import { agentWorkspace, prepareCodexWorkspace, workerDeck } from "@bestgen/workerdeck";
 import {
   clearCodexContext,
@@ -22,7 +22,7 @@ import { recordToolCalls, recordToolResults } from "./tool-activity";
 import { chatFileKind, chatFileTypes } from "@bestgen/workerdeck/attachments";
 import { errorKind, logger } from "@bestgen/logging";
 import { describeExport, startExport } from "../exports/export.service";
-import { compositionSnapshot } from "../compositions/composition-revisions";
+import { compositionSnapshot, renderSnapshot } from "../compositions/composition-revisions";
 import { kind, libraryFolder, putMaterial } from "../library/library.service";
 import { createNarration } from "../narration/jobs/lifecycle";
 import { projectPath } from "../projects/project-files";
@@ -353,6 +353,7 @@ async function runAgent(
       if (error) reject(error);
       else resolve();
     };
+    const lesson = originalHtml && hasLessonPlayer(originalHtml);
     const prompt = [
       "Ты работаешь в отдельной копии проекта Bestgen. Меняй файлы только в рабочей папке. index.html — композиция HyperFrames, scenario.md — сценарий, design.md — дизайн, narration.md — текст диктора. Сохраняй текущую структуру и относительные пути. Отвечай по-русски.",
       "Выполняй только текущую просьбу автора. Сначала опирайся на материалы проекта и локальные инструменты. Используй интернет, включая скачивание пакетов, по явной просьбе автора или когда для задачи действительно нужны сведения или ресурсы, недоступные локально. Открывай браузер по явной просьбе автора или для необходимой визуальной проверки композиции. Для сценария, текста диктора и описания дизайна работай с файлами проекта.",
@@ -362,8 +363,16 @@ async function runAgent(
       "Если автор просит только вставить или переставить готовые реплики, измени нужные клипы и проверь локально пути к файлам, тайминги и отсутствие случайных наложений. Bestgen сам обновит предпросмотр после сохранения правки. Для такой задачи запускай браузер, собирай превью или экспортируй ролик только по просьбе автора.",
       "Упоминание @путь указывает на файл проекта относительно его корня. Упоминание $имя указывает на навык, который автор просит использовать. Найди его среди доступных навыков и прочитай соответствующий SKILL.md.",
       "Синтез речи выполняет Bestgen через настроенного провайдера. Доступ к провайдеру и генерацию аудио оставь Bestgen. Готовую запись автора можно подключить по его просьбе.",
-      operation === "edit" || narrate
+      !lesson && (operation === "edit" || narrate)
         ? 'Когда создаёшь сцены или субтитры, делай их отдельными редактируемыми клипами внутри корневой композиции. Для каждой сцены используй <div class="clip" id="scene-01" data-bestgen-scene="Название сцены" data-start="0" data-duration="4" data-track-index="0">…</div>. Каждый субтитр размести отдельным <p class="clip" id="caption-01" data-start="0.5" data-duration="2" data-track-index="1">Текст субтитра</p> с обычным редактируемым текстом. Используй уникальные id и числовые тайминги в секундах. Сцены, субтитры и звук держи на разных дорожках, сохраняя дорожки существующих клипов. Если анимируешь Canvas или используешь JavaScript, помещай визуал внутрь клипа сцены, а время анимации вычисляй относительно её data-start. Видимость и длительность клипов должны определяться их HTML-таймингами, чтобы правки в таймлайне меняли результат. Сохраняй структуру существующих сцен при правках, которые их не затрагивают.'
+        : null,
+      lesson
+        ? [
+            'В плеере урока верстай произвольные слайды внутри .lesson-slide. Сохраняй оболочку, data-bestgen-mascot, data-bestgen-controls и data-bestgen-levels. Бестич автоматически говорит по громкости озвучки и реплик Bestgen из assets/narration.',
+            'Для записи интерфейса в видео добавляй в main или в редактируемый слайд отдельные события без класса clip, например <div hidden data-lesson-action="send" data-start="2" data-value="Как найти x?"></div>. Время действий задавай в секундах от начала ролика. Пауза pause до resume замораживает урок при неизменной длине видео. Слайды, подписи и эмоции следуют за временем урока. Для своей анимации используй событие window lesson-frame и event.detail.position. Для привязки к фразе добавь data-bestgen-cue до синхронизации озвучки.',
+            `Доступные действия — ${lessonContract.actions.join(", ")}. Для send, reply и type укажи текст в data-value, для timer время 12:40 или -05:00, для slide номер с единицы или auto, для speed множитель, для volume процент, для speaker имя подготовленной дорожки data-lesson-speaker, для input и click добавь data-target с CSS-селектором внутри слайда. Для check задай полю data-answer или обработай lesson-check. При перемотке сбрасывай своё состояние по lesson-reset.`,
+            `Для эмоции добавь <div hidden data-mascot-state="happy" data-start="2" data-duration="1.5"></div>. Доступны ${lessonContract.states.join(", ")}. Субтитры автоматически следуют разметке слов. Для собственных подписей добавь отдельное событие с data-lesson-caption, data-start и data-duration.`,
+          ].join(" ")
         : null,
       voice?.instructions,
       motion && !scene
@@ -579,7 +588,7 @@ async function runAgent(
     trackAppendedMessages(chat, previousLength);
   }
   if (exportVideo || voice?.exportRequested?.()) {
-    const source = compositionSnapshot(id, project.revision);
+    const source = renderSnapshot(id, project.revision);
     if (!source) throw new Error("Не удалось зафиксировать входы для экспорта.");
     chat.exportId = describeExport(startExport(id, project.revision, project.name, source)).id;
   }

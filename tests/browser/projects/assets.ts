@@ -85,6 +85,15 @@ export async function checkAssets({ check, origin, folder }: Studio) {
   );
 
   const longAssetName = `${"0123456789abcdef".repeat(6)}.png`;
+  const indexPath = join(folder, "index.html");
+  const index = await readFile(indexPath, "utf8");
+  await writeFile(
+    indexPath,
+    index.replace(
+      "</body>",
+      `<button id="preview-interaction" style="position:fixed;top:20%;left:20%;z-index:9999" onclick="this.textContent='Нажато'">Нажать</button></body>`,
+    ),
+  );
   const html =
     '<!doctype html><h1></h1><img src="./sidebar.png" alt=""><script>document.querySelector("h1").textContent="Макет урока"</script>';
   await Promise.all([
@@ -270,6 +279,25 @@ export async function checkAssets({ check, origin, folder }: Studio) {
       await closeFile();
       await openFile("index.html");
       await page.waitForSelector(`${fileDialog} button[aria-label$="превью"]`, { visible: true });
+      const compositionIframe = await page.waitForSelector(
+        `${fileDialog} hyperframes-player >>> iframe`,
+      );
+      const composition = await compositionIframe?.contentFrame();
+      assert.ok(compositionIframe && composition);
+      const target = await composition.$eval("#preview-interaction", (button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return { x: (x + width / 2) / innerWidth, y: (y + height / 2) / innerHeight };
+      });
+      const bounds = await compositionIframe.boundingBox();
+      assert.ok(bounds);
+      await page.mouse.click(
+        bounds.x + bounds.width * target.x,
+        bounds.y + bounds.height * target.y,
+      );
+      await composition.waitForFunction(
+        () => document.querySelector("#preview-interaction")?.textContent === "Нажато",
+        { timeout: 3000 },
+      );
       await page.focus(`${fileDialog} [role="tab"][aria-selected="true"]`);
       await page.keyboard.press("ArrowRight");
       await page.keyboard.press("Enter");

@@ -67,7 +67,7 @@ function TextPreview({ source }: { source: string }) {
 }
 
 function CompositionPreview({ url }: { url: string }) {
-  const { host, player, status, playing } = useCompositionPlayer(url);
+  const { host, player, status, playing } = useCompositionPlayer(url, { interactive: true });
   return (
     <div className="relative size-full overflow-hidden rounded-lg bg-monitor">
       <span ref={host} aria-label="Предпросмотр index.html" className="absolute inset-0 block" />

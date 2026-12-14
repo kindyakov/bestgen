@@ -1,9 +1,17 @@
-import { insertHtmlBeforeClosing, updateCompositionFrame } from "@bestgen/hyperframes/editing";
+import {
+  lessonContract,
+  lessonClock,
+  insertHtmlBeforeClosing,
+  updateCompositionFrame,
+} from "@bestgen/hyperframes/editing";
 import boldPoster from "./bold-poster/index.html" with { type: "text" };
 import boldSignal from "./bold-signal/index.html" with { type: "text" };
 import editorialChart from "./editorial-chart/index.html" with { type: "text" };
 import glitchTitle from "./glitch-title/index.html" with { type: "text" };
 import desktop from "./lesson-player/desktop.html" with { type: "text" };
+import controls from "./lesson-player/controls.html" with { type: "text" };
+import engine from "./lesson-player/engine.html" with { type: "text" };
+import rigs from "./lesson-player/rigs.json";
 import lesson from "./lesson-player/index.html" with { type: "text" };
 import mobile from "./lesson-player/mobile.html" with { type: "text" };
 import license from "./html-video-LICENSE.txt" with { type: "text" };
@@ -84,7 +92,16 @@ export function lessonPlayerComposition(format: ProjectFormat) {
   if (!before || !after) throw new Error("В плеере урока отсутствует область слайдов.");
   return frame(adaptedProjectTemplates["lesson-player"].html, format)
     .replace("<!-- player -->", () => before)
-    .replace("<!-- /player -->", () => after);
+    .replace("<!-- /player -->", () => after)
+    .replace(
+      "</main>",
+      () =>
+        "</main>\n" +
+        htmlText(controls).replace("/* clock */ null", () => lessonClock.toString()) +
+        htmlText(engine)
+          .replace("/* contract */ {}", () => JSON.stringify(lessonContract))
+          .replace("/* rigs */ {}", () => JSON.stringify(rigs)),
+    );
 }
 
 export function adaptedProjectComposition(html: string, format: ProjectFormat) {

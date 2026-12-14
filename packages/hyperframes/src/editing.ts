@@ -13,6 +13,10 @@ import { DOMParser as SourceParser } from "linkedom";
 import { parse as parseDocument, parseFragment, serialize } from "parse5";
 
 import { applyHtmlChanges, attribute, find, htmlElements, type Element } from "./html-source";
+import { hasLessonPlayer, disabledInLesson, lessonEvent } from "./lesson-events";
+export { lessonClock } from "./lesson-clock";
+export { compileLessonMedia } from "./lesson-media";
+export { hasLessonPlayer, lessonContract } from "./lesson-events";
 import { sceneSequence } from "./scene-sequence";
 import { legacySections, moveSceneChildren, sceneModel } from "./scene-model";
 import {
@@ -87,6 +91,7 @@ type SceneClip = Pick<TimelineElement, "id" | "name" | "startTime" | "duration" 
 };
 
 export function parseEditableTimeline(html: string) {
+  const lesson = hasLessonPlayer(html);
   const source = stampHfIdsInPlace(html);
   const document = parseDocument(source);
   const authored = new Map<string, Element>();
@@ -142,6 +147,10 @@ export function parseEditableTimeline(html: string) {
   return {
     ...timeline,
     elements: timeline.elements
+      .filter((clip) => {
+        const node = authored.get(clip.id);
+        return !lesson || !node || !lessonEvent(node);
+      })
       .map(
         (
           clip,
@@ -298,16 +307,18 @@ export function narrationCues(source: string) {
 }
 
 export function narrationCueEvents(source: string) {
+  const lesson = hasLessonPlayer(source);
   const root = find(parseDocument(source, { sourceCodeLocationInfo: true }), (element) =>
     Boolean(attribute(element, "data-composition-id")),
   );
   if (!root) throw new Error("Композиция HyperFrames не найдена.");
   const events: { phrase: string; event: string }[] = [];
   function collect(element: Element) {
+    if (lesson && lessonEvent(element) && disabledInLesson(element)) return;
     const phrase = attribute(element, "data-bestgen-cue")?.trim();
     if (phrase && !pinnedPosition(element)) {
       const event = clipName(element);
-      if (clipStart(element) === undefined) {
+      if (clipStart(element) === undefined && !(lesson && lessonEvent(element))) {
         throw new Error(`Для события «${event}» с фразой «${phrase}» укажите числовой data-start.`);
       }
       events.push({ phrase, event });
@@ -339,11 +350,76 @@ export function narrationTrack(source: string) {
   };
 }
 
+type CaptionWord = { word: string; start: number; end: number };
+export function withLessonWords(html: string, tracks: ReadonlyMap<string, readonly CaptionWord[]>) {
+  if ((!tracks.size && !html.includes("data-bestgen-words=")) || !hasLessonPlayer(html))
+    return html;
+  const changes: Parameters<typeof applyHtmlChanges>[1] = [];
+  for (const node of htmlElements(parseDocument(html, { sourceCodeLocationInfo: true }))) {
+    if (node.tagName !== "audio") continue;
+    const file = attribute(node, "src")?.replace(/^\.\//, "");
+    const location = node.sourceCodeLocation;
+    if (!file || !location?.startTag) continue;
+    const words = tracks.get(file);
+    const old = location.attrs?.["data-bestgen-words"];
+    const key = attribute(node, "data-bestgen-levels")?.split("|")[0];
+    if (!words?.length && (!old || !key || key === file)) continue;
+    const at = location.startTag.endOffset - 1;
+    const json = JSON.stringify(words?.map((w) => [w.start, w.end, w.word]) ?? [])
+      .replaceAll("&", "&amp;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("<", "&lt;");
+    changes.push({
+      start: old?.startOffset ?? at,
+      end: old?.endOffset ?? at,
+      text: words?.length ? (old ? "" : " ") + 'data-bestgen-words="' + json + '"' : "",
+    });
+  }
+  return applyHtmlChanges(html, changes);
+}
+
+// Patch only audio start tags so agent-authored HTML and scene IDs survive unchanged.
+export async function withMascotLevels(
+  html: string,
+  read: (file: string) => Promise<string | undefined>,
+) {
+  if (!hasLessonPlayer(html)) return html;
+  const changes: Parameters<typeof applyHtmlChanges>[1] = [];
+  const cache = new Map<string, string | undefined>();
+  for (const node of htmlElements(parseDocument(html, { sourceCodeLocationInfo: true }))) {
+    if (
+      node.tagName !== "audio" ||
+      disabledInLesson(node) ||
+      Number(attribute(node, "data-volume") ?? 1) === 0
+    )
+      continue;
+    const file = attribute(node, "src")?.replace(/^\.\//, "");
+    const location = node.sourceCodeLocation;
+    if (!file || !location?.startTag) continue;
+    const old = location.attrs?.["data-bestgen-levels"];
+    if (old && attribute(node, "data-bestgen-levels")?.startsWith(file + "|")) continue;
+    if (!cache.has(file)) cache.set(file, await read(file));
+    const levels = cache.get(file);
+    if (!levels && !old) continue;
+    const at = location.startTag.endOffset - 1;
+    changes.push({
+      start: old?.startOffset ?? at,
+      end: old?.endOffset ?? at,
+      text: levels ? (old ? "" : " ") + 'data-bestgen-levels="' + file + "|" + levels + '"' : "",
+    });
+  }
+  return applyHtmlChanges(html, changes);
+}
+
 export function withNarration(
   source: string,
   media: string,
   duration: number,
-  timing?: { cueStarts: ReadonlyMap<string, number>; file?: string },
+  timing?: {
+    cueStarts?: ReadonlyMap<string, number>;
+    file?: string;
+    words?: readonly { word: string; start: number; end: number }[];
+  },
   recording?: string,
 ) {
   const document = parseDocument(source, { sourceCodeLocationInfo: true });
@@ -377,6 +453,7 @@ export function withNarration(
     duration,
     timing?.cueStarts,
     Boolean(previous),
+    hasLessonPlayer(source),
   );
   if (durationAttribute) durationAttribute.value = String(duration);
   else root.attrs.push({ name: "data-duration", value: String(duration) });
@@ -391,6 +468,11 @@ export function withNarration(
     "data-volume": "1",
   }))
     audio.attrs.push({ name, value });
+  if (timing?.words?.length && hasLessonPlayer(source))
+    audio.attrs.push({
+      name: "data-bestgen-words",
+      value: JSON.stringify(timing.words.map((w) => [w.start, w.end, w.word])),
+    });
   if (timing?.file) audio.attrs.push({ name: "data-bestgen-timing", value: timing.file });
   if (recording) audio.attrs.push({ name: "data-bestgen-recording", value: recording });
   audio.parentNode = root;
@@ -444,6 +526,7 @@ function retimeMeasuredClips(
   duration: number,
   cues: ReadonlyMap<string, number> | undefined,
   replacing: boolean,
+  lesson: boolean,
 ) {
   const scale = !replacing && authoredDuration > 0 ? duration / authoredDuration : 1;
 
@@ -495,6 +578,34 @@ function retimeMeasuredClips(
     >();
     for (const element of parent.childNodes) {
       if (!("attrs" in element)) continue;
+      // Lesson actions and reactions are independent overlays. Their duration is authored in seconds.
+      if (lesson && lessonEvent(element)) {
+        if (pinnedPosition(element)) continue;
+        const phrase = attribute(element, "data-bestgen-cue")?.trim();
+        const start = element.attrs.find((a) => a.name === "data-start");
+        if (phrase && (!cues || disabledInLesson(element))) {
+          // Imported recordings may have no word timings. Never replay a stale phrase.
+          if (start) element.attrs.splice(element.attrs.indexOf(start), 1);
+          continue;
+        }
+        if (phrase && cues) {
+          const measured = cues.get(phrase);
+          if (
+            measured === undefined ||
+            !Number.isFinite(measured) ||
+            measured < 0 ||
+            measured >= duration
+          )
+            throw new Error(`Не найдена метка времени: ${timedEvent(element)}.`);
+          if (start) start.value = String(measured);
+          else element.attrs.push({ name: "data-start", value: String(measured) });
+        } else if (inside && start) {
+          start.value = String(
+            relativeStart(Number(start.value), clock.start, clock.placed, scale),
+          );
+        }
+        continue;
+      }
       const pinned = pinnedPosition(element);
       const start = cues || pinned || inside || owned.has(element) ? clipStart(element) : undefined;
       if (start !== undefined) {

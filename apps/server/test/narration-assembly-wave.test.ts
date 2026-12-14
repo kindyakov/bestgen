@@ -1,10 +1,93 @@
+import { beginTurnEdit } from "../src/features/agent-turns/turn-edit";
+import { digest } from "../src/infrastructure/digests";
+import {
+  retryNarrationTiming,
+  stageNarrationAudio,
+} from "../src/features/narration/recording/publication";
+import {
+  loadPendingNarration,
+  savePendingNarration,
+} from "../src/features/narration/persistence/pending";
+import { storeSpeechWords } from "../src/features/narration/timing/word-cache";
+import {
+  publishComposition,
+  compositionSnapshot,
+  renderSnapshot,
+} from "../src/features/compositions/composition-revisions";
+import { attachNarration } from "../src/features/narration/recording/import";
+import { briefFiles } from "../src/features/video-brief/brief.service";
+import { projectTemplateComposition } from "../src/features/projects/project-templates";
 import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assembleFragmentAudio } from "../src/features/narration/audio/assembly";
-import { wrapNarrationPcm } from "../src/features/narration/audio/wave";
+import { narrationLevels, wrapNarrationPcm } from "../src/features/narration/audio/wave";
 const sampleRate = 24_000;
+
+test.skipIf(!process.env.BESTGEN_FFMPEG_DIR)(
+  "first lesson WAV import uses the narration script without paid recognition",
+  async () => {
+    const folder = await mkdtemp(join(tmpdir(), "bestgen-lesson-import-"));
+    try {
+      await Bun.write(
+        join(folder, "index.html"),
+        projectTemplateComposition("lesson-player", "16:9"),
+      );
+      await Bun.write(join(folder, briefFiles.narration), "Привет [pause:0.2] мир");
+      const { bytes } = wrapNarrationPcm(new Uint8Array(sampleRate * 2 * 6));
+      await attachNarration(folder, bytes, "wav", 6);
+      const html = await Bun.file(join(folder, "index.html")).text();
+      expect(
+        html.includes('data-bestgen-words="[[0,3,&quot;Привет&quot;],[3,6,&quot;мир&quot;]]"'),
+      ).toBe(true);
+      expect(html.includes("data-bestgen-levels=")).toBe(true);
+      const source = html.replace(
+        "</main>",
+        '<div hidden data-start="1" data-lesson-action="pause"></div><div hidden data-start="2" data-lesson-action="resume"></div></main>',
+      );
+      await Bun.write(join(folder, "index.html"), source);
+      for (const revisionNumber of [1, 2]) {
+        await Bun.write(join(folder, "notes.txt"), String(revisionNumber));
+        const { revision } = await publishComposition(folder, folder);
+        const authored = await Bun.file(
+          join(compositionSnapshot(folder, revision)!, "index.html"),
+        ).text();
+        const rendered = await Bun.file(
+          join(renderSnapshot(folder, revision)!, "index.html"),
+        ).text();
+        expect(authored === source).toBe(true);
+        expect(rendered.match(/<audio /g)).toHaveLength(2);
+        expect(rendered.includes('data-playback-start="1"')).toBe(true);
+      }
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  },
+);
+test.skipIf(!process.env.BESTGEN_FFMPEG_DIR)(
+  "mascot envelope follows speech energy and silence at 60 fps",
+  async () => {
+    const samples = new Int16Array(sampleRate);
+    samples.fill(1000, 4000, 8000);
+    samples.fill(6000, 8000, 12000);
+    const { bytes } = wrapNarrationPcm(new Uint8Array(samples.buffer));
+    const dir = await mkdtemp(join(tmpdir(), "bestgen-levels-"));
+    const path = join(dir, "test.wav");
+    let levels: Buffer;
+    try {
+      await Bun.write(path, bytes);
+      levels = Buffer.from(await narrationLevels(path), "base64");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    expect(levels).toHaveLength(60);
+    expect(levels[9]).toBe(0);
+    expect(levels[10]).toBeGreaterThan(0);
+    expect(levels[20]).toBeGreaterThan(levels[10]!);
+    expect(levels[30]).toBe(0);
+  },
+);
 
 async function fixture(
   directory: string,
@@ -173,3 +256,89 @@ test("replaces excess recorded silence at a fragment join with the exact pause",
     await rm(jobDirectory, { recursive: true, force: true });
   }
 });
+
+test.skipIf(!process.env.BESTGEN_FFMPEG_DIR)(
+  "failed lesson audio decode preserves measured phrase times and allows retry",
+  async () => {
+    const folder = await mkdtemp(join(tmpdir(), "bestgen-lesson-retry-"));
+    try {
+      const path = join(folder, "index.html");
+      const extra = wrapNarrationPcm(new Uint8Array(sampleRate * 2)).bytes;
+      const line = "assets/narration/" + digest(extra) + ".wav";
+      const source = projectTemplateComposition("lesson-player", "16:9").replace(
+        "</main>",
+        '<audio src="' +
+          line +
+          '" data-track-index="4" data-start="1" data-duration="1"></audio><div hidden data-bestgen-cue="Привет" data-lesson-action="chat"></div></main>',
+      );
+      await Bun.write(path, source);
+      await Bun.write(
+        join(folder, "voice.wav"),
+        wrapNarrationPcm(new Uint8Array(sampleRate * 12)).bytes,
+      );
+      const file = await stageNarrationAudio(folder, join(folder, "voice.wav"), "wav");
+      await storeSpeechWords(join(folder, file), [{ word: "Привет", start: 0.5, end: 1 }]);
+      await Bun.write(join(folder, line), "bad audio");
+      await savePendingNarration(folder, {
+        sourceDigest: digest(source),
+        textVersion: digest(""),
+        file,
+        duration: 6,
+        message: "test",
+      });
+      const retry = () => retryNarrationTiming(folder, new AbortController().signal);
+      await expect(retry()).rejects.toThrow("громкость");
+      expect((await loadPendingNarration(folder, source))?.cueStarts).toEqual([["Привет", 0.5]]);
+      expect((await Bun.file(path).text()) === source).toBe(true);
+      await Bun.write(join(folder, line), extra);
+      await retry();
+      const updated = await Bun.file(path).text();
+      expect(updated.includes('data-lesson-action="chat" data-start="0.5"')).toBe(true);
+      expect(await loadPendingNarration(folder, updated)).toBeNull();
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(!process.env.BESTGEN_FFMPEG_DIR)(
+  "agent publication embeds the staged line captions and envelope in the editable lesson",
+  async () => {
+    const folder = await mkdtemp(join(tmpdir(), "bestgen-lesson-line-"));
+    const workspace = await mkdtemp(join(tmpdir(), "bestgen-lesson-agent-"));
+    try {
+      const path = join(folder, "index.html");
+      const source = projectTemplateComposition("lesson-player", "16:9");
+      await Bun.write(path, source);
+      const edit = await beginTurnEdit(folder, workspace, true);
+      await edit.prepareWorkspace();
+      const bytes = wrapNarrationPcm(new Uint8Array(sampleRate * 2)).bytes;
+      const line = "assets/narration/" + digest(bytes) + ".wav";
+      await Bun.write(join(workspace, line), bytes);
+      await edit.narrationDraft.onStagedClip(line, "Всё верно!", 1);
+      await Bun.write(
+        join(workspace, "index.html"),
+        source.replace(
+          "</main>",
+          '<audio src="' +
+            line +
+            '" data-track-index="4" data-start="1" data-duration="1"></audio></main>',
+        ),
+      );
+      await edit.publish({
+        projectId: crypto.randomUUID(),
+        turn: { engine: "codex", id: crypto.randomUUID() },
+        scene: undefined,
+        signal: new AbortController().signal,
+      });
+      const html = await Bun.file(path).text();
+      expect(
+        html.includes('data-bestgen-words="[[0,0.5,&quot;Всё&quot;],[0.5,1,&quot;верно!&quot;]]"'),
+      ).toBe(true);
+      expect(html.includes('data-bestgen-levels="' + line + "|")).toBe(true);
+      expect(html.includes('data-lesson-part="')).toBe(false);
+    } finally {
+      for (const root of [folder, workspace]) await rm(root, { recursive: true, force: true });
+    }
+  },
+);

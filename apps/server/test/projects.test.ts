@@ -189,9 +189,12 @@ test("adapted templates publish both formats as standalone project HTML", async 
           expect(html).toContain(
             `data-lesson-player-viewport="${format === "9:16" ? "mobile" : "desktop"}"`,
           );
-          expect(projectTemplateComposition("lesson-player", format)).not.toMatch(
-            /<(script|iframe)\b/i,
-          );
+          const lesson = projectTemplateComposition("lesson-player", format);
+          expect(lesson.match(/<script\b[^>]*>/gi)).toEqual([
+            "<script data-bestgen-controls>",
+            "<script data-bestgen-mascot>",
+          ]);
+          expect(lesson).not.toContain("<iframe");
         } else {
           expect(html).toContain("Apache License");
         }
@@ -247,7 +250,7 @@ test("all authored template clips are visible on the timeline in both formats", 
 
 test("lesson player keeps the shell outside independently editable slide scenes", () => {
   const template = projectTemplateCatalog.find(({ id }) => id === "lesson-player");
-  expect(template?.fields.map(({ id }) => id)).toEqual(["topic"]);
+  expect(template?.fields.map(({ id }) => id)).toEqual(["topic", "timer"]);
   for (const format of projectFormats) {
     const html = projectTemplateComposition("lesson-player", format);
     const { elements } = parseEditableTimeline(html);
@@ -317,6 +320,14 @@ test("the template gallery posters match the shipped compositions", async () => 
   ).toEqual(expected);
 });
 
+test("lesson timer rejects invalid timestamps and markup", async () => {
+  for (const timer of ["12:60", "<b>", "1.5"]) {
+    await expect(
+      renderProjectTemplate("lesson-player", "16:9", { values: { timer } }),
+    ).rejects.toThrow("минуты и секунды");
+  }
+});
+
 test("all template fields render together in both formats without injecting markup", async () => {
   for (const { id, fields } of projectTemplateCatalog) {
     expect(fields.length, id).toBeGreaterThan(0);
@@ -327,13 +338,21 @@ test("all template fields render together in both formats without injecting mark
       const values = Object.fromEntries(
         fields.map((field, i) => [
           field.id,
-          field.kind === "series" ? "Утро\t-2\nВечер\t11" : `<правка ${i}>`,
+          field.id === "timer"
+            ? "-05:00"
+            : field.kind === "series"
+              ? "Утро\t-2\nВечер\t11"
+              : `<правка ${i}>`,
         ]),
       );
       const customized = await renderProjectTemplate(id, format, { values });
       for (const [i, field] of fields.entries()) {
         expect(customized).toContain(
-          field.kind === "series" ? ">Вечер</text>" : `&lt;правка ${i}&gt;`,
+          field.id === "timer"
+            ? ">-05:00<"
+            : field.kind === "series"
+              ? ">Вечер</text>"
+              : `&lt;правка ${i}&gt;`,
         );
       }
       expect(customized).not.toContain("<правка ");

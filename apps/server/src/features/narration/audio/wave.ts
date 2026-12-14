@@ -3,11 +3,11 @@ import { join } from "node:path";
 const sampleRate = 24_000;
 const bytesPerSample = 2;
 
-async function decodePcm(input: Uint8Array<ArrayBuffer>, options: string[]) {
+function pcmProcess(input: Blob, options: string[]) {
   const binary = process.env.BESTGEN_FFMPEG_DIR
     ? join(process.env.BESTGEN_FFMPEG_DIR, process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg")
     : "ffmpeg";
-  const child = Bun.spawn(
+  return Bun.spawn(
     [
       binary,
       "-v",
@@ -23,12 +23,16 @@ async function decodePcm(input: Uint8Array<ArrayBuffer>, options: string[]) {
     ],
     {
       env: childEnvironment(),
-      stdin: new Blob([input]),
+      stdin: input,
       stdout: "pipe",
       stderr: "ignore",
       timeout: 90_000,
     },
   );
+}
+
+async function decodePcm(input: Uint8Array<ArrayBuffer>, options: string[]) {
+  const child = pcmProcess(new Blob([input]), options);
   const [code, output] = await Promise.all([
     child.exited,
     new Response(child.stdout).arrayBuffer(),
@@ -36,6 +40,40 @@ async function decodePcm(input: Uint8Array<ArrayBuffer>, options: string[]) {
   if (code !== 0 || !output.byteLength)
     throw new Error("FFmpeg не смог подготовить дорожку озвучки.");
   return new Uint8Array(output);
+}
+
+// One byte per animation frame. Keep the envelope with the recording so seeks and
+// offline renders need neither a playing audio element nor a browser audio context.
+export async function narrationLevels(path: string) {
+  const child = pcmProcess(Bun.file(path), ["-i", "pipe:0"]);
+  const levels: number[] = [];
+  let energy = 0;
+  let count = 0;
+  let lowByte: number | undefined;
+  function flush() {
+    const rms = Math.sqrt(energy / count) / 32768;
+    levels.push(rms < 0.005 ? 0 : Math.round(255 * Math.min(1, Math.sqrt(rms * 4))));
+    count = 0;
+    energy = 0;
+  }
+  // Pipe chunks may end in the middle of a little-endian sample or an animation frame.
+  for await (const chunk of child.stdout) {
+    for (let i = 0; i < chunk.length; i++) {
+      const byte = chunk[i]!;
+      if (lowByte === undefined) {
+        lowByte = byte;
+        continue;
+      }
+      const sample = ((byte << 24) >> 16) | lowByte;
+      lowByte = undefined;
+      energy += sample * sample;
+      if (++count === sampleRate / 60) flush();
+    }
+  }
+  if (count) flush();
+  if ((await child.exited) !== 0 || !levels.length || lowByte !== undefined)
+    throw new Error("Не удалось вычислить громкость для Бестича.");
+  return Buffer.from(levels).toString("base64");
 }
 
 function wave(pcm: Uint8Array, samples: number) {

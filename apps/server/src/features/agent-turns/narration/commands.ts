@@ -34,7 +34,7 @@ export type AgentNarrationDraft = {
   preconditions?: (entries: TurnFile[]) => TurnFile[];
   turn?: TurnIdentity;
   onStagedAudio: (file: string) => void;
-  onStagedClip?: (file: string) => Promise<void>;
+  onStagedClip?: (file: string, text: string, duration: number) => Promise<void>;
 };
 
 const assemblyOptions = narrationJobInput.omit({
@@ -125,7 +125,11 @@ export function agentNarration(
             variantFolder,
             inputs,
           );
-          await draft?.onStagedClip?.(result.file);
+          await draft?.onStagedClip?.(
+            result.file,
+            input.lines.map((line) => line.text).join(" "),
+            result.duration,
+          );
           return result;
         }
         case "pronunciation": {

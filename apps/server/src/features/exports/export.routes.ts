@@ -1,7 +1,7 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { allowsLocalRequest } from "../../infrastructure/local-origin";
 import { binary } from "../../infrastructure/openapi";
-import { compositionSnapshot } from "../compositions/composition-revisions";
+import { renderSnapshot } from "../compositions/composition-revisions";
 import { findProject } from "../projects/project.service";
 import { describeExport, findExport, startExport } from "./export.service";
 
@@ -47,7 +47,7 @@ export function registerExportRoutes(api: OpenAPIHono) {
       return c.json({ message: "Запустите экспорт из Bestgen." }, 403);
     const { projectId, revision } = c.req.valid("json");
     const project = findProject(projectId);
-    const source = compositionSnapshot(projectId, revision);
+    const source = renderSnapshot(projectId, revision);
     if (!project || !source)
       return c.json({ message: "Обновите превью и повторите экспорт." }, 404);
     return c.json(describeExport(startExport(projectId, revision, project.name, source)), 202);

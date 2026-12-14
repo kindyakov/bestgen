@@ -3,7 +3,12 @@ import { useEffect, useRef, useState } from "react";
 
 export function useCompositionPlayer(
   source: string,
-  { hover = false, start, end }: { hover?: boolean; start?: number; end?: number } = {},
+  {
+    hover = false,
+    interactive = false,
+    start,
+    end,
+  }: { hover?: boolean; interactive?: boolean; start?: number; end?: number } = {},
 ) {
   const host = useRef<HTMLSpanElement>(null);
   const player = useRef<HyperframesPlayer | null>(null);
@@ -25,7 +30,8 @@ export function useCompositionPlayer(
       element.setAttribute("sandbox-origin", "opaque");
       element.setAttribute("src-carries-runtime", "");
       element.setAttribute("disable-click-to-play", "");
-      element.inert = true;
+      element.inert = !interactive;
+      element.toggleAttribute("interactive", interactive);
       if (end === undefined) element.setAttribute("loop", "");
       if (hover || start !== undefined) element.setAttribute("muted", "");
       const autoPlay = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -90,7 +96,7 @@ export function useCompositionPlayer(
       player.current?.remove();
       player.current = null;
     };
-  }, [source, hover, start, end]);
+  }, [source, hover, interactive, start, end]);
 
   return { host, player, status, playing };
 }

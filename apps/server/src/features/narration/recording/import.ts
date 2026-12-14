@@ -1,3 +1,8 @@
+import { readBriefField } from "../../video-brief/brief.service";
+import { estimateCaptions } from "../timing/captions";
+import { hasLessonPlayer, narrationCueEvents } from "@bestgen/hyperframes/editing";
+import { readSpeechWords } from "../timing/word-cache";
+import { resolveSpeechCues } from "../timing/cues";
 import { projectPath, writeProjectFile } from "../../projects/project-files";
 import { digest } from "../../../infrastructure/digests";
 import { narrationRecordingLimit } from "../persistence/pending";
@@ -27,14 +32,26 @@ export async function attachNarration(
   const filename = await writeAudio(folder, bytes, extension);
   const recordedDuration = await audioDuration(projectPath(folder, filename));
   const duration = requestedDuration ?? recordedDuration;
+  const lesson = hasLessonPlayer(source);
+  const words = lesson ? await readSpeechWords(projectPath(folder, filename)) : undefined;
   await publishCompositionAudio(
     folder,
     source,
-    withNarration(
+    await withNarration(
+      folder,
       source,
       filename,
       duration,
-      undefined,
+      words
+        ? { words, cueStarts: resolveSpeechCues(narrationCueEvents(source), words, duration) }
+        : lesson
+          ? {
+              words: estimateCaptions(
+                (await readBriefField(folder, "narration")).text,
+                recordedDuration,
+              ),
+            }
+          : undefined,
       narrationRecording(filename, recordedDuration),
     ),
   );

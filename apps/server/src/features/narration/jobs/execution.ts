@@ -22,7 +22,7 @@ import { type ActiveNarrationJob, withActiveJob } from "./active";
 import { StaleNarration, verifyAgainstSnapshot } from "./input";
 import { fragmentOptions, saveJob, findAssembledAudio } from "../persistence/jobs";
 import { jobView } from "./view";
-import { jobSpeechWords } from "../recording/job-timing";
+import { jobSpeechWords, jobCaptionWords } from "../recording/job-timing";
 
 export const interruptedMessage = "Озвучка прервана. Готовые фрагменты сохранены.";
 
@@ -202,6 +202,7 @@ async function executeJob(
       signal,
       ensureFresh,
       allowRecognition: Boolean(decision.allowTimingRecognition),
+      captions: () => jobCaptionWords(variant, job, signal),
       words: () => jobSpeechWords(variant, job, Boolean(decision.allowTimingRecognition), signal),
     });
     job.status = draft ? "stale" : "completed";

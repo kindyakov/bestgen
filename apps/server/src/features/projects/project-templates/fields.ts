@@ -153,6 +153,7 @@ export const templateTextSlots: Partial<Record<ProjectTemplateId, TextSlot[]>> =
   ],
   "lesson-player": [
     slot("topic", "Тема", "Линейные уравнения", 48),
+    slot("timer", "Таймер (мм:сс, − для обратного отсчёта)", "00:00", 7),
   ],
   "logo-outro": [
     slot("headline", "Название", "Точка света", 50),
@@ -206,6 +207,8 @@ export async function fillTemplate(
       }
       continue;
     }
+    if (id === "lesson-player" && key === "timer" && !/^[-−]?\d{1,3}:[0-5]\d$/.test(value))
+      throw new TemplateInputError("Укажите минуты и секунды, например 12:40 или -05:00.");
     const binding = slots.find(({ field }) => field.id === key);
     if (!binding) throw new TemplateInputError("Это поле недоступно для выбранного шаблона.");
     if (value.length > binding.field.maxLength || /[\r\n\0]/.test(value))

@@ -1,0 +1,777 @@
+<style>
+#lesson .lesson-slide[data-hidden]{display:none!important}
+#lesson .lesson-slide.lp-selected{pointer-events:auto!important;display:block!important;visibility:visible!important;opacity:1!important}
+#lesson [data-control]{cursor:pointer}
+#lesson [data-control][data-hit],#lesson [data-lesson-hit]{filter:brightness(.86);translate:0 2px;box-shadow:0 0 0 4px #365df242}
+#lesson .lp-chat{display:flex;flex-direction:column;flex:1;min-height:0;gap:12px;background:white;border-radius:22px;padding:12px;color:#152246}
+#lesson .lp-chat[hidden],#lesson .lp-panel[hidden],#lesson .lp-off{display:none!important}
+#lesson .lp-thread{display:flex;flex-direction:column;gap:12px;overflow:auto;min-height:0;flex:1}
+#lesson .lp-thread p{padding:10px 13px;border-radius:16px 16px 16px 5px;background:#eef2ff;align-self:start;white-space:pre-wrap;overflow-wrap:anywhere;max-width:92%;font:500 15px/1.45 Manrope,sans-serif}
+#lesson .lp-thread p[data-user]{background:#365df2;color:white;align-self:end;border-radius:16px 16px 5px 16px}
+#lesson .lp-chat form{display:flex;align-items:center;background:#f3f5fc;border:1px solid #dfe5f5;border-radius:18px;padding:5px}
+#lesson .lp-chat input{flex:1;min-width:0;font:500 15px Manrope,sans-serif;padding:8px;outline:none}
+#lesson .lp-chat button,#lesson .lp-card button,#lesson .lp-dismiss{background:#365df2;color:white;font-weight:700;border-radius:12px;padding:10px 16px;cursor:pointer}
+#lesson .lp-panel{position:absolute;inset:0;z-index:60;display:grid;place-items:center;background:#0d18395c;padding:20px}
+#lesson .lp-card{background:white;color:#142249;max-height:90%;overflow:auto;width:min(440px,100%);box-shadow:0 18px 50px #12255225;border-radius:24px;padding:24px;display:grid;gap:13px;font:600 16px/1.45 Manrope,sans-serif}
+#lesson .lp-card h2{font:800 22px/1.2 Manrope,sans-serif}
+#lesson .lp-card button:not(:last-child){color:#365df2;background:#edf1ff}
+#lesson .lp-card p{white-space:pre-wrap;overflow-wrap:anywhere}
+#lesson .lp-toast{position:absolute;left:50%;bottom:18%;transform:translateX(-50%);z-index:52;padding:12px 20px;border-radius:15px;color:white;background:#152246;font-weight:700;pointer-events:none}
+#lesson .lp-toast:empty{display:none}
+#lesson .lp-dismiss{display:none}
+#lesson [data-control=mic][aria-pressed=true]{background:#ff8545;color:white}
+#lesson [data-lesson-player-viewport=mobile] aside.lp-open{display:flex!important;position:absolute;inset:12% 10px 10px;background:#edf1fa;border-radius:24px;box-shadow:0 0 0 100vh #12255255;padding:12px;z-index:55}
+#lesson aside.lp-open [data-tutor-figure]{left:65%;width:70%}
+#lesson aside.lp-open .lp-dismiss{display:block}
+#lesson [data-caption-text]{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;opacity:1}
+#lesson [data-caption-text] mark{background:#365df2;color:white;border-radius:5px;padding:0 2px}
+#lesson [data-subtitles=off] [data-caption-text]{display:none}
+#lesson [data-control=play][aria-pressed=true] svg{display:none}
+#lesson [data-control=play][aria-pressed=true]::after{content:"";width:12px;height:16px;border-inline:4px solid currentColor}
+</style>
+<script data-bestgen-controls>
+(() => {
+  const root = document.querySelector("#lesson");
+  const shell = root.querySelector("[data-lesson-player-viewport]");
+  const mobile = shell.dataset.lessonPlayerViewport === "mobile";
+  const aside = shell.querySelector("aside");
+  const voice = aside.querySelectorAll("[data-lesson-voice]");
+  const chat = aside.querySelector("[data-lesson-chat]");
+  chat.className = "lp-chat";
+  chat.innerHTML =
+    '<div class="lp-thread" role="log"></div><form><input aria-label="Сообщение Бестичу" placeholder="Напиши Бестичу…" autocomplete="off"><button type="submit" aria-label="Отправить сообщение">↑</button></form>';
+  const thread = chat.firstElementChild;
+  const input = chat.querySelector("input");
+  aside.insertAdjacentHTML(
+    "beforeend",
+    '<button class="lp-dismiss" data-control="close">Закрыть</button>',
+  );
+  shell.insertAdjacentHTML(
+    "beforeend",
+    '<div class="lp-toast" role="status"></div><div hidden class="lp-panel"><section class="lp-card" role="dialog"></section></div>',
+  );
+  const toast = shell.querySelector(".lp-toast");
+  const panel = shell.querySelector(".lp-panel");
+  const card = panel.firstElementChild;
+  const buttons = (key) => [...shell.querySelectorAll('[data-control="' + key + '"]')];
+  const clock = shell.querySelector("[data-lesson-timer]");
+  const slideNodes = [...root.querySelectorAll(".lesson-slide")]
+    .filter((el) => !el.closest("[data-hidden]"))
+    .sort((a, b) => a.dataset.start - b.dataset.start);
+  const slideTitle = (el, i) => el.dataset.bestgenScene || "Слайд " + (i + 1);
+  const nav = shell.querySelector("nav");
+  const item = nav.querySelector("button");
+  nav.replaceChildren(
+    ...slideNodes.map((el, i) => {
+      const step = item.cloneNode(true);
+      step.dataset.value = String(i + 1);
+      step.setAttribute("aria-label", slideTitle(el, i));
+      return step;
+    }),
+  );
+  function parseClock(label) {
+    const [minutes, seconds] = label.replace(/^[-−]/, "").split(":").map(Number);
+    return { start: minutes * 60 + seconds, sign: /^[-−]/.test(label) ? -1 : 1 };
+  }
+  const initial = parseClock(clock.textContent.trim());
+  let time = 0,
+    state,
+    cursor = 0,
+    lastTime = -1,
+    actions = [],
+    captions = [],
+    words = [],
+    lastCaption;
+  const manual = [];
+  let authored = [];
+  const controls = new Map();
+  for (const key of ["speaker", "speed", "volume"]) controls.set(key, buttons(key)[0].lastChild);
+  function voiceLabel(value) {
+    if (value === "female") return "Женский";
+    if (value === "male") return "Мужской";
+    return value;
+  }
+  const defaultSpeaker = controls.get("speaker").textContent;
+  function reset() {
+    state = {
+      ...initial,
+      at: 0,
+      paused: false,
+      mode: "voice",
+      open: false,
+      cc: true,
+      mic: false,
+      volume: 70,
+      speed: 1,
+      speaker: defaultSpeaker,
+
+      noticeUntil: 0,
+      hitUntil: 0,
+    };
+    cursor = 0;
+    panel.hidden = true;
+    input.value = "";
+    thread.replaceChildren();
+    lastCaption = undefined;
+    clearHits();
+    toast.textContent = "";
+  }
+  const makeClock = /* clock */ null;
+  const slides = slideNodes.map((el) => ({
+    start: Number(el.dataset.start),
+    duration: Number(el.dataset.duration),
+  }));
+  const media = [];
+  let speakers = [],
+    timeline = makeClock([], slides, []),
+    manualTransport = false;
+  const allAudio = () =>
+    [...document.querySelectorAll("audio[data-start]")].filter(
+      (el) => !el.closest("[data-hidden]"),
+    );
+  function readMedia(el) {
+    const d = el.dataset;
+    if (d.lessonMedia) return JSON.parse(d.lessonMedia);
+    const offset = [d.playbackStart, d.mediaStart].find(
+      (v) => v?.trim() && Number.isFinite(+v) && +v >= 0,
+    );
+    const rate = parseFloat(d.playbackRate);
+    return {
+      start: Number(d.start),
+      duration: Number(d.duration),
+      speaker: d.lessonSpeaker || "",
+      volume: Number(d.volume ?? 1),
+      offset: Number(offset ?? 0),
+      rate: Number.isFinite(rate) && rate > 0 ? Math.max(0.1, Math.min(10, rate)) : 1,
+    };
+  }
+  function loadMedia() {
+    for (const el of allAudio()) {
+      if (el.dataset.lessonPart && el.dataset.lessonPart !== "0") continue;
+      const track = readMedia(el);
+      const levels = atob(el.dataset.bestgenLevels?.split("|")[1] ?? "");
+      media.push({ ...track, el, levels });
+      if (!el.dataset.bestgenWords || !track.volume) continue;
+      for (const [a, b, text] of JSON.parse(el.dataset.bestgenWords)) {
+        const start = track.start + Math.max(0, (a - track.offset) / track.rate);
+        const end = track.start + Math.min(track.duration, (b - track.offset) / track.rate);
+        if (end > start) words.push({ start, end, text, speaker: track.speaker });
+      }
+    }
+    words.sort((a, b) => a.start - b.start);
+    speakers = [...new Set(media.map((m) => m.speaker).filter(Boolean))];
+  }
+  function rebuild() {
+    timeline = makeClock(
+      actions,
+      slides,
+      speakers,
+      media.map((m) => m.rate),
+    );
+  }
+  function levelAt(position, speaker) {
+    let level = 0;
+    for (const track of media) {
+      if (track.speaker && track.speaker !== speaker) continue;
+      const local = position - track.start;
+      if (local < 0 || local >= track.duration) continue;
+      const index = Math.floor((track.offset + local * track.rate) * 60 + 1e-6);
+      level = Math.max(level, ((track.levels.charCodeAt(index) || 0) * track.volume) / 255);
+    }
+    return Math.min(1, level);
+  }
+  // Manual changes are ephemeral. The compiled preview and MP4 instead use
+  // the same clock's pre-cut audio segments from the immutable snapshot.
+  const mutedBefore = new Map();
+  function manualAudio(track) {
+    const audio = new Audio(track.el.currentSrc || track.el.src);
+    audio.addEventListener("timeupdate", () => {
+      if (!window.__player?.isPlaying?.()) audio.pause();
+    });
+    return audio;
+  }
+  function syncLive(frame) {
+    if (!manualTransport) return;
+    const running =
+      window.__player?.isPlaying?.() &&
+      !frame.paused &&
+      frame.playing &&
+      time < window.__player.getDuration();
+    for (const el of allAudio()) {
+      if (!mutedBefore.has(el)) mutedBefore.set(el, el.muted);
+      el.muted = true;
+    }
+    for (const m of media) {
+      const dt = frame.position - m.start;
+      if (!running || dt < 0 || dt >= m.duration || (m.speaker && m.speaker !== frame.speaker)) {
+        m.live?.pause();
+        continue;
+      }
+      const audio = (m.live ??= manualAudio(m));
+      const target = m.offset + dt * m.rate;
+      audio.volume = Math.min(1, Math.max(0, frame.volume * m.volume));
+      audio.playbackRate = Math.max(0.1, Math.min(10, m.rate * frame.speed));
+      if (audio.paused || Math.abs(audio.currentTime - target) > 0.09) audio.currentTime = target;
+      if (audio.paused) audio.play().catch(() => {});
+    }
+  }
+  function releaseLive() {
+    if (!manualTransport) return;
+    for (const m of media) m.live?.pause();
+    for (const [el, muted] of mutedBefore) el.muted = muted;
+    mutedBefore.clear();
+    manualTransport = false;
+  }
+  function clearHits() {
+    shell.querySelectorAll("[data-hit],[data-lesson-hit]").forEach((el) => {
+      delete el.dataset.hit;
+      delete el.dataset.lessonHit;
+    });
+  }
+  function current(t) {
+    return timeline.sample(t).slide;
+  }
+  function timer(t) {
+    return Math.max(0, state.start + (timeline.sample(t).elapsed - state.at) * state.sign);
+  }
+  const layers = slideNodes.flatMap((slide, i) =>
+    [slide, ...slide.querySelectorAll(".clip[data-start]")].map((el) => ({
+      el,
+      i,
+      display: el.style.display,
+      start: Number(el.dataset.start),
+      end: Number(el.dataset.start) + Number(el.dataset.duration),
+    })),
+  );
+  let override = false,
+    activeFrame;
+  const observer = new MutationObserver(() => {
+    if (override) showFrame(activeFrame);
+  });
+  function showFrame(frame) {
+    activeFrame = frame;
+    const changed = Math.abs(frame.position - time) > 1e-6 || frame.paused || !frame.playing;
+    if (!changed && !override) return;
+    if (changed !== override) {
+      override = changed;
+      observer.disconnect();
+      if (changed)
+        for (const { el } of layers)
+          observer.observe(el, {
+            attributes: true,
+            attributeFilter: ["style", "data-hf-clip-hidden"],
+          });
+    }
+    for (const { el, i, start, end, display } of layers) {
+      const visible =
+        i === frame.slide &&
+        frame.position >= start &&
+        frame.position < end &&
+        !el.closest("[data-hidden]");
+      if (el.hasAttribute("data-hf-clip-hidden") === visible)
+        el.toggleAttribute("data-hf-clip-hidden", !visible);
+      if (visible && el.style.display === "none" && display !== "none") el.style.display = display;
+      const mode = visible ? "visible" : "hidden";
+      if (el.style.visibility !== mode) el.style.setProperty("visibility", mode, "important");
+      if (!changed && visible) el.style.removeProperty("visibility");
+    }
+    for (const slide of slideNodes)
+      for (const animation of slide.getAnimations({ subtree: true })) {
+        const owner = animation.effect?.target?.closest("[data-start]") || slide;
+        animation.pause();
+        animation.currentTime = Math.max(0, frame.position - Number(owner.dataset.start)) * 1000;
+      }
+  }
+  function message(text, user) {
+    if (!text) return;
+    const bubble = document.createElement("p");
+    bubble.textContent = text;
+    bubble.toggleAttribute("data-user", user);
+    thread.append(bubble);
+  }
+  function dialog(title, body, options = []) {
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+    card.replaceChildren(heading);
+    if (body) {
+      const p = document.createElement("p");
+      p.textContent = body;
+      card.append(p);
+    }
+    for (const [key, label, value] of [...options, ["close", "Закрыть"]]) {
+      const button = document.createElement("button");
+      button.textContent = label;
+      button.dataset.control = key;
+      if (value != null) button.dataset.value = String(value);
+      card.append(button);
+    }
+    panel.hidden = false;
+  }
+  function perform({ action, value = "", target = "", at }, live = false) {
+    clearHits();
+    const index = current(at);
+    const slide = slideNodes[index];
+    const notice = (text) => {
+      toast.textContent = text;
+      state.noticeUntil = at + 1.6;
+    };
+    const toggle = (old) => (value === "" ? !old : value === "on" || value === "true");
+    const changeSlide = () => {
+      panel.hidden = true;
+      state.open = false;
+    };
+    switch (action) {
+      case "voice":
+      case "chat":
+      case "ask":
+      case "tutor":
+        state.mode = action === "ask" || action === "chat" ? "chat" : "voice";
+        state.open = true;
+        panel.hidden = true;
+        break;
+      case "send":
+      case "reply":
+      case "type":
+        state.mode = "chat";
+        state.open = true;
+        if (action === "type") input.value = value;
+        else {
+          message(value || (action === "send" ? input.value : ""), action === "send");
+          if (action === "send") input.value = "";
+        }
+        break;
+      case "mic":
+        state.mic = toggle(state.mic);
+        break;
+      case "subtitles":
+        state.cc = toggle(state.cc);
+        break;
+      case "timer":
+        if (/^[-−]?\d{1,3}:[0-5]\d$/.test(value))
+          Object.assign(state, parseClock(value), { at: timeline.sample(at).elapsed });
+        break;
+      case "pause":
+      case "resume":
+        state.paused = timeline.sample(at).paused;
+        if (state.paused) dialog("Урок на паузе", "", [["resume", "Продолжить"]]);
+        else panel.hidden = true;
+        break;
+      case "close":
+        if (!panel.hidden) panel.hidden = true;
+        else state.open = false;
+        break;
+      case "slide":
+      case "back":
+      case "next":
+        if (
+          action === "next" &&
+          index === slideNodes.length - 1 &&
+          (at === 0 ? slideNodes.length === 1 : current(at - 1e-7) === index)
+        )
+          dialog("Урок завершён", "", [["slide", "К началу", 1]]);
+        else changeSlide();
+        break;
+      case "finish":
+      case "exit":
+        dialog(action === "finish" ? "Урок завершён" : "Выйти из урока?", "", [
+          ["slide", "К началу", 1],
+        ]);
+        break;
+      case "map":
+        dialog(
+          "Шаги урока",
+          "",
+          slideNodes.map((el, i) => ["slide", slideTitle(el, i), i + 1]),
+        );
+        break;
+      case "rule":
+        dialog(
+          "Правило",
+          value ||
+            slide?.dataset.rule ||
+            root.querySelector("[data-rule]")?.dataset.rule ||
+            slideNodes[0]?.innerText.trim() ||
+            "Правило пока не добавлено.",
+        );
+        break;
+      case "settings":
+        dialog("Настройки урока", "", [
+          ["subtitles", state.cc ? "Скрыть субтитры" : "Включить субтитры"],
+          ["speed", "Скорость · " + state.speed + "×"],
+          ["volume", "Громкость · " + state.volume + "%"],
+          ["speaker", voiceLabel(timeline.sample(at).speaker)],
+        ]);
+        break;
+      case "transcript":
+        dialog(
+          "Полный текст объяснения",
+          captions.map((c) => c.text).join("\n") ||
+            words
+              .filter((w) => !w.speaker || w.speaker === state.speaker)
+              .map((w) => w.text)
+              .join(" ") ||
+            "Объяснение появится здесь",
+        );
+        break;
+      case "speaker":
+        if (speakers.length === 1)
+          dialog("Голос озвучки", "Доступен один голос — " + voiceLabel(speakers[0]));
+        break;
+      case "speed":
+      case "volume":
+      case "play":
+      case "replay":
+        if (live && (action === "play" || action === "replay") && timeline.sample(at).playing)
+          window.__player?.play?.();
+        break;
+      case "check": {
+        if (!slide) return;
+        const fields = [...slide.querySelectorAll("input,textarea,select")];
+        const event = new CustomEvent("lesson-check", {
+          bubbles: true,
+          cancelable: true,
+          detail: { fields, notice },
+        });
+        if (!slide.dispatchEvent(event)) break;
+        const answers = fields.filter((field) => field.hasAttribute("data-answer"));
+        notice(
+          value ||
+            (answers.length
+              ? answers.every((field) => field.value.trim() === field.dataset.answer)
+                ? "Верно!"
+                : "Попробуй ещё раз"
+              : "Ответ отправлен"),
+        );
+        break;
+      }
+      case "input":
+      case "click": {
+        if (!slide || !target) return;
+        let el;
+        try {
+          el = slide.querySelector(target);
+        } catch {
+          return;
+        }
+        if (!el) return;
+        if (action === "input") {
+          el.value = value;
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          if (el.tagName === "SELECT") el.dispatchEvent(new Event("change", { bubbles: true }));
+        } else el.click();
+        el.dataset.lessonHit = "";
+        break;
+      }
+    }
+    if (
+      ["speed", "volume", "speaker", "subtitles"].includes(action) &&
+      !(action === "speaker" && speakers.length === 1) &&
+      !panel.hidden
+    )
+      panel.hidden = true;
+    for (const button of buttons(action))
+      if (action !== "slide" || button.dataset.value === value) button.dataset.hit = "";
+    if (action === "send") chat.querySelector("button").dataset.lessonHit = "";
+    state.hitUntil = at + 0.22;
+    shell.dispatchEvent(
+      new CustomEvent("lesson-action", { bubbles: true, detail: { action, value, target, at } }),
+    );
+  }
+  function render() {
+    const frame = timeline.sample(time);
+    state.speed = frame.speed;
+    state.volume = Math.round(frame.volume * 100);
+    state.speaker = frame.speaker || defaultSpeaker;
+    state.playing = frame.playing && !frame.paused;
+    state.paused = frame.paused;
+
+    showFrame(frame);
+    syncLive(frame);
+
+    const elapsed = Math.floor(timer(time) + 1e-6);
+    clock.textContent =
+      String(Math.floor(elapsed / 60)).padStart(2, "0") +
+      ":" +
+      String(elapsed % 60).padStart(2, "0");
+    const index = current(time);
+    const key = [
+      index,
+      state.mode,
+      state.open,
+      state.mic,
+      state.cc,
+      state.speed,
+      state.volume,
+      state.speaker,
+      state.playing,
+    ].join("/");
+    if (key !== state.lastKey) {
+      state.lastKey = key;
+      shell.dataset.mode = state.mode;
+      shell.dataset.subtitles = state.cc ? "on" : "off";
+      shell.dataset.voiceActive = String(state.mic);
+      aside.classList.toggle("lp-open", mobile && state.open);
+      if (mobile) aside.hidden = !state.open;
+      for (const node of voice) {
+        node.hidden = state.mode === "chat";
+        node.classList.toggle("lp-off", node.hidden);
+      }
+      chat.hidden = state.mode !== "chat";
+      for (const mode of ["voice", "chat", "mic", "subtitles", "play"]) {
+        const pressed =
+          mode === "mic"
+            ? state.mic
+            : mode === "subtitles"
+              ? state.cc
+              : mode === "play"
+                ? state.playing
+                : mode === state.mode;
+        for (const button of buttons(mode)) button.setAttribute("aria-pressed", String(!!pressed));
+      }
+      for (const button of buttons("mic")) {
+        const label = button.querySelector("small");
+        if (label) label.textContent = state.mic ? "Микрофон включён" : "Микрофон выключен";
+        button.setAttribute("aria-label", state.mic ? "Выключить микрофон" : "Включить микрофон");
+        button
+          .querySelectorAll("[data-active]")
+          .forEach((el) => (el.dataset.active = String(state.mic)));
+      }
+      controls.get("speaker").textContent = voiceLabel(state.speaker);
+      buttons("speaker")[0].dataset.voice =
+        voiceLabel(state.speaker) === "Мужской" ? "male" : "female";
+      controls.get("volume").textContent = state.volume + "%";
+      controls.get("speed").textContent = state.speed + "×";
+      const progress = slideNodes.length ? Math.round(((index + 1) * 100) / slideNodes.length) : 0;
+      const bar = shell.querySelector("[role=progressbar]");
+      bar.style.setProperty("--p", progress / 100);
+      bar.setAttribute("aria-valuenow", progress);
+      shell.querySelector("[data-lesson-step]").textContent =
+        "Шаг " + (index + 1) + " из " + slideNodes.length;
+      shell.querySelector("[data-lesson-percent]").textContent = progress + "%";
+      shell.querySelector("[data-lesson-count]").textContent = index + 1 + "/" + slideNodes.length;
+      [...nav.children].forEach((el, i) => el.style.setProperty("--fill", i <= index ? 1 : 0));
+
+      slideNodes.forEach((el, i) => {
+        el.classList.toggle("lp-off", i !== index);
+      });
+    }
+    window.dispatchEvent(
+      new CustomEvent("lesson-frame", {
+        detail: { ...frame, levelAt, expanded: mobile && state.open && state.mode === "voice" },
+      }),
+    );
+    if (thread.children.length !== state.count) {
+      thread.scrollTop = thread.scrollHeight;
+      state.count = thread.children.length;
+    }
+    if (state.hitUntil && time >= state.hitUntil) {
+      clearHits();
+      state.hitUntil = 0;
+    }
+    if (time >= state.noticeUntil && toast.textContent) toast.textContent = "";
+    const caption = captions.findLast((c) => c.start <= frame.position && frame.position < c.end);
+    const visibleWords = speakers.length
+      ? words.filter((w) => !w.speaker || w.speaker === frame.speaker)
+      : words;
+    const wordIndex = visibleWords.findLastIndex((w) => w.start <= frame.position);
+    const word = visibleWords[wordIndex];
+    const active = word && frame.position < word.end + 0.12 ? wordIndex : -1;
+    const captionKey = caption?.text ?? frame.speaker + "/" + active;
+    if (lastCaption !== captionKey) {
+      lastCaption = captionKey;
+      for (const el of shell.querySelectorAll("[data-caption-text]")) {
+        el.textContent =
+          caption?.text ?? (words.length || captions.length ? "" : "Объяснение появится здесь");
+        if (!caption && active >= 0) {
+          const from = active - (active % 5);
+          for (let j = from; j < Math.min(from + 5, visibleWords.length); j++) {
+            const part = document.createElement(j === active ? "mark" : "span");
+            part.textContent = visibleWords[j].text;
+            el.append(part, " ");
+          }
+        }
+      }
+    }
+  }
+  function advance(t) {
+    if (t < lastTime) {
+      actions = [...authored, ...manual].sort((a, b) => a.at - b.at);
+      rebuild();
+      reset();
+      for (const select of root.querySelectorAll(".lesson-slide select")) {
+        for (const option of select.options) option.selected = option.defaultSelected;
+        if (!select.multiple && select.selectedIndex === -1) select.selectedIndex = 0;
+      }
+      for (const el of root.querySelectorAll(".lesson-slide input,.lesson-slide textarea")) {
+        el.value = el.defaultValue;
+        if (el.type === "checkbox" || el.type === "radio") el.checked = el.defaultChecked;
+      }
+      for (const slide of slideNodes) slide.dispatchEvent(new CustomEvent("lesson-reset"));
+    }
+    time = t;
+    while (cursor < actions.length && actions[cursor].at <= time) perform(actions[cursor++]);
+    lastTime = t;
+    render();
+  }
+  function dispatch(action, value = "", target = "", eventTime) {
+    if (window.__player?.isPlaying?.()) advance(Math.max(time, window.__player.getTime()));
+    if (action === "pause" && state.paused) action = "resume";
+    if (action === "play" && value === "")
+      value = window.__player?.isPlaying?.() && state.playing ? "off" : "on";
+    const entry = { action, value: String(value), target, at: time };
+    record(entry, eventTime);
+    perform(entry, true);
+    render();
+    if (action === "chat" || action === "ask") input.focus();
+  }
+  let frozenAt,
+    recordingDelay = 0;
+  function record(entry, eventTime) {
+    // When the outer preview is stopped its clock is stationary too.
+    if (entry.action === "pause" && eventTime !== undefined && !window.__player?.isPlaying?.())
+      frozenAt = { wall: eventTime, at: entry.at };
+    if (frozenAt && ["resume", "close"].includes(entry.action)) {
+      if (entry.at === frozenAt.at && eventTime !== undefined)
+        recordingDelay += (eventTime - frozenAt.wall) / 1000;
+      frozenAt = undefined;
+    }
+    entry.recordedAt = entry.at + recordingDelay;
+    if (entry.action === "speaker" || entry.action === "skin") {
+      entry.instant = !window.__player?.isPlaying?.();
+    }
+    manual.push(entry);
+    actions.splice(cursor++, 0, entry);
+    if (entry.action === "skin" || (entry.action === "speaker" && speakers.length < 2))
+      return rebuild();
+    if (entry.action === "close" && !state.paused) return;
+    if (
+      [
+        "pause",
+        "resume",
+        "close",
+        "slide",
+        "next",
+        "back",
+        "play",
+        "replay",
+        "speed",
+        "volume",
+        "speaker",
+      ].includes(entry.action)
+    ) {
+      rebuild();
+      manualTransport = true;
+    }
+  }
+  function selector(el, slide) {
+    if (el.id) return "#" + CSS.escape(el.id);
+    const path = [];
+    while (el !== slide) {
+      path.unshift(":nth-child(" + ([...el.parentElement.children].indexOf(el) + 1) + ")");
+      el = el.parentElement;
+    }
+    return ":scope > " + path.join(" > ");
+  }
+  shell.addEventListener("input", (event) => {
+    if (!event.isTrusted) return;
+    const el = event.target;
+    if (el === input) {
+      record({ action: "type", value: input.value, at: time });
+      return;
+    }
+    const slide = el.closest(".lesson-slide");
+    if (
+      slide &&
+      el.matches(
+        "input:not([type=checkbox],[type=radio],[type=password],[type=file]),textarea,select",
+      )
+    )
+      record({ action: "input", target: selector(el, slide), value: el.value, at: time });
+  });
+  shell.addEventListener(
+    "click",
+    (event) => {
+      if (!event.isTrusted) return;
+      const el = event.target;
+      const slide = el.closest(".lesson-slide");
+      if (
+        slide &&
+        el !== slide &&
+        !el.closest("[data-control]") &&
+        (!el.closest("label") || el.matches("input,textarea,select"))
+      )
+        record({ action: "click", target: selector(el, slide), at: time });
+    },
+    true,
+  );
+  function markup() {
+    return [...manual]
+      .sort((a, b) => a.recordedAt - b.recordedAt)
+      .map(({ action, value, target, recordedAt: at }) => {
+        const el = document.createElement("div");
+        el.hidden = true;
+        el.dataset.lessonAction = action;
+        el.dataset.start = String(Number(at.toFixed(3)));
+        if (value) el.dataset.value = value;
+        if (target) el.dataset.target = target;
+        return el.outerHTML;
+      })
+      .join("\n");
+  }
+  window.addEventListener("pagehide", releaseLive);
+  window.bestgenLesson = {
+    getTime: () => timeline.sample(time).position,
+    perform: dispatch,
+    recording: markup,
+    clear: () => {
+      manual.length = 0;
+      frozenAt = undefined;
+      recordingDelay = 0;
+      releaseLive();
+      lastTime = Infinity;
+      advance(time);
+    },
+  };
+  shell.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-control]");
+    if (button) dispatch(button.dataset.control, button.dataset.value, "", event.timeStamp);
+    else if (event.target === panel) dispatch("close", "", "", event.timeStamp);
+  });
+  chat.querySelector("form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (input.value.trim()) dispatch("send", input.value.trim());
+  });
+  shell.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") dispatch("close", "", "", event.timeStamp);
+  });
+  window.addEventListener(
+    "lesson-ready",
+    ({ detail }) => {
+      const { events, contract } = detail;
+      authored = events
+        .filter((e) => contract.actions.includes(e.dataset.lessonAction))
+        .map((e) => ({
+          at: Number(e.dataset.start),
+          action: e.dataset.lessonAction,
+          value: e.dataset.value,
+          target: e.dataset.target,
+        }));
+      actions = authored.slice();
+      captions = events
+        .filter((e) => e.hasAttribute("data-lesson-caption"))
+        .map((e) => ({
+          start: Number(e.dataset.start),
+          end: Number(e.dataset.start) + Number(e.dataset.duration),
+          text: e.dataset.lessonCaption,
+        }));
+      loadMedia();
+      rebuild();
+      reset();
+      for (const slide of slideNodes) slide.dispatchEvent(new CustomEvent("lesson-reset"));
+      window.addEventListener("hf-seek", ({ detail }) => advance(detail.time));
+      advance(window.__player?.getTime?.() ?? 0);
+    },
+    { once: true },
+  );
+})();
+</script>
