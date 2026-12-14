@@ -6,8 +6,10 @@ import {
   type InteractiveMessage,
   type InteractiveSnapshot,
 } from "@bestgen/interactive-chat/message";
+import { voiceSamplesIn } from "@bestgen/interactive-chat/voice";
 import { isEditableProjectPath, readProjectBytes } from "../../projects/file-transaction";
 import { writeProjectFile } from "../../projects/project-files";
+import { captureVoiceSamples, interactiveAudioTypes } from "./voice-samples";
 
 export const imageTypes: Readonly<Record<string, string>> = {
   png: "image/png",
@@ -38,7 +40,8 @@ export async function captureInteractiveMedia(
     if (!safeMediaPath(value)) throw new Error("Файл макета должен находиться внутри варианта.");
     sources.set(interactiveMediaKey(kind, value), { kind, file: value });
   }
-  for (const node of surfaceComponents(messages)) {
+  const nodes = surfaceComponents(messages);
+  for (const node of nodes) {
     if (node.component === "Image") add("image", node.src);
     if (node.component === "HtmlPreview") add("html", node.src);
     if (node.component === "BeforeAfter") {
@@ -46,9 +49,14 @@ export async function captureInteractiveMedia(
       add("image", node.after);
     }
   }
-  if (!sources.size) return;
+  const voiceSamples = voiceSamplesIn(nodes);
+  if (!sources.size && !voiceSamples.length) return;
   if (sources.size > 12) throw new Error("В одной карточке может быть до 12 файлов макетов.");
-  const result: Record<string, InteractiveSnapshot> = {};
+  const result: Record<string, InteractiveSnapshot> = await captureVoiceSamples(
+    directory,
+    voiceSamples,
+    previous,
+  );
   for (const [key, { file, kind }] of sources) {
     const captured = previous?.[key];
     if (captured && "mediaId" in captured) {
@@ -112,13 +120,20 @@ async function staticHtml(folder: string, file: string, source: string) {
 }
 
 export async function interactiveMediaResponse(directory: string, mediaId: string) {
-  const match = /^[a-f0-9]{64}\.(html|png|jpe?g|webp|avif)$/.exec(mediaId);
+  const match = /^[a-f0-9]{64}\.(html|png|jpe?g|webp|avif|wav|mp3)$/.exec(mediaId);
   if (!match) return;
   const file = Bun.file(join(directory, "interactive-media", mediaId));
   if (!(await file.exists())) return;
+  const extension = match[1]!;
+  const mime =
+    extension === "html"
+      ? htmlType
+      : extension === "wav" || extension === "mp3"
+        ? interactiveAudioTypes[extension]
+        : imageTypes[extension]!;
   return new Response(file, {
     headers: {
-      "Content-Type": match[1] === "html" ? htmlType : imageTypes[match[1]!]!,
+      "Content-Type": mime,
       "Content-Security-Policy": htmlPolicy,
       "Cache-Control": "private, max-age=31536000, immutable",
       "Cross-Origin-Resource-Policy": "same-origin",

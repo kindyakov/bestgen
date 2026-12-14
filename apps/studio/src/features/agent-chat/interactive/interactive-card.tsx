@@ -22,6 +22,7 @@ import {
   type InteractiveRequest,
   type InteractiveValues,
 } from "@bestgen/interactive-chat/message";
+import { voiceSamplesIn, voiceSnapshotKey } from "@bestgen/interactive-chat/voice";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Dialog,
@@ -33,6 +34,7 @@ import {
 import { Maximize2, X } from "lucide-react";
 import { ActionButton } from "@/shared/ui/action-button";
 import { renderCatalog } from "./render-catalog";
+import { interactiveMediaUrl } from "./media-url";
 import {
   type InteractiveResources,
   type MediaView,
@@ -89,14 +91,32 @@ export function InteractiveCard({
   const status = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [media, setMedia] = useState<MediaView>();
+  const [failedAudio, setFailedAudio] = useState<ReadonlySet<string>>(() => new Set());
+  const playingVoice = useRef<HTMLAudioElement>(null);
   const mediaTrigger = useRef<HTMLElement>(null);
   const readOnly = Boolean(message.response || message.closed);
   const delivery = message.delivery;
   const blocked = Boolean(delivery && delivery.status !== "failed");
   const nodes = useMemo(() => surfaceComponents(message.messages), [message.messages]);
   const motion = useMemo(() => animationForm(nodes), [nodes]);
+  const voices = useMemo(() => {
+    const samples = voiceSamplesIn(nodes);
+    if (!samples.length) return;
+    return new Map(
+      samples.map((voice) => {
+        const url = interactiveMediaUrl(
+          "audio",
+          voiceSnapshotKey(voice),
+          chatPath,
+          resources,
+          message.snapshots,
+        );
+        return [voice.sample, { voice, url: url && !failedAudio.has(url) ? url : undefined }];
+      }),
+    );
+  }, [chatPath, failedAudio, message.snapshots, nodes, resources]);
   const rich = nodes.some(({ component }) =>
-    ["Grid", "Image", "HtmlPreview", "BeforeAfter", "ApplyStyle"].includes(component),
+    ["Grid", "Image", "HtmlPreview", "BeforeAfter", "ApplyStyle", "Audio"].includes(component),
   );
   const hasAssets = nodes.some(({ component }) => component === "AssetPicker");
   const { libraryFolder, ...materials } = useStyleMaterials(
@@ -290,6 +310,16 @@ export function InteractiveCard({
           readOnly,
           rich,
           labels,
+          voices,
+          onVoicePlaying(audio) {
+            if (playingVoice.current !== audio) playingVoice.current?.pause();
+            playingVoice.current = audio;
+          },
+          onVoiceError(url) {
+            setFailedAudio((previous) =>
+              previous.has(url) ? previous : new Set([...previous, url]),
+            );
+          },
           motion,
           variantName,
           chatPath,

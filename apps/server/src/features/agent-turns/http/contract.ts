@@ -77,7 +77,7 @@ const interactiveMessage = z
       .record(
         z.string(),
         z.union([
-          z.object({ mediaId: z.string(), kind: z.enum(["image", "html"]) }),
+          z.object({ mediaId: z.string(), kind: z.enum(["image", "html", "audio"]) }),
           z.object({ unavailable: z.literal(true) }),
         ]),
       )

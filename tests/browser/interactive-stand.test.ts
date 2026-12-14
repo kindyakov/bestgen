@@ -59,6 +59,20 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
       await page.waitForSelector('input[type="range"][aria-label="Сравнение титров"]', {
         timeout: 3000,
       });
+      for (const component of ["Audio", "Badge", "IconButton"]) {
+        await page.select("select", component);
+        await page.waitForSelector('button[data-stand-example="Прослушивание и выбор голоса"]');
+      }
+      await page.click('button[data-stand-example="Прослушивание и выбор голоса"]');
+      await page.waitForSelector('button[aria-label="Послушать Низкий тон"]');
+      await page.click('button[aria-label="Послушать Низкий тон"]');
+      await page.waitForFunction(() => {
+        const audio = document.querySelector<HTMLAudioElement>('audio[aria-label="Низкий тон"]');
+        return audio && !audio.paused && audio.currentTime > 0;
+      });
+      await page.waitForSelector(
+        '[data-surface-id="demo_voices"] button[aria-label="Отправить голос"]',
+      );
       const editor = await page.$(
         'textarea[aria-label="\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 A2UI"]',
       );

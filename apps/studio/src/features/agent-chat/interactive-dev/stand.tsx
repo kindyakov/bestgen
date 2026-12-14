@@ -6,6 +6,9 @@ import type { InteractiveMessage, InteractiveRequest } from "@bestgen/interactiv
 import { useCallback, useEffect, useState } from "react";
 import { InteractiveCard } from "../interactive/interactive-card";
 import { styleExample, styleResources } from "./style-example";
+import { voiceDemoAnswer, voiceDemoMedia, voiceExample } from "./voice-example";
+
+const resources = { ...styleResources, media: { ...styleResources.media, ...voiceDemoMedia } };
 
 const example = `<a2ui>
 surface("demo")
@@ -35,6 +38,7 @@ const examples: { name: string; components: string[]; source: string }[] = [
     source: animationExample,
   },
   styleExample,
+  voiceExample,
 ];
 
 export function InteractiveStand() {
@@ -71,8 +75,12 @@ export function InteractiveStand() {
   }, []);
   const initialData = message?.messages.find((wire) => "updateDataModel" in wire)?.updateDataModel
     .value;
-  const answered = reply?.values ??
-    readAnimationValues(initialData) ?? { choice: "atlas", comment: "Пример ответа" };
+  const answered =
+    reply?.values ??
+    readAnimationValues(initialData) ??
+    (message?.surfaceId === "demo_voices"
+      ? voiceDemoAnswer
+      : { choice: "atlas", comment: "Пример ответа" });
   return (
     <main data-theme={theme} data-stand-theme={theme} className="min-h-screen bg-base p-6 text-ink">
       <h1 className="text-xl font-semibold">Стенд A2UI</h1>
@@ -191,7 +199,7 @@ export function InteractiveStand() {
                 message={state === "answered" ? { ...message, response: answered } : message}
                 disabled={state === "disabled"}
                 onReply={respond}
-                resources={styleResources}
+                resources={resources}
                 variantName="Пример на стенде"
               />
             )}

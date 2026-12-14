@@ -7,12 +7,13 @@ if (!input || input === "--help") {
   process.stdout.write(await Bun.file(new URL("SKILL.md", import.meta.url)).text());
 } else {
   const id = randomUUID();
-  const request = new URL(id + ".request", import.meta.url);
+  const listing = input === "--voice-samples";
+  const request = new URL(id + (listing ? ".samples" : ".request"), import.meta.url);
   const temporary = new URL(id + ".tmp", import.meta.url);
   const receipt = new URL(id + ".receipt", import.meta.url);
   try {
-    const source = Bun.file(input);
-    if (source.size > 65536) throw new Error("Описание A2UI больше 64 КиБ.");
+    const source = listing ? "" : Bun.file(input);
+    if (!listing && source.size > 65536) throw new Error("Описание A2UI больше 64 КиБ.");
     await Bun.write(temporary, source);
     await rename(temporary, request);
     const deadline = Date.now() + 15000;
@@ -24,6 +25,8 @@ if (!input || input === "--help") {
     if (result.error) {
       console.error(result.error);
       process.exitCode = 1;
+    } else if (listing) {
+      console.log(JSON.stringify(result.samples, null, 2));
     } else {
       console.log("Карточка опубликована:", result.surfaceId);
     }

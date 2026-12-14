@@ -9,9 +9,10 @@ import { captureInteractiveMedia } from "./media-snapshots";
 import { trackAppendedMessages, trackChangedMessages } from "../history/chat-history";
 import { compileSurface, interactiveHelp } from "./compile-surface";
 import { publishScript } from "./publish-script";
+import { listInteractiveVoiceSamples } from "./voice-samples";
 
 const log = logger("agent-ui");
-const requestName = /^([a-f0-9-]{36})\.request$/;
+const requestName = /^([a-f0-9-]{36})\.(request|samples)$/;
 
 export async function startAgentUi(
   workspace: string,
@@ -106,10 +107,14 @@ export async function startAgentUi(
       if (!(await lstat(folder)).isDirectory()) throw new Error("Папка команд A2UI изменена.");
       for (const name of await readdir(folder)) {
         if (controller.signal.aborted) break;
-        const id = requestName.exec(name)?.[1];
+        const [_, id, operation] = requestName.exec(name) ?? [];
         if (!id || seen.has(id)) continue;
         seen.add(id);
-        const result = await publish(join(folder, name)).catch((error: unknown) => ({
+        const response =
+          operation === "samples"
+            ? listInteractiveVoiceSamples().then((samples) => ({ samples }))
+            : publish(join(folder, name));
+        const result = await response.catch((error: unknown) => ({
           error: error instanceof Error ? error.message : "Не удалось опубликовать карточку.",
         }));
         if (!controller.signal.aborted)

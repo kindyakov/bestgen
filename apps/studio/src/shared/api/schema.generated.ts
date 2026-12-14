@@ -4753,7 +4753,7 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description Снимок изображения или изолированный HTML */
+        /** @description Снимок изображения, изолированный HTML или образец голоса */
         200: {
           headers: {
             [name: string]: unknown;
@@ -7409,7 +7409,7 @@ export interface components {
           | {
               mediaId: string;
               /** @enum {string} */
-              kind: "image" | "html";
+              kind: "image" | "html" | "audio";
             }
           | {
               /** @enum {boolean} */

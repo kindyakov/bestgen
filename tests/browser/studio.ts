@@ -21,6 +21,7 @@ import { checkChatCommands } from "./chat/commands";
 import { checkChatAnimation } from "./chat/animation";
 import { checkStyleComparison } from "./chat/style-comparison";
 import { checkChatInteractive, checkChatInteractiveFollowUp } from "./chat/interactive";
+import { checkChatVoice } from "./chat/interactive-voice";
 import { checkChatHistory } from "./chat/history";
 import { checkChatCodexInteractions } from "./chat/codex-interactions";
 
@@ -51,6 +52,7 @@ const groups = {
   "chat/commands": ({ studio }: Suite) => checkChatCommands(studio),
   "chat/composer": ({ studio }: Suite) => checkChatComposer(studio),
   "chat/interactive": ({ studio }: Suite) => checkChatInteractive(studio),
+  "chat/interactive-voice": ({ studio }: Suite) => checkChatVoice(studio),
   "chat/animation": ({ studio }: Suite) => checkChatAnimation(studio),
   "chat/style-comparison": ({ studio }: Suite) => checkStyleComparison(studio),
   "chat/interactive-follow-up": ({ studio }: Suite) => checkChatInteractiveFollowUp(studio),

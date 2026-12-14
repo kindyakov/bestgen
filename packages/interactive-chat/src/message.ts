@@ -29,7 +29,7 @@ export type InteractiveValues = ChoiceValues | AnimationValues;
 export type InteractiveAsset = { value: string; label: string; source: "variant" | "library" };
 
 export type InteractiveSnapshot =
-  { mediaId: string; kind: "image" | "html" } | { unavailable: true };
+  { mediaId: string; kind: "image" | "html" | "audio" } | { unavailable: true };
 
 export const interactiveMediaKey = (kind: "image" | "html", file: string) => `${kind}:${file}`;
 

@@ -16,7 +16,7 @@ const payload = z.strictObject({
 export function registerInteractiveMediaRoutes(api: OpenAPIHono) {
   const project = z.object({ id: z.string() });
   const mediaResponse = {
-    description: "Снимок изображения или изолированный HTML",
+    description: "Снимок изображения, изолированный HTML или образец голоса",
     content: { "application/octet-stream": { schema: z.string().openapi({ format: "binary" }) } },
   };
   api.openAPIRegistry.registerPath({

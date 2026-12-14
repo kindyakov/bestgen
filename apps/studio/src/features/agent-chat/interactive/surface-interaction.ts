@@ -3,6 +3,7 @@ import { useSignalValue } from "@a2ui/react";
 import type { DataModel } from "@a2ui/web_core";
 import { assetPath, choicePath, colorPath, commentPath } from "@bestgen/interactive-chat/catalog";
 import type { InteractiveAsset, InteractiveMessage } from "@bestgen/interactive-chat/message";
+import type { VoiceSample } from "@bestgen/interactive-chat/voice";
 import { createContext } from "react";
 
 export type MediaView = { kind: "html" | "image"; title: string; url: string };
@@ -16,6 +17,9 @@ export const SurfaceInteraction = createContext<{
   disabled: boolean;
   readOnly: boolean;
   labels: ReadonlyMap<string, string>;
+  voices?: ReadonlyMap<string, { voice: VoiceSample; url?: string }>;
+  onVoicePlaying?: (audio: HTMLAudioElement) => void;
+  onVoiceError?: (url: string) => void;
   motion?: ReturnType<typeof animationForm>;
   variantName?: string;
   busy?: boolean;

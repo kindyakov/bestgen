@@ -1,11 +1,17 @@
 import { animationForm } from "@bestgen/interactive-chat/animation";
-import { applyStyleAction, components } from "@bestgen/interactive-chat/catalog";
+import {
+  applyStyleAction,
+  components,
+  interactiveButtons,
+} from "@bestgen/interactive-chat/catalog";
 import {
   choiceReplyText,
   styleDocument,
   surfaceComponents,
+  type InteractiveMessage,
   type InteractiveRequest,
 } from "@bestgen/interactive-chat/message";
+import { voiceReplyText, voiceSamplesIn, voiceSnapshotKey } from "@bestgen/interactive-chat/voice";
 import type { ChatMessage, ChatState } from "@bestgen/workerdeck/chat";
 import type { resolveInteractiveMaterial } from "./materials";
 
@@ -32,9 +38,7 @@ export function prepareInteractiveReply(
   const nodes = surfaceComponents(interactive.messages);
   const applying = request.action === applyStyleAction;
   const apply = nodes.find(({ component }) => component === "ApplyStyle");
-  const buttons = nodes
-    .filter(({ component }) => component === "Button")
-    .map(({ id: _id, component: _component, ...props }) => components.Button.schema.parse(props));
+  const buttons = interactiveButtons(nodes);
   const button = buttons.find(({ action }) => action.event.name === request.action);
   if (applying ? !apply : !button) throw new Error("Неизвестное действие карточки.");
   const event = (button ?? buttons[0])?.action.event;
@@ -44,7 +48,7 @@ export function prepareInteractiveReply(
   const { text, document } =
     "duration" in event.context
       ? { text: animationForm(nodes)?.replyText(event.userMessage, values), document: undefined }
-      : prepareChoice(nodes, event, values, final, applying, apply, asset);
+      : prepareChoice(nodes, event, values, final, applying, apply, asset, interactive.snapshots);
   if (!text) throw new Error("Карточка анимации недоступна.");
   if (request.shownText !== undefined && request.shownText !== text)
     throw new Error("Поручение изменилось. Проверьте текст карточки перед отправкой.");
@@ -79,6 +83,7 @@ function prepareChoice(
   applying: boolean,
   apply: ReturnType<typeof surfaceComponents>[number] | undefined,
   asset: Awaited<ReturnType<typeof resolveInteractiveMaterial>> | undefined,
+  snapshots: InteractiveMessage["snapshots"],
 ) {
   if (!("choice" in values) || !("choice" in event.context))
     throw new Error("Настройки ответа не соответствуют карточке.");
@@ -97,7 +102,16 @@ function prepareChoice(
 
   let document: string | undefined;
   let text: string;
-  if (applying && apply && choice) {
+  const voices = voiceSamplesIn(nodes);
+  if (voices.length) {
+    const voice = voices.find(({ sample }) => sample === values.choice);
+    if (voice) {
+      const snapshot = snapshots?.[voiceSnapshotKey(voice)];
+      if (!snapshot || !("mediaId" in snapshot) || snapshot.kind !== "audio")
+        throw new Error("Образец этого голоса недоступен. Выберите другой голос.");
+    }
+    text = voiceReplyText(event.userMessage, voice, values.comment);
+  } else if (applying && apply && choice) {
     const { styles } = components.ApplyStyle.schema
       .pick({ styles: true })
       .parse({ styles: apply.styles });

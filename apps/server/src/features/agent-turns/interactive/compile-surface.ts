@@ -1,9 +1,16 @@
 import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, SkillGenerator } from "@a2ui/agent";
 import { MessageProcessor } from "@a2ui/web_core";
 import { animationBindings, animationForm } from "@bestgen/interactive-chat/animation";
-import { applyStyleAction, catalog, components, hexColor } from "@bestgen/interactive-chat/catalog";
+import {
+  applyStyleAction,
+  catalog,
+  components,
+  hexColor,
+  interactiveButtons,
+} from "@bestgen/interactive-chat/catalog";
 import { animationExample } from "@bestgen/interactive-chat/examples/animation";
 import { surfaceComponents, type InteractiveMessage } from "@bestgen/interactive-chat/message";
+import { voiceSamplesIn } from "@bestgen/interactive-chat/voice";
 
 const format = new ExpressFormatFactory({
   version: "1.0",
@@ -35,6 +42,7 @@ export function interactiveHelp() {
     example,
     "Для настройки анимации укажи ID целевой сцены в Row.motionScene. Slider и NumberField задают длительность одного движения в секундах с одинаковыми границами и шагом. Используй направление из left, right, up, down, а для плавности Switch. Превью показывает движение на демонстрационном элементе. Выбери подходящие границы и начальные значения, обязательно передай все три поля через Event.",
     animationExample,
+    "Для выбора голоса получи список готовых образцов командой bun <путь к publish.mjs> --voice-samples. Перенеси в каждый Audio значения sample, provider, model и voice из одной записи. Укажи title и используй его же в RadioGroup, где value равен sample. Размести элементы Audio рядом со списком выбора и отправь choice и comment через Button или IconButton. Прослушивание образцов происходит в Studio.",
     [
       "## Сравнение оформления",
       "Размести по одному Image или HtmlPreview на концепцию внутри Grid и используй те же названия в RadioGroup. Для HtmlPreview подготовь статичный HTML со встроенными стилями. Image и BeforeAfter принимают PNG, JPEG, WebP или AVIF. Пути относительные к варианту. Bestgen сохраняет снимки файлов при публикации.",
@@ -81,9 +89,7 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
     if (!surface) throw new Error("Не удалось создать поверхность A2UI.");
     const nodes = surfaceComponents(wire);
     if (nodes.length > 40) throw new Error("Карточка должна содержать до 40 компонентов.");
-    const buttons = nodes
-      .filter(({ component }) => component === "Button")
-      .map((node) => components.Button.schema.parse(propsOf(node)));
+    const buttons = interactiveButtons(nodes);
     const events = buttons.map(({ action }) => action.event);
     if (
       !events.length ||
@@ -99,7 +105,7 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
       for (const { context } of events) animationBindings.parse(context);
       if (
         nodes.some(({ component }) =>
-          ["RadioGroup", "TextArea", "ApplyStyle", "ColorPicker", "AssetPicker"].includes(
+          ["RadioGroup", "TextArea", "ApplyStyle", "ColorPicker", "AssetPicker", "Audio"].includes(
             component,
           ),
         )
@@ -144,6 +150,20 @@ function validateChoice(
   const style = nodes.filter(({ component }) => component === "ApplyStyle");
   const assetPicker = nodes.filter(({ component }) => component === "AssetPicker");
   const colorPicker = nodes.filter(({ component }) => component === "ColorPicker");
+  const voices = voiceSamplesIn(nodes);
+  if (voices.length) {
+    if (style.length || assetPicker.length || colorPicker.length)
+      throw new Error("Используй отдельную карточку для выбора голоса диктора.");
+    const byId = new Map(voices.map((voice) => [voice.sample, voice.title]));
+    if (
+      byId.size !== voices.length ||
+      voices.length !== choice.options.length ||
+      choice.options.some(({ value, label }) => byId.get(value) !== label)
+    )
+      throw new Error(
+        "Укажи уникальный Audio с тем же названием и ID для каждого голоса в RadioGroup.",
+      );
+  }
   if ([style, assetPicker, colorPicker].some((entries) => entries.length > 1))
     throw new Error("Добавь не более одного ApplyStyle, AssetPicker и ColorPicker.");
   if (style.length) {

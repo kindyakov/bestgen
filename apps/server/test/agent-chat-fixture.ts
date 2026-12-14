@@ -312,6 +312,7 @@ export async function chatFixture(
   const chat = () => request(`/projects/${projectId}/chat/codex`) as Promise<ChatState>;
   return {
     folder,
+    state,
     get projectId() {
       return projectId;
     },
