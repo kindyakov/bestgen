@@ -19,6 +19,7 @@ import { trackAppendedMessages } from "../history/chat-history";
 import { conversationDirectory } from "../history/chat-storage";
 import { startAgentVoice } from "../narration/bridge";
 import { startAgentUi } from "../interactive/agent-ui";
+import { checkpointChat } from "../history/chat-storage";
 import { finishInteractiveSteering, startInteractiveSteering } from "../interactive/delivery";
 import { startAgentMotion } from "../motion/agent-motion";
 import { applyCodexSettings } from "../session/codex-catalog";
@@ -122,6 +123,7 @@ export async function runAgent(
           },
           chat,
           conversationDirectory(id, engine),
+          () => checkpointChat(id, engine, chat),
         ).catch(async (error: unknown) => {
           await Promise.all([voice?.close(), motion?.close()]);
           throw error;

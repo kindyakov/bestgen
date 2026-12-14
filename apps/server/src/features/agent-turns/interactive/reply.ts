@@ -71,7 +71,39 @@ export function prepareInteractiveReply(
     text,
     document,
     agentText: `${text}\n\nКарточка A2UI: ${interactive.surfaceId}`,
+    recoveredContext: recoveredContext(chat, original.turn, nodes),
   };
+}
+
+function recoveredContext(
+  chat: ChatState,
+  turn: string | undefined,
+  nodes: ReturnType<typeof surfaceComponents>,
+) {
+  const author = chat.messages.find(
+    (entry) => "role" in entry && entry.role === "author" && entry.turn === turn,
+  );
+  const request = author && "text" in author ? author.text.slice(0, 1000) : "";
+  const heading = nodes.find(
+    (node) =>
+      node.component === "Text" && node.variant === "heading" && typeof node.text === "string",
+  );
+  const group = nodes.find(({ component }) => component === "RadioGroup");
+  const choices = components.RadioGroup.schema
+    .pick({ options: true })
+    .safeParse({ options: group?.options });
+  return [
+    "Контекст восстановленной карточки A2UI",
+    request && `Исходный запрос автора: ${request}`,
+    typeof heading?.text === "string" && `Заголовок: ${heading.text.slice(0, 500)}`,
+    choices.success &&
+      `Предложения: ${choices.data.options
+        .map(({ label, value }) => `${label} (${value})`)
+        .join(", ")
+        .slice(0, 1000)}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function prepareChoice(

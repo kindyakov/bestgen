@@ -227,6 +227,9 @@ export function Conversation({
         onInteractiveCancel={async (request) => {
           await submit(request, "interactive-cancel");
         }}
+        onInteractiveClose={async (messageId) => {
+          await submit({ messageId }, "interactive-close");
+        }}
         project={project}
         onOpenDocument={onOpenDocument}
         onOpenAudio={setAudio}

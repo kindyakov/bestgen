@@ -22,6 +22,7 @@ import { checkChatAnimation } from "./chat/animation";
 import { checkChatReview } from "./chat/review";
 import { checkStyleComparison } from "./chat/style-comparison";
 import { checkChatInteractive, checkChatInteractiveFollowUp } from "./chat/interactive";
+import { checkChatInteractiveHistory } from "./chat/interactive-history";
 import { checkChatHistory } from "./chat/history";
 import { checkChatCodexInteractions } from "./chat/codex-interactions";
 
@@ -56,6 +57,7 @@ const groups = {
   "chat/review": ({ studio }: Suite) => checkChatReview(studio),
   "chat/style-comparison": ({ studio }: Suite) => checkStyleComparison(studio),
   "chat/interactive-follow-up": ({ studio }: Suite) => checkChatInteractiveFollowUp(studio),
+  "chat/interactive-history": ({ studio }: Suite) => checkChatInteractiveHistory(studio),
   "chat/history": ({ studio }: Suite) => checkChatHistory(studio),
   "chat/codex-interactions": ({ studio }: Suite) => checkChatCodexInteractions(studio),
 };

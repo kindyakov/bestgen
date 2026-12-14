@@ -39,7 +39,7 @@ export async function checkChatReview(studio: Studio) {
           ),
           true,
         );
-        await page.click(`${surface} button[aria-expanded]`);
+        await page.click(`${surface} [data-slot="accordion-trigger"]`);
         await page.waitForFunction(
           (selector) => document.querySelector(selector)?.textContent?.includes("Shorten"),
           {},
@@ -67,6 +67,35 @@ export async function checkChatReview(studio: Studio) {
           surface,
         );
         assert.equal(requests, 0);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForFunction(
+          (selector) => {
+            const card = document.querySelector(selector);
+            const boxes = [...(card?.querySelectorAll('[role="checkbox"]') ?? [])];
+            return (
+              boxes.length === 3 &&
+              boxes[0]?.getAttribute("aria-checked") === "false" &&
+              boxes[1]?.getAttribute("aria-checked") === "true" &&
+              boxes[2]?.getAttribute("aria-checked") === "true"
+            );
+          },
+          {},
+          surface,
+        );
+        await page.waitForFunction(
+          (selector) => {
+            const button = document.querySelector<HTMLButtonElement>(
+              `${selector} button[data-agent-confirm]`,
+            );
+            return (
+              button &&
+              !button.disabled &&
+              button.dataset.agentConfirm?.includes("Clarify the ending")
+            );
+          },
+          {},
+          surface,
+        );
         await page.click(`${surface} button[data-agent-confirm]`);
         await page.waitForFunction(() => document.body.textContent?.includes("Review received"));
         assert.equal(requests, 1);

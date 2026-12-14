@@ -46,7 +46,7 @@ export async function checkChatInteractive(studio: Studio) {
             { cause },
           );
         });
-        const send = `${surface} button[data-slot="button"]`;
+        const send = `${surface} button[data-agent-confirm]`;
         await page.waitForFunction(
           (selector) => Boolean(document.querySelector<HTMLButtonElement>(selector)?.disabled),
           {},

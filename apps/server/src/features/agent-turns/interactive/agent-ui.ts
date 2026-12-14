@@ -8,10 +8,11 @@ import { writeProjectFile } from "../../projects/project-files";
 import { captureInteractiveMedia } from "./media-snapshots";
 import { trackAppendedMessages, trackChangedMessages } from "../history/chat-history";
 import { compileSurface, interactiveHelp } from "./compile-surface";
+import { closeInteractiveCard } from "./close-card";
 import { publishScript } from "./publish-script";
 
 const log = logger("agent-ui");
-const requestName = /^([a-f0-9-]{36})\.request$/;
+const requestName = /^([a-f0-9-]{36})\.(request|close)$/;
 
 export async function startAgentUi(
   workspace: string,
@@ -19,6 +20,7 @@ export async function startAgentUi(
   session: InteractiveSession,
   chat: ChatState,
   historyDirectory: string,
+  save: () => Promise<void>,
 ) {
   const directory = `.bestgen-ui-${turn}`;
   const folder = join(workspace, directory);
@@ -31,7 +33,11 @@ export async function startAgentUi(
   try {
     if (
       !(await writeProjectFile(workspace, helper, publishScript)) ||
-      !(await writeProjectFile(workspace, `${directory}/SKILL.md`, interactiveHelp()))
+      !(await writeProjectFile(
+        workspace,
+        `${directory}/SKILL.md`,
+        `${interactiveHelp()}\n\nЧтобы закрыть карточку, вызовите bun "${helper}" close <surfaceId>.\n`,
+      ))
     )
       throw new Error("Не удалось подготовить команду публикации сообщений.");
   } catch (error) {
@@ -41,7 +47,7 @@ export async function startAgentUi(
   const controller = new AbortController();
   const seen = new Set<string>();
 
-  async function publish(path: string) {
+  async function publish(path: string, operation: string) {
     const file = await lstat(path);
     if (!file.isFile() || file.size > 65536)
       throw new Error("Нужен обычный файл A2UI не больше 64 КиБ.");
@@ -57,6 +63,12 @@ export async function startAgentUi(
         card.session.sessionId === session.sessionId &&
         card.session.conversation === session.conversation,
     );
+    if (operation === "close") {
+      const target = active.find(({ card }) => card.surfaceId === source);
+      if (!target) throw new Error("Эта поверхность недоступна для закрытия.");
+      await closeInteractiveCard(chat, target.index, save);
+      return { surfaceId: source };
+    }
     const surface = compileSurface(
       source,
       active.map(({ card }) => card),
@@ -81,22 +93,40 @@ export async function startAgentUi(
         current.interactive.closed
       )
         throw new Error("Эта поверхность уже недоступна для обновления.");
-      chat.messages[target.index] = {
+      const updated = {
         ...current,
         interactive: { ...current.interactive, ...surface, snapshots },
       };
+      chat.messages[target.index] = updated;
+      try {
+        await save();
+      } catch (error) {
+        if (chat.messages[target.index] === updated) {
+          chat.messages[target.index] = current;
+          trackChangedMessages(chat, [target.index]);
+        }
+        throw error;
+      }
       trackChangedMessages(chat, [target.index]);
       return { surfaceId: surface.surfaceId };
     }
     const previousLength = chat.messages.length;
-    chat.messages.push({
+    const entry = {
       id: randomUUID(),
-      role: "agent",
+      role: "agent" as const,
       text: "",
       turn,
       createdAt: Date.now(),
       interactive: { ...surface, session, ...(snapshots && { snapshots }) },
-    });
+    };
+    chat.messages.push(entry);
+    try {
+      await save();
+    } catch (error) {
+      const index = chat.messages.findIndex(({ id }) => id === entry.id);
+      if (index >= 0) chat.messages.splice(index, 1);
+      throw error;
+    }
     trackAppendedMessages(chat, previousLength);
     return { surfaceId: surface.surfaceId };
   }
@@ -106,10 +136,10 @@ export async function startAgentUi(
       if (!(await lstat(folder)).isDirectory()) throw new Error("Папка команд A2UI изменена.");
       for (const name of await readdir(folder)) {
         if (controller.signal.aborted) break;
-        const id = requestName.exec(name)?.[1];
-        if (!id || seen.has(id)) continue;
+        const [, id, operation] = requestName.exec(name) ?? [];
+        if (!id || !operation || seen.has(id)) continue;
         seen.add(id);
-        const result = await publish(join(folder, name)).catch((error: unknown) => ({
+        const result = await publish(join(folder, name), operation).catch((error: unknown) => ({
           error: error instanceof Error ? error.message : "Не удалось опубликовать карточку.",
         }));
         if (!controller.signal.aborted)

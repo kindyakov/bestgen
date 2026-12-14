@@ -152,12 +152,29 @@ export async function checkStyleComparison(studio: Studio) {
           });
 
         await page.locator('[aria-label="Закрыть интерактивное сообщение"]').click();
+        await fixture.waitForIdle();
+        await page.goto("about:blank");
+        await fixture.restart();
+        await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
         await page.waitForFunction(
           (selector) =>
             document.querySelector<HTMLTextAreaElement>(`${selector} textarea`)?.value ===
             "Больше воздуха.",
           {},
           surface,
+        );
+        assert.equal(
+          await page.$eval(`${surface} input[aria-label="Акцент, HEX"]`, (input) =>
+            input.value.toLowerCase(),
+          ),
+          "#4a80ff",
+        );
+        await page.waitForFunction(
+          (selector) =>
+            document.querySelector<HTMLSelectElement>(selector)?.value ===
+            "p:assets/reference.webp",
+          {},
+          `${surface} select[aria-label="Изображение"]`,
         );
         await page.locator('[aria-label="Развернуть чат"]').click();
         const request = page.waitForResponse(
@@ -177,6 +194,19 @@ export async function checkStyleComparison(studio: Studio) {
             .querySelector('[role="log"]')
             ?.textContent?.includes("Получил оформление и пожелание."),
         );
+        await Bun.write(join(fixture.folder, "assets/atlas.html"), "<h1>Перезаписанный макет</h1>");
+        await page.goto("about:blank");
+        await fixture.restart();
+        await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector(key, { visible: true });
+        const restoredFrame = await (await page.$(key))?.contentFrame();
+        assert.ok(restoredFrame);
+        await restoredFrame.waitForSelector("h1");
+        assert.equal(
+          await restoredFrame.$eval("h1", (heading) => heading.textContent),
+          "На краю моря",
+        );
+        assert.equal(replies, 1);
       },
       {
         freshFolder: fixture.folder,
