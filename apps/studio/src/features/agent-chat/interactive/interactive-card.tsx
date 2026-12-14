@@ -25,7 +25,7 @@ export function InteractiveCard({
   message: InteractiveMessage;
   disabled: boolean;
   onReply: (reply: InteractiveRequest) => Promise<void>;
-  onCancel: (request: CancelInteractiveRequest) => Promise<void>;
+  onCancel?: (request: CancelInteractiveRequest) => Promise<void>;
 }) {
   const [surface, setSurface] = useState<Surface>();
   const [broken, setBroken] = useState(false);
@@ -121,7 +121,7 @@ export function InteractiveCard({
   }, [blocked, disabled, id, onReply, readOnly, surface]);
 
   async function cancelDelivery(deliveryId: string) {
-    if (pending.current) return;
+    if (pending.current || !onCancel) return;
     pending.current = true;
     setSending(true);
     setError("");
@@ -160,14 +160,16 @@ export function InteractiveCard({
             В очереди
           </p>
           <p className="whitespace-pre-wrap text-xs text-subtle">{delivery.text}</p>
-          <ActionButton
-            data-cancel-interactive
-            className="w-fit"
-            disabled={disabled || sending}
-            onClick={() => void cancelDelivery(delivery.id)}
-          >
-            Отменить поручение
-          </ActionButton>
+          {onCancel && (
+            <ActionButton
+              data-cancel-interactive
+              className="w-fit"
+              disabled={disabled || sending}
+              onClick={() => void cancelDelivery(delivery.id)}
+            >
+              Отменить поручение
+            </ActionButton>
+          )}
         </div>
       )}
       {delivery?.status === "sending" && (
