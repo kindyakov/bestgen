@@ -12,6 +12,7 @@ import {
   chatAgentOptions,
   chatImage,
   clearChatContext,
+  closeInteractiveChat,
   compactChatContext,
   decidePermission,
   interruptChat,
@@ -23,6 +24,7 @@ import {
 } from "./chat.service";
 import {
   compact,
+  closeInteractiveMessage,
   engineSchema,
   imageParams,
   interactiveAnswer,
@@ -146,7 +148,11 @@ export function registerChatRoutes(api: OpenAPIHono) {
         return c.json({ ...status, ...history }, 202);
       }
       const body = await c.req.json();
-      if (action === "interactive" || action === "interactive-cancel") {
+      if (
+        action === "interactive" ||
+        action === "interactive-cancel" ||
+        action === "interactive-close"
+      ) {
         if (action === "interactive") {
           const issue = await chatAgentIssue(engine.data);
           if (issue) return c.json({ message: issue }, 409);
@@ -154,7 +160,13 @@ export function registerChatRoutes(api: OpenAPIHono) {
         const chat =
           action === "interactive-cancel"
             ? await cancelInteractiveChat(id, engine.data, cancelInteractiveAnswer.parse(body))
-            : await sendInteractiveChat(id, engine.data, interactiveAnswer.parse(body));
+            : action === "interactive-close"
+              ? await closeInteractiveChat(
+                  id,
+                  engine.data,
+                  closeInteractiveMessage.parse(body).messageId,
+                )
+              : await sendInteractiveChat(id, engine.data, interactiveAnswer.parse(body));
         const since = c.req.query("since");
         if (since === undefined) return c.json({ ...chat, available: true }, 202);
         const { status, history } = chatPollState(chat, true, since);

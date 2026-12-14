@@ -110,7 +110,8 @@ export function useChatConnection(
 
   async function submit(
     body: object,
-    operation: "send" | "compact" | "interactive" | "interactive-cancel" = "send",
+    operation:
+      "send" | "compact" | "interactive" | "interactive-cancel" | "interactive-close" = "send",
   ) {
     if (offline) throw new Error("Дождитесь восстановления связи. Черновик сохранён.");
     if (pending.current) throw new Error("Дождитесь подтверждения предыдущего запроса.");

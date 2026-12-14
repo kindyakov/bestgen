@@ -43,6 +43,7 @@ export const cancelInteractiveAnswer = z.strictObject({
   messageId: z.uuid(),
   deliveryId: z.uuid(),
 });
+export const closeInteractiveMessage = z.strictObject({ messageId: z.uuid() });
 const interactiveMessage = z
   .object({
     surfaceId: z.string(),
@@ -323,6 +324,15 @@ export function registerChatContract(api: OpenAPIHono) {
     responses: {
       ...failures,
       202: jsonResponse(z.union([chatPoll, chatState]), "Поручение удалено из очереди"),
+    },
+  });
+  api.openAPIRegistry.registerPath({
+    method: "post",
+    path: "/projects/{id}/chat/{engine}/interactive-close",
+    request: { params, query: historyQuery, body: jsonBody(closeInteractiveMessage) },
+    responses: {
+      ...failures,
+      202: jsonResponse(z.union([chatPoll, chatState]), "Карточка закрыта"),
     },
   });
   api.openAPIRegistry.registerPath({

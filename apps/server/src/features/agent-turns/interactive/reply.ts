@@ -1,6 +1,6 @@
 import { components } from "@bestgen/interactive-chat/catalog";
 import { choiceReplyText, surfaceComponents } from "@bestgen/interactive-chat/message";
-import type { InteractiveRequest } from "@bestgen/interactive-chat/message";
+import type { InteractiveMessage, InteractiveRequest } from "@bestgen/interactive-chat/message";
 import type { ChatMessage, ChatState } from "@bestgen/workerdeck/chat";
 
 export function prepareInteractiveReply(
@@ -57,5 +57,33 @@ export function prepareInteractiveReply(
     session: interactive.session,
     text,
     agentText: `${text}\n\nКарточка A2UI: ${interactive.surfaceId}`,
+    recoveredContext: recoveredContext(chat, original.turn, interactive, options),
   };
+}
+
+function recoveredContext(
+  chat: ChatState,
+  turn: string | undefined,
+  card: InteractiveMessage,
+  options: { label: string; value: string }[],
+) {
+  const author = chat.messages.find(
+    (entry) => "role" in entry && entry.role === "author" && entry.turn === turn,
+  );
+  const request = author && "text" in author ? author.text.slice(0, 1000) : "";
+  const heading = surfaceComponents(card.messages).find(
+    (node) =>
+      node.component === "Text" && node.variant === "heading" && typeof node.text === "string",
+  );
+  return [
+    "Контекст восстановленной карточки A2UI",
+    request && `Исходный запрос автора: ${request}`,
+    typeof heading?.text === "string" && `Заголовок: ${heading.text.slice(0, 500)}`,
+    `Предложения: ${options
+      .map(({ label, value }) => `${label} (${value})`)
+      .join(", ")
+      .slice(0, 1000)}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
