@@ -14,6 +14,13 @@ const nextConfig: NextConfig = {
     proxyClientMaxBodySize: 52 * 1024 * 1024,
   },
   turbopack: {
+    resolveAlias:
+      process.env.NODE_ENV === "production"
+        ? {
+            "@/features/agent-chat/interactive-dev/stand":
+              "./src/features/agent-chat/interactive-dev/disabled.tsx",
+          }
+        : {},
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
