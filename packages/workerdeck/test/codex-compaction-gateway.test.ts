@@ -103,6 +103,56 @@ async function startGateway(dir: string, configure?: string) {
 
 const idle = (event: Event) => event.type === "status_changed" && event.status === "idle";
 
+function nextFrame(socket: WebSocket, type: string) {
+  const result = Promise.withResolvers<Record<string, unknown>>();
+  const timer = setTimeout(() => {
+    socket.removeEventListener("message", receive);
+    result.reject(new Error(`Timed out waiting for ${type}`));
+  }, 4000);
+  function receive(event: MessageEvent) {
+    const frame = JSON.parse(String(event.data));
+    if (frame.type !== type) return;
+    socket.removeEventListener("message", receive);
+    clearTimeout(timer);
+    result.resolve(frame);
+  }
+  socket.addEventListener("message", receive);
+  return result.promise;
+}
+
+test("the installed gateway preserves a definitive prompt refusal across reconnect", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "bestgen-workerdeck-prompt-"));
+  let gateway: Awaited<ReturnType<typeof startGateway>> | undefined;
+  const sockets: WebSocket[] = [];
+  try {
+    gateway = await startGateway(dir);
+    const session = await gateway.client.createSession({ cwd: dir, profile: "codex" });
+    const request = {
+      type: "user_message",
+      clientId: "same-request",
+      generation: session.conversation ?? 1,
+      text: "Prompt with an unavailable attachment",
+    };
+    const first = gateway.client.openSocket(session.id, 0);
+    sockets.push(first);
+    await nextFrame(first, "attached");
+    const refused = nextFrame(first, "ack");
+    first.send(JSON.stringify({ ...request, attachmentIds: ["missing"] }));
+    expect(await refused).toEqual({ type: "ack", clientId: request.clientId, notDelivered: true });
+    first.close();
+    const second = gateway.client.openSocket(session.id, 0);
+    sockets.push(second);
+    await nextFrame(second, "attached");
+    const replay = nextFrame(second, "ack");
+    second.send(JSON.stringify(request));
+    expect(await replay).toEqual({ type: "ack", clientId: request.clientId, notDelivered: true });
+  } finally {
+    for (const socket of sockets) socket.close();
+    await gateway?.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 25_000);
+
 test("the installed gateway steers long replies and correlates refusals without ending the active turn", async () => {
   const dir = await mkdtemp(join(tmpdir(), "bestgen-workerdeck-steer-"));
   let gateway: Awaited<ReturnType<typeof startGateway>> | undefined;
@@ -144,6 +194,10 @@ test("the installed gateway steers long replies and correlates refusals without 
         steerCodex(handle, generation, "review", "я".repeat(15_600)),
       ]),
     ).toEqual(["unavailable", "unavailable", "delivered"]);
+    await writeFile(join(dir, "unsupported-steer"), "");
+    expect(await steerCodex(handle, generation, "unsupported", "another review")).toBe(
+      "unavailable",
+    );
     expect(failures).toEqual([]);
     const done = nextEvent(handle, "event", idle);
     handle.interrupt();

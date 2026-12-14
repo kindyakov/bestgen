@@ -156,6 +156,8 @@ export async function runAgent(
     let clientId: string | undefined;
     let attaching = false;
     let connected = false;
+    let latestAttachment:
+      { session: Parameters<typeof sameInteractiveSession>[0]; steerOnly?: boolean } | undefined;
     let deliveryProblem: string | undefined;
     let acknowledgement: ReturnType<typeof setTimeout> | undefined;
     let earlyResult: { error?: Error } | undefined;
@@ -208,6 +210,7 @@ export async function runAgent(
     });
     handle.on("connectionChange", (state) => {
       connected = state;
+      if (!state) latestAttachment = undefined;
     });
     handle.on("promptAccepted", (acceptedId) => {
       if (!delivery || clientId !== acceptedId || acceptance) return;
@@ -282,7 +285,9 @@ export async function runAgent(
         else finish(error);
       }
     });
-    handle.on("attached", async ({ session: attached, steerOnly }) => {
+    handle.on("attached", async (frame) => {
+      latestAttachment = frame;
+      const { session: attached } = frame;
       // A restored WorkerDeck session can open its socket before it accepts commands.
       if (completed || attaching || sentAt !== undefined) return;
       if (delivery && !sameInteractiveSession(attached, sessionIdentity)) {
@@ -297,6 +302,17 @@ export async function runAgent(
         if (completed || request.interrupted || !connected) {
           delivery?.refused();
           finish(new Error("WorkerDeck отключился до отправки сообщения."));
+          return;
+        }
+        if (
+          delivery &&
+          (!sameInteractiveSession(latestAttachment?.session, sessionIdentity) ||
+            (handle.conversation ?? 1) !== sessionIdentity.conversation)
+        ) {
+          delivery.refused();
+          finish(
+            new Error("Контекст карточки изменился до отправки. Продолжите обсуждение текстом."),
+          );
           return;
         }
         if (engine === "codex" && previous) {
@@ -315,7 +331,7 @@ export async function runAgent(
           startInteractiveSteering(chat, {
             id: turn,
             session: sessionIdentity,
-            steer: steerOnly
+            steer: latestAttachment?.steerOnly
               ? (id, text) => steerCodex(handle, sessionIdentity.conversation, id, text)
               : undefined,
           });

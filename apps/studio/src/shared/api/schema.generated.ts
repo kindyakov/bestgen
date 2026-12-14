@@ -7755,6 +7755,10 @@ export interface components {
         sessionId: string;
         conversation: number;
       };
+      originSession?: {
+        sessionId: string;
+        conversation: number;
+      };
       /** @description Сообщения от агента к рендереру по протоколу A2UI v1.0. */
       messages: {
         [key: string]: unknown;

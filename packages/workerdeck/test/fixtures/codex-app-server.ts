@@ -39,7 +39,9 @@ for await (const line of console) {
       };
     }
   } else if (method === "turn/steer") {
-    if (!complete || params.threadId !== threadId || params.expectedTurnId !== "regular")
+    if (existsSync(join(process.cwd(), "unsupported-steer")))
+      send({ id, error: { code: -32601, message: "Method not found" } });
+    else if (!complete || params.threadId !== threadId || params.expectedTurnId !== "regular")
       send({ id, error: { code: -32602, message: "no active turn" } });
     else {
       appendFileSync(join(process.cwd(), "requests"), method + "\n");

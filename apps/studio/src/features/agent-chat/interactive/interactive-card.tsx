@@ -40,6 +40,7 @@ import {
 import { Maximize2, X } from "lucide-react";
 import { ActionButton } from "@/shared/ui/action-button";
 import { readCardDraft, saveCardDraft, type CardDraft } from "./card-draft";
+import { useCardActions } from "./card-actions";
 import { CardHistoryControls } from "./card-history-controls";
 import { sceneRemarksPath } from "./render-storyboard-catalog";
 import { renderCatalog } from "./render-catalog";
@@ -102,13 +103,9 @@ export function InteractiveCard({
 }) {
   const [surface, setSurface] = useState<Surface>();
   const [broken, setBroken] = useState(false);
-  const [error, setError] = useState("");
-  const [sending, setSending] = useState(false);
-  const pending = useRef(false);
   const draft = useRef<CardDraft>({});
   const [folded, setFolded] = useState(() => Boolean(draftKey && readCardDraft(draftKey).folded));
   const contentId = useId();
-  const focusStatus = useRef(false);
   const status = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [openScenePreview, setOpenScenePreview] = useState<string>();
@@ -261,94 +258,28 @@ export function InteractiveCard({
     return () => subscriptions.forEach((subscription) => subscription.unsubscribe());
   }, [draftKey, motion, review, readOnly, scenes, surface]);
 
+  const { error, setError, sending, focusStatus, cancelDelivery, closeCard } = useCardActions({
+    id,
+    surface,
+    replyKind: scenes ? "storyboard" : review ? "review" : motion ? "animation" : "choice",
+    canReply: !disabled && !readOnly && !blocked,
+    libraryFolder,
+    onReply,
+    onCancel,
+    onClose,
+  });
+
   useEffect(() => {
     if (!readOnly) return;
     if (draftKey && readCardDraft(draftKey).values)
       saveCardDraft(draftKey, { values: undefined, sceneRemarks: undefined });
     if (surface && message.response) showResponse(surface, message.response);
     if (focusStatus.current) status.current?.focus({ preventScroll: true });
-  }, [draftKey, message.response, readOnly, surface]);
-
-  useEffect(() => {
-    if (!surface || disabled || readOnly || blocked) return;
-    const subscription = surface.onAction.subscribe(async ({ name, context, userMessage }) => {
-      const values = scenes
-        ? readStoryboardValues(context)
-        : review
-          ? reviewValues.safeParse(context).data
-          : motion
-            ? readAnimationValues(context)
-            : typeof context.choice === "string" && typeof context.comment === "string"
-              ? {
-                  choice: context.choice,
-                  comment: context.comment,
-                  ...(typeof context.color === "string" &&
-                    context.color && { color: context.color }),
-                  ...(typeof context.asset === "string" &&
-                    context.asset && { asset: context.asset }),
-                }
-              : undefined;
-      if (pending.current || !values) return;
-      pending.current = true;
-      focusStatus.current = true;
-      setSending(true);
-      setError("");
-      try {
-        await onReply({
-          messageId: id,
-          action: name,
-          values,
-          ...(libraryFolder && { libraryFolder }),
-          shownText: userMessage,
-          submissionId: crypto.randomUUID(),
-        });
-      } catch (problem) {
-        focusStatus.current = false;
-        setError(problem instanceof Error ? problem.message : "Не удалось отправить ответ.");
-      } finally {
-        pending.current = false;
-        setSending(false);
-      }
-    });
-    return () => subscription.unsubscribe();
-  }, [blocked, disabled, id, libraryFolder, motion, review, onReply, readOnly, scenes, surface]);
-
-  async function cancelDelivery(deliveryId: string) {
-    if (pending.current || !onCancel) return;
-    pending.current = true;
-    setSending(true);
-    setError("");
-    try {
-      await onCancel({ messageId: id, deliveryId });
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Не удалось отменить поручение.");
-    } finally {
-      pending.current = false;
-      setSending(false);
-    }
-  }
+  }, [draftKey, focusStatus, message.response, readOnly, surface]);
 
   function fold(next: boolean) {
     if (draftKey) saveCardDraft(draftKey, { folded: next });
     setFolded(next);
-  }
-
-  async function closeCard() {
-    if (pending.current || !onClose) return;
-    pending.current = true;
-    focusStatus.current = true;
-    setSending(true);
-    setError("");
-    try {
-      await onClose(id);
-    } catch (problem) {
-      focusStatus.current = false;
-      fold(false);
-      setError(problem instanceof Error ? problem.message : "Не удалось закрыть карточку.");
-    } finally {
-      pending.current = false;
-      setSending(false);
-    }
   }
 
   const responseStatus = readOnly && (
@@ -423,7 +354,7 @@ export function InteractiveCard({
           contentId={contentId}
           status={!expanded && responseStatus}
           onFold={() => fold(!folded)}
-          onClose={onClose && !readOnly ? () => void closeCard() : undefined}
+          onClose={onClose && !readOnly ? () => void closeCard(() => fold(false)) : undefined}
           closingDisabled={
             disabled || sending || delivery?.status === "queued" || delivery?.status === "sending"
           }

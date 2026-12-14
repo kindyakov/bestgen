@@ -35,18 +35,26 @@ export function replyReceipt(save: SaveChatMessages, reply: Reply, id: string) {
     accept(turn: string, session: InteractiveSession) {
       const response = reply.entry?.interactive;
       return changes(
-        (entry) => ({
-          ...entry,
-          interactive: {
-            ...entry.interactive!,
-            session,
-            delivery: undefined,
-            ...(response?.response && {
-              response: response.response,
-              responseAssetLabel: response.responseAssetLabel,
-            }),
-          },
-        }),
+        (entry) => {
+          const interactive = entry.interactive!;
+          const previous = interactive.session;
+          const rebound =
+            previous.sessionId !== session.sessionId ||
+            previous.conversation !== session.conversation;
+          return {
+            ...entry,
+            interactive: {
+              ...interactive,
+              ...(rebound && { originSession: interactive.originSession ?? previous }),
+              session,
+              delivery: undefined,
+              ...(response?.response && {
+                response: response.response,
+                responseAssetLabel: response.responseAssetLabel,
+              }),
+            },
+          };
+        },
         { id, role: "author", turn, text: reply.text, createdAt: Date.now() },
       );
     },

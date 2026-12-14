@@ -50,6 +50,7 @@ export async function chatFixture(
   let canCompactContext = true;
   let canSteer = true;
   let attachedConversation: number | undefined;
+  let replacementAttachment: number | undefined;
   let sessionsAvailable = true;
   let clearRefusal: string | undefined;
   let refusePrompt = false;
@@ -121,17 +122,20 @@ export async function chatFixture(
     },
     websocket: {
       open(socket) {
-        socket.send(
-          JSON.stringify({
-            type: "attached",
-            session: {
-              ...socket.data.session,
-              conversation: attachedConversation ?? socket.data.session.conversation,
-            },
-            compactContext: canCompactContext,
-            ...(canSteer && { steerOnly: true }),
-          }),
-        );
+        const attach = (conversation = socket.data.session.conversation) =>
+          socket.send(
+            JSON.stringify({
+              type: "attached",
+              session: { ...socket.data.session, conversation },
+              compactContext: canCompactContext,
+              ...(canSteer && { steerOnly: true }),
+            }),
+          );
+        attach(attachedConversation);
+        if (replacementAttachment !== undefined) {
+          attach(replacementAttachment);
+          replacementAttachment = undefined;
+        }
       },
       async message(socket, message) {
         const frame = JSON.parse(String(message));
@@ -365,6 +369,9 @@ export async function chatFixture(
     },
     setAttachedConversation(value?: number) {
       attachedConversation = value;
+    },
+    replaceNextAttachment(value: number) {
+      replacementAttachment = value;
     },
     onSteer(run: typeof steer) {
       steer = run;

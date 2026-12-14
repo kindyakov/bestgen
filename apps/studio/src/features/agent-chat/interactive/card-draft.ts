@@ -14,9 +14,10 @@ export function interactiveDraftKey(
   chat: string,
   turn: string | undefined,
   messageId: string,
-  { session, surfaceId }: InteractiveMessage,
+  { session, originSession, surfaceId }: InteractiveMessage,
 ) {
-  return `bestgen.card-draft:${JSON.stringify([chat, session.sessionId, session.conversation, turn, messageId, surfaceId])}`;
+  const origin = originSession ?? session;
+  return `bestgen.card-draft:${JSON.stringify([chat, origin.sessionId, origin.conversation, turn, messageId, surfaceId])}`;
 }
 
 export function readCardDraft(key: string): CardDraft {

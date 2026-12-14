@@ -401,6 +401,7 @@ async function prepareStyle() {
   await stop();
   await start();
   assert.equal(await open(folder), chat);
+  assert.equal(await open(duplicate.folder), otherChat);
   const afterRestart = await capture("style-restored", await request(chat));
   assert.deepEqual(cards(afterRestart), cards(published));
   response(afterRestart, empty, /TEXT-FALLBACK WATER/);

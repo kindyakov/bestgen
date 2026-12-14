@@ -26,17 +26,22 @@ diff --git a/build/index.mjs b/build/index.mjs
  		const clientId = frame?.type === "user_message" && typeof frame.clientId === "string" && frame.clientId.length <= CLIENT_ID_MAX ? frame.clientId : void 0;
  		const refused = tokenRefusal(ctx, frame, bound);
  		if (refused) {
-@@ -6207,16 +6218,16 @@
+@@ -6207,16 +6218,21 @@
  				await clearWithAck(ctx, frame, bound, key, clientId, clears, report);
  				return;
  			}
 -			let unrun = false;
++			const settled = ctx.promptAcks.outcome(key, clientId);
++			if (settled) {
++				send({ type: "ack", clientId, ...settled === "executed" ? {} : { [settled]: true } });
++				return;
++			}
 +			let failure;
  			await ctx.promptAcks.run(key, clientId, () => handleCommand(ctx, frame, bound)).catch((error) => {
 -				unrun = error instanceof NotDelivered;
 -				if (unrun) ctx.promptAcks.record(key, clientId, "notDelivered");
 +				failure = error instanceof NotDelivered ? "notDelivered" : "uncertain";
-+				if (failure === "notDelivered") ctx.promptAcks.record(key, clientId, "notDelivered");
++				ctx.promptAcks.record(key, clientId, failure);
  				report(error);
  			});
  			send({
@@ -47,7 +52,7 @@ diff --git a/build/index.mjs b/build/index.mjs
  			});
  		});
  	});
-@@ -6318,6 +6329,19 @@
+@@ -6318,6 +6334,19 @@
  		return;
  	}
  	switch (frame.type) {
@@ -67,3 +72,12 @@ diff --git a/build/index.mjs b/build/index.mjs
  		case "user_message": {
  			const locked = refuseJobInput(runner.info(), ctx.options.disableBypassPermissions);
  			if (locked) throw new NotDelivered(locked);
+@@ -9563,7 +9592,7 @@
+ 	run(sessionId, clientId, handle) {
+ 		const key = `${sessionId}\u0000${clientId}`;
+ 		const known = this.#seen.get(key);
+-		if (known) return known.catch(() => {});
++		if (known) return known;
+ 		const run = handle();
+ 		this.#seen.set(key, run);
+ 		run.then(() => this.record(sessionId, clientId, "executed"), () => this.#seen.delete(key));

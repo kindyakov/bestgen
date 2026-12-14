@@ -13,7 +13,8 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
       await page.goto(process.env.BESTGEN_TEST_STUDIO_URL + "/dev/interactive", {
         waitUntil: "networkidle2",
       });
-      await page.locator("#source").fill(`<a2ui>
+      await page.waitForSelector('[aria-label="Интерактивное сообщение"] [role="radio"]');
+      const source = `<a2ui>
 surface("appearance")
 $/choice = ""
 $/comment = ""
@@ -23,8 +24,26 @@ root = Card(color="#123456", padding="large", size="small", radius="none", child
   TextArea(label="Пожелание", value=$/comment),
   Button(label="Отправить", color="#FFEEDD", radius="large", size="large", final=false, action=Event("reply", {choice: $/choice, comment: $/comment}, userMessage="Продолжи."))
 ]))
-</a2ui>`);
+</a2ui>`;
+      await page.$eval(
+        "#source",
+        (input, value) => {
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+            input,
+            value,
+          );
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        },
+        source,
+      );
+      const compiled = page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/dev/interactive/compile") &&
+          response.request().postData()?.includes("appearance") === true,
+        { timeout: 5000 },
+      );
       await page.click('button[aria-label="Проверить описание"]');
+      expect((await compiled).status()).toBe(200);
       const selector = '[data-surface-id="appearance"]';
       await page.waitForSelector(`${selector} [data-agent-confirm]`);
       for (const theme of ["dark", "light"]) {

@@ -38,6 +38,7 @@ export const interactiveMediaKey = (kind: "image" | "html", file: string) => `${
 export type InteractiveMessage = {
   surfaceId: string;
   session: InteractiveSession;
+  originSession?: InteractiveSession;
   messages: AgentToRendererMessage[];
   response?: InteractiveValues;
   responseAction?: string;

@@ -4,7 +4,11 @@ import { randomUUID } from "node:crypto";
 import { chatFixture } from "./agent-chat-fixture";
 import { animationComposition, publishCard } from "./interactive-card-fixture";
 
-test.each(["negative acknowledgement", "changed attach generation"] as const)(
+test.each([
+  "negative acknowledgement",
+  "changed attach generation",
+  "generation replaced during intent write",
+] as const)(
   "a %s keeps the card editable and can be retried",
   async (reason) => {
     const fixture = await chatFixture(undefined, animationComposition);
@@ -24,7 +28,8 @@ test.each(["negative acknowledgement", "changed attach generation"] as const)(
       };
       const url = `/projects/${fixture.projectId}/chat/codex/interactive`;
       if (reason === "negative acknowledgement") fixture.refuseNextPrompt();
-      else fixture.setAttachedConversation(2);
+      else if (reason === "changed attach generation") fixture.setAttachedConversation(2);
+      else fixture.replaceNextAttachment(2);
       await fixture.request(url, request);
       const failed = await fixture.waitForIdle();
       expect(failed.messages.some(({ id }) => id === request.submissionId)).toBe(false);

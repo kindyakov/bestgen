@@ -73,6 +73,10 @@ export const cancelInteractiveAnswer = z.strictObject({
   deliveryId: z.uuid(),
 });
 export const closeInteractiveMessage = z.strictObject({ messageId: z.uuid() });
+const interactiveSession = z.object({
+  sessionId: z.string(),
+  conversation: z.number().int().positive(),
+});
 const interactiveMessage = z
   .object({
     surfaceId: z.string(),
@@ -84,7 +88,8 @@ const interactiveMessage = z
         text: z.string(),
       })
       .optional(),
-    session: z.object({ sessionId: z.string(), conversation: z.number().int().positive() }),
+    session: interactiveSession,
+    originSession: interactiveSession.optional(),
     messages: z.array(z.record(z.string(), z.unknown())).openapi({
       description: "Сообщения от агента к рендереру по протоколу A2UI v1.0.",
     }),

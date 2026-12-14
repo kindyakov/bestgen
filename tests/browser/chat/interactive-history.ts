@@ -3,6 +3,11 @@ import { chatFixture } from "../../../apps/server/test/agent-chat-fixture";
 import { interactiveCard, publishCard } from "../../../apps/server/test/interactive-card-fixture";
 import type { Studio } from "../fixtures/studio";
 
+const withFollowUp = interactiveCard.replace(
+  '  Button(label="Отправить"',
+  '  Button(label="Ещё", final=false, action=Event("more", {choice: $/choice, comment: $/comment}, userMessage="Покажи ещё варианты.")),\n  Button(label="Отправить"',
+);
+
 export async function checkChatInteractiveHistory(studio: Studio) {
   const fixture = await chatFixture();
   const original = `/projects/${fixture.projectId}`;
@@ -20,12 +25,13 @@ export async function checkChatInteractiveHistory(studio: Studio) {
         const result = await publishCard(
           workspace,
           prompt,
-          interactiveCard.replace('"concepts"', `"${id}"`),
+          withFollowUp.replace('"concepts"', `"${id}"`),
         );
         assert.equal(result.status, 0, result.output);
       }
     });
     await fixture.waitForIdle();
+    fixture.loseSession();
     const duplicate = await fixture.request(original + "/variants", {
       mode: "duplicate",
       name: "Второй вариант",
@@ -75,6 +81,35 @@ export async function checkChatInteractiveHistory(studio: Studio) {
           await page.$eval(comment(second), (input) => (input as HTMLTextAreaElement).value),
           "Второй черновик в основном",
         );
+        fixture.onNextTurn(async ({ prompt }) => {
+          replies++;
+          assert.match(
+            prompt,
+            /Покажи ещё варианты\.\nВыбор: Атлас \(ink\)\nКомментарий: Основной черновик/,
+          );
+          assert.match(prompt, /Контекст восстановленной карточки A2UI/);
+        });
+        await page.locator(`${first} button[data-agent-confirm^="Покажи ещё"]`).click();
+        await fixture.waitFor(async () =>
+          (await fixture.chat()).messages.find(
+            (entry) =>
+              "role" in entry &&
+              entry.interactive?.surfaceId === "concepts" &&
+              entry.interactive.originSession,
+          ),
+        );
+        await fixture.waitForIdle();
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForSelector(comment(first), { visible: true });
+        assert.equal(
+          await page.$eval(comment(first), (input) => (input as HTMLTextAreaElement).value),
+          "Основной черновик",
+        );
+        assert.ok(await page.$(`${first} [role="radio"][aria-checked="true"]`));
+        assert.equal(
+          await page.$eval(comment(second), (input) => (input as HTMLTextAreaElement).value),
+          "Второй черновик в основном",
+        );
         await page.locator(close(second)).click();
         await page.waitForFunction(
           (card) => document.querySelector(card)?.textContent?.includes("Закрыто"),
@@ -85,7 +120,9 @@ export async function checkChatInteractiveHistory(studio: Studio) {
           replies++;
           assert.match(prompt, /Выбор: Атлас \(ink\)\nКомментарий: Основной черновик/);
         });
-        await page.locator(`${first} button[data-agent-confirm]`).click();
+        await page
+          .locator(`${first} button[data-agent-confirm^="Продолжи с выбранной концепцией."]`)
+          .click();
         await page.waitForFunction(
           (card) => document.querySelector(card)?.textContent?.includes("Ответ отправлен"),
           {},
@@ -106,7 +143,7 @@ export async function checkChatInteractiveHistory(studio: Studio) {
           first,
         );
         assert.equal(await page.$(comment(first)), null);
-        assert.equal(replies, 1);
+        assert.equal(replies, 2);
       },
       {
         freshFolder: fixture.folder,
