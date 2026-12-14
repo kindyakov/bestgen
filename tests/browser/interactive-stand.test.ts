@@ -56,7 +56,7 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
       await page.waitForSelector('iframe[title="Атлас"][sandbox=""]', { timeout: 5000 });
       await page.waitForSelector('select[aria-label="Изображение"]', { timeout: 3000 });
       await page.waitForSelector('input[aria-label="Акцент, HEX"]', { timeout: 3000 });
-      await page.waitForSelector('[aria-label="Сравнение титров"][role="slider"]', {
+      await page.waitForSelector('input[type="range"][aria-label="Сравнение титров"]', {
         timeout: 3000,
       });
       const editor = await page.$(

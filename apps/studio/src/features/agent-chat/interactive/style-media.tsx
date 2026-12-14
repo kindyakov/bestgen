@@ -1,6 +1,5 @@
 import { interactiveMediaKey } from "@bestgen/interactive-chat/message";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import { Slider, SliderControl, SliderThumb, SliderTrack } from "@ui-sdk/react/slider";
 import { ExternalLink, ImageOff, Maximize2, X } from "lucide-react";
 import { type RefObject, useContext, useState } from "react";
 import { ActionButton } from "@/shared/ui/action-button";
@@ -121,16 +120,15 @@ export function StyleBeforeAfter({
       </div>
       <div className="flex items-center gap-3 text-xs text-subtle">
         <span>После</span>
-        <Slider className="min-w-0 flex-1" value={split} onValueChange={onSplitChange}>
-          <SliderControl className="grid h-7 touch-none items-center">
-            <SliderTrack className="relative h-1 rounded-full bg-edge">
-              <SliderThumb
-                aria-label={label}
-                className="block size-4 rounded-full border border-edge bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-              />
-            </SliderTrack>
-          </SliderControl>
-        </Slider>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          aria-label={label}
+          value={split}
+          onChange={(event) => onSplitChange(event.currentTarget.valueAsNumber)}
+          className="h-7 min-w-0 flex-1 cursor-ew-resize accent-focus focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        />
         <span>До</span>
       </div>
     </figure>

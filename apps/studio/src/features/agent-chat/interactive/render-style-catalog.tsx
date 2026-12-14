@@ -33,7 +33,7 @@ export const styleImplementations = {
   )),
   BeforeAfter: createComponentImplementation(components.BeforeAfter, ({ props, context }) => {
     const model = context.dataContext.dataModel;
-    const path = `/studioComparison/${encodeURIComponent(context.componentModel.id)}`;
+    const path = `/studioComparison_${encodeURIComponent(context.componentModel.id)}`;
     const split = useSignalValue(model.getSignal<number>(path)) ?? 50;
     return (
       <StyleBeforeAfter

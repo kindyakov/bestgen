@@ -73,17 +73,18 @@ export async function checkStyleComparison(studio: Studio) {
         });
         assert.deepEqual(overflow, []);
         assert.equal((await page.$$(surface + " iframe")).length, 3);
-        const divider = '[role="slider"][aria-label="Сравнение заставок"]';
+        const divider = 'input[type="range"][aria-label="Сравнение заставок"]';
         await page.focus(`${surface} ${divider}`);
         await page.keyboard.press("ArrowRight");
         await page.waitForFunction(
           (selector) =>
-            Number(document.querySelector(selector)?.getAttribute("aria-valuenow")) > 50,
+            (document.querySelector<HTMLInputElement>(selector)?.valueAsNumber ?? 0) > 50,
           {},
           `${surface} ${divider}`,
         );
-        const split = await page.$eval(`${surface} ${divider}`, (thumb) =>
-          thumb.getAttribute("aria-valuenow"),
+        const split = await page.$eval(
+          `${surface} ${divider}`,
+          (thumb) => (thumb as HTMLInputElement).valueAsNumber,
         );
         await page.locator(`${surface} [aria-label="Открыть Атлас"]`).click();
         await page.waitForSelector(`${modal} iframe[title="Атлас"][sandbox=""]`, { visible: true });
@@ -97,7 +98,10 @@ export async function checkStyleComparison(studio: Studio) {
         await page.locator(`${surface} [aria-label="Развернуть интерактивное сообщение"]`).click();
         await page.waitForSelector(`${modal} iframe[title="Атлас"]`, { visible: true });
         assert.equal(
-          await page.$eval(`${modal} ${divider}`, (thumb) => thumb.getAttribute("aria-valuenow")),
+          await page.$eval(
+            `${modal} ${divider}`,
+            (thumb) => (thumb as HTMLInputElement).valueAsNumber,
+          ),
           split,
         );
         if (evidence)
