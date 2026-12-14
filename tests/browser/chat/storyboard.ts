@@ -1,3 +1,4 @@
+import { waitForStudioReady } from "../fixtures/selectors";
 import assert from "node:assert/strict";
 import { chatFixture } from "../../../apps/server/test/agent-chat-fixture";
 import { publishCard } from "../../../apps/server/test/interactive-card-fixture";
@@ -36,7 +37,7 @@ export async function checkChatStoryboard(studio: Studio) {
       "Same-named storyboard scenes keep independent drafts and send the selected scene ID",
       async (page) => {
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await waitForStudioReady(page);
         await page.locator('[aria-label="Сообщение агенту"][contenteditable]').click();
         await page.keyboard.type("Покажи раскадровку");
         await page.locator('button[aria-label="Отправить"]').click();
@@ -112,7 +113,7 @@ export async function checkChatStoryboard(studio: Studio) {
         );
         assert.equal(submissions, 0);
         await page.reload({ waitUntil: "domcontentloaded" });
-        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await waitForStudioReady(page);
         await page.waitForFunction(
           (selector) =>
             document.querySelector<HTMLInputElement>(selector)?.value === "Задержи заголовок.",

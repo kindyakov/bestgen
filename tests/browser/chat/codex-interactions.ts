@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import type { ElementHandle, Page } from "puppeteer-core";
 import { idleChat } from "../fixtures/requests";
-import { loader } from "../fixtures/selectors";
+import { waitForStudioReady } from "../fixtures/selectors";
 import type { Studio } from "../fixtures/studio";
 
 const composer = '[aria-label="Сообщение агенту"][contenteditable]';
@@ -44,7 +44,7 @@ export async function checkChatCodexInteractions({ check, origin, folder }: Stud
       `Codex questions, subagents and context in ${desktop ? "Desktop integration mode" : "browser"}`,
       async (page) => {
         await page.goto(origin, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector(loader, { hidden: true });
+        await waitForStudioReady(page);
         await waitForText(page, "h3", question);
         await page.waitForSelector(strip, { visible: true });
         assert.match(await page.$eval(strip, (region) => region.textContent ?? ""), /В работе/);

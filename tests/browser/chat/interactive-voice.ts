@@ -1,3 +1,4 @@
+import { waitForStudioReady } from "../fixtures/selectors";
 import assert from "node:assert/strict";
 import { chatFixture } from "../../../apps/server/test/agent-chat-fixture";
 import {
@@ -30,7 +31,7 @@ export async function checkChatVoice(studio: Studio) {
             narrationWrites.push(request.url());
         });
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await waitForStudioReady(page);
         await page
           .locator('[aria-label="Сообщение агенту"][contenteditable]')
           .fill("Покажи голоса");
@@ -72,7 +73,7 @@ export async function checkChatVoice(studio: Studio) {
         const comment = "Оставь спокойный темп.";
         await page.locator(`${surface} textarea`).fill(comment);
         await page.reload({ waitUntil: "domcontentloaded" });
-        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await waitForStudioReady(page);
         await page.waitForSelector(`${radios}[aria-checked="true"]`);
         assert.match((await selected()) ?? "", /Спокойный голос/);
         assert.equal(await page.$eval(`${surface} textarea`, (field) => field.value), comment);

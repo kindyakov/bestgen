@@ -1,3 +1,4 @@
+import { waitForStudioReady } from "../fixtures/selectors";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { chatFixture } from "../../../apps/server/test/agent-chat-fixture";
@@ -35,7 +36,7 @@ export async function checkChatAnimation(studio: Studio) {
       "Animation settings survive reload and change the visible movement before a single chat reply",
       async (page) => {
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await waitForStudioReady(page);
         await page.locator('[aria-label="Сообщение агенту"][contenteditable]').click();
         await page.keyboard.type("Настрой анимацию");
         await page.locator('button[aria-label="Отправить"]').click();
@@ -74,7 +75,7 @@ export async function checkChatAnimation(studio: Studio) {
         await page.goto("about:blank");
         await fixture.restart();
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await waitForStudioReady(page);
 
         await page.waitForFunction(
           (selector) => {

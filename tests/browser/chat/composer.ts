@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { fixturePng, idleChat } from "../fixtures/requests";
-import { loader, transcript } from "../fixtures/selectors";
+import { waitForStudioReady, transcript } from "../fixtures/selectors";
 import type { Studio } from "../fixtures/studio";
 
 export async function checkChatComposer({ check, origin }: Studio) {
@@ -8,7 +8,7 @@ export async function checkChatComposer({ check, origin }: Studio) {
     "Chat accepts a partial file drop and previews the draft",
     async (page) => {
       await page.goto(origin, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudioReady(page);
       await page.waitForSelector('button[aria-label="Model"]', { visible: true });
       const composer = '[aria-label="Сообщение агенту"][contenteditable]';
       await page.locator(composer).fill("Сохранить текст");
@@ -62,7 +62,7 @@ export async function checkChatComposer({ check, origin }: Studio) {
     "Chat command suggestions insert without sending",
     async (page) => {
       await page.goto(origin, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudioReady(page);
       await page.waitForSelector('header button[title="Основной"][aria-pressed="true"]');
       const composer = '[aria-label="Сообщение агенту"][contenteditable]';
       let sent = false;
@@ -123,7 +123,7 @@ export async function checkChatComposer({ check, origin }: Studio) {
     "Changing variants closes suggestions and restores each draft",
     async (page) => {
       await page.goto(origin, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudioReady(page);
       await page.waitForSelector('header button[title="Основной"][aria-pressed="true"]');
       await page.waitForSelector('button[aria-label="Model"]', { visible: true });
       await page.locator('button[aria-label="Создать вариант"]').click();

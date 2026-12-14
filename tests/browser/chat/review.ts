@@ -1,3 +1,4 @@
+import { waitForStudioReady } from "../fixtures/selectors";
 import assert from "node:assert/strict";
 import { chatFixture } from "../../../apps/server/test/agent-chat-fixture";
 import { publishCard } from "../../../apps/server/test/interactive-card-fixture";
@@ -27,7 +28,7 @@ export async function checkChatReview(studio: Studio) {
       "Review selected suggestions and send only approved edits",
       async (page) => {
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await waitForStudioReady(page);
         await page.locator('[contenteditable][role="textbox"]').click();
         await page.keyboard.type("Review the video");
         await page.locator('button[aria-label="Отправить"]').click();
@@ -68,7 +69,7 @@ export async function checkChatReview(studio: Studio) {
         );
         assert.equal(requests, 0);
         await page.reload({ waitUntil: "domcontentloaded" });
-        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await waitForStudioReady(page);
         await page.waitForFunction(
           (selector) => {
             const card = document.querySelector(selector);

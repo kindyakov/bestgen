@@ -1,3 +1,4 @@
+import { waitForStudioReady } from "../fixtures/selectors";
 import assert from "node:assert/strict";
 import { sep } from "node:path";
 import { chatFixture } from "../../../apps/server/test/agent-chat-fixture";
@@ -30,7 +31,7 @@ export async function checkChatInteractive(studio: Studio) {
         const errors: string[] = [];
         page.on("pageerror", (error) => errors.push(String(error)));
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await waitForStudioReady(page);
         const compose = '[aria-label="Сообщение агенту"][contenteditable]';
         await page.locator(compose).click();
         await page.keyboard.type("Покажи выбор оформления");
@@ -199,7 +200,7 @@ options = RadioGroup(label="Новые концепции", options=[
       "Two Codex cards support updates, queue cancellation and a steer at turn completion",
       async (page) => {
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await waitForStudioReady(page);
         const compose = '[aria-label="Сообщение агенту"][contenteditable]';
         await page.locator(compose).click();
         await page.keyboard.type("Покажи две карточки");

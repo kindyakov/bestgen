@@ -8,16 +8,11 @@ import {
   writeStyleComparisonAssets,
 } from "../../../apps/server/test/style-comparison-fixture";
 import type { Studio } from "../fixtures/studio";
+import { waitForStudioReady } from "../fixtures/selectors";
 
 async function openStudio(page: Page, origin: string) {
   await page.goto(origin, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => {
-    const loader = document.querySelector("[data-studio-loading]");
-    return (
-      loader?.getAttribute("data-studio-loading") === "false" &&
-      Number(getComputedStyle(loader).opacity) < 0.02
-    );
-  });
+  await waitForStudioReady(page);
 }
 
 export async function checkStyleComparison(studio: Studio) {

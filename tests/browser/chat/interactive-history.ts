@@ -1,3 +1,4 @@
+import { waitForStudioReady } from "../fixtures/selectors";
 import assert from "node:assert/strict";
 import { chatFixture } from "../../../apps/server/test/agent-chat-fixture";
 import { interactiveCard, publishCard } from "../../../apps/server/test/interactive-card-fixture";
@@ -63,7 +64,7 @@ export async function checkChatInteractiveHistory(studio: Studio) {
         await fixture.restart();
         await fixture.request("/projects/open", { folder: duplicate.folder });
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await waitForStudioReady(page);
         await page.waitForSelector(expand(first), { visible: true });
         assert.equal(await page.$(comment(first)), null);
         assert.match(
