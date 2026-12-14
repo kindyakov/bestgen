@@ -2,20 +2,17 @@ import { Catalog } from "@a2ui/web_core";
 import { componentId, markChildRef } from "@a2ui/web_core/v1_0";
 import { z } from "zod";
 import { animationBindings, animationFields } from "./animation";
+import { assetPath, binding, choiceId, colorPath, label, styleComponents } from "./style-catalog";
+
+export { applyStyleAction, assetPath, colorPath, hexColor, hexPattern } from "./style-catalog";
 
 export const choicePath = "/choice";
 export const commentPath = "/comment";
 export const maxCommentLength = 2000;
 
-const label = z.string().trim().min(1).max(300);
-const binding = <T extends string>(path: T) =>
-  z.union([
-    z.object({ path: z.literal(path) }).strict(),
-    z.object({ "@path": z.literal(path) }).strict(),
-  ]);
-
 export const components = {
   ...animationFields,
+  ...styleComponents,
   Column: {
     name: "Column",
     schema: z
@@ -41,7 +38,7 @@ export const components = {
       .object({
         label,
         options: z
-          .array(z.object({ label, value: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/) }).strict())
+          .array(z.object({ label, value: choiceId }).strict())
           .min(2)
           .max(12),
         value: binding(choicePath).describe("Bind to $/choice."),
@@ -75,7 +72,14 @@ export const components = {
                   .max(1000)
                   .describe("Full instruction visible to the author before sending."),
                 context: z.union([
-                  z.object({ choice: binding(choicePath), comment: binding(commentPath) }).strict(),
+                  z
+                    .object({
+                      choice: binding(choicePath),
+                      comment: binding(commentPath),
+                      color: binding(colorPath).optional(),
+                      asset: binding(assetPath).optional(),
+                    })
+                    .strict(),
                   animationBindings,
                 ]),
               })

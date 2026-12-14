@@ -21,6 +21,7 @@ import {
   cancelInteractiveChat,
   undoTurn,
 } from "./chat.service";
+import { registerInteractiveMediaRoutes } from "./interactive/media.routes";
 import {
   compact,
   engineSchema,
@@ -41,6 +42,7 @@ function chatPollState(chat: ChatState, available: boolean, since: string, issue
 }
 
 export function registerChatRoutes(api: OpenAPIHono) {
+  registerInteractiveMediaRoutes(api);
   registerChatContract(api);
   api.get("/projects/:id/chat/:engine/images/:imageId", async (c) => {
     const request = imageParams.safeParse(c.req.param());

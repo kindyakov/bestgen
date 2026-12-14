@@ -1,7 +1,7 @@
 import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, SkillGenerator } from "@a2ui/agent";
 import { MessageProcessor } from "@a2ui/web_core";
 import { animationBindings, animationForm } from "@bestgen/interactive-chat/animation";
-import { catalog, components } from "@bestgen/interactive-chat/catalog";
+import { applyStyleAction, catalog, components, hexColor } from "@bestgen/interactive-chat/catalog";
 import { animationExample } from "@bestgen/interactive-chat/examples/animation";
 import { surfaceComponents, type InteractiveMessage } from "@bestgen/interactive-chat/message";
 
@@ -35,6 +35,13 @@ export function interactiveHelp() {
     example,
     "Для настройки анимации укажи ID целевой сцены в Row.motionScene. Slider и NumberField задают длительность одного движения в секундах с одинаковыми границами и шагом. Используй направление из left, right, up, down, а для плавности Switch. Превью показывает движение на демонстрационном элементе. Выбери подходящие границы и начальные значения, обязательно передай все три поля через Event.",
     animationExample,
+    [
+      "## Сравнение оформления",
+      "Размести по одному Image или HtmlPreview на концепцию внутри Grid и используй те же названия в RadioGroup. Для HtmlPreview подготовь статичный HTML со встроенными стилями. Image и BeforeAfter принимают PNG, JPEG, WebP или AVIF. Пути относительные к варианту. Bestgen сохраняет снимки файлов при публикации.",
+      'AssetPicker(label="Изображение", value=$/asset) показывает разрешённые изображения варианта и выбранной автором библиотеки. Инициализируй $/asset пустой строкой и добавь asset: $/asset в контекст Button. Если Image должен показывать выбранный материал, добавь useSelectedAsset=true.',
+      'ColorPicker(label="Акцент", value=$/color) требует начального шестизначного HEX-цвета и color: $/color в контексте Button.',
+      'ApplyStyle(styles={atlas: "Фактура бумаги, крупные заголовки.", map: "Контрастные подписи и тёмный фон."}) даёт автору возможность заменить документ «Стиль ролика». Ключи должны совпадать со значениями RadioGroup. Studio сама показывает название операции, целевой вариант и кнопку согласия.',
+    ].join("\n\n"),
     'Для обновления активной карточки используй surface("design_choice", update=true) и опиши только изменившиеся компоненты с прежними ID. Для адресуемых компонентов укажи id при первой публикации. В обновлениях полей ввода сохраняй привязки $/choice и $/comment.',
     new SkillGenerator(format.createFormat([catalog]))
       .generateSkill({ name: "bestgen-ui" })
@@ -78,13 +85,25 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
       .filter(({ component }) => component === "Button")
       .map((node) => components.Button.schema.parse(propsOf(node)));
     const events = buttons.map(({ action }) => action.event);
-    if (!events.length || new Set(events.map(({ name }) => name)).size !== events.length)
-      throw new Error("Добавь кнопки с уникальными именами событий.");
+    if (
+      !events.length ||
+      events.some(({ name }) => name === applyStyleAction) ||
+      new Set(events.map(({ name }) => name)).size !== events.length
+    )
+      throw new Error(
+        "Добавь кнопки с уникальными именами событий. Для применения стиля используй ApplyStyle.",
+      );
     const initialData = surface.dataModel.get("/");
     const motion = animationForm(nodes);
     if (motion) {
       for (const { context } of events) animationBindings.parse(context);
-      if (nodes.some(({ component }) => component === "RadioGroup" || component === "TextArea"))
+      if (
+        nodes.some(({ component }) =>
+          ["RadioGroup", "TextArea", "ApplyStyle", "ColorPicker", "AssetPicker"].includes(
+            component,
+          ),
+        )
+      )
         throw new Error("Убери отдельные поля выбора из карточки анимации.");
       motion.validate(initialData);
     } else {
@@ -106,7 +125,7 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
 
 function validateChoice(
   nodes: ReturnType<typeof surfaceComponents>,
-  events: { context: object }[],
+  events: ReturnType<typeof components.Button.schema.parse>["action"]["event"][],
   initialData: Record<string, unknown>,
 ) {
   if (
@@ -122,14 +141,45 @@ function validateChoice(
     throw new Error("Для карточки анимации укажи целевую сцену в Row.motionScene.");
   const choice = oneComponent(nodes, "RadioGroup", components.RadioGroup.schema);
   oneComponent(nodes, "TextArea", components.TextArea.schema);
+  const style = nodes.filter(({ component }) => component === "ApplyStyle");
+  const assetPicker = nodes.filter(({ component }) => component === "AssetPicker");
+  const colorPicker = nodes.filter(({ component }) => component === "ColorPicker");
+  if ([style, assetPicker, colorPicker].some((entries) => entries.length > 1))
+    throw new Error("Добавь не более одного ApplyStyle, AssetPicker и ColorPicker.");
+  if (style.length) {
+    const { styles } = oneComponent(nodes, "ApplyStyle", components.ApplyStyle.schema);
+    if (
+      Object.keys(styles).length !== choice.options.length ||
+      choice.options.some(({ value }) => !Object.hasOwn(styles, value))
+    )
+      throw new Error("Для ApplyStyle укажи стиль для каждого варианта выбора.");
+  }
+  if (
+    events.some(
+      ({ context }) =>
+        Boolean("color" in context && context.color) !== Boolean(colorPicker.length) ||
+        Boolean("asset" in context && context.asset) !== Boolean(assetPicker.length),
+    )
+  )
+    throw new Error("Добавь в контекст Button привязки для каждого ColorPicker и AssetPicker.");
   if (new Set(choice.options.map(({ value }) => value)).size !== choice.options.length)
     throw new Error("Задай разные значения вариантов выбора.");
+  const fields = [
+    "choice",
+    "comment",
+    ...(assetPicker.length ? ["asset"] : []),
+    ...(colorPicker.length ? ["color"] : []),
+  ];
   if (
-    Object.keys(initialData).some((key) => key !== "choice" && key !== "comment") ||
+    Object.keys(initialData).some((key) => !fields.includes(key)) ||
     initialData.choice !== "" ||
-    initialData.comment !== ""
+    initialData.comment !== "" ||
+    (assetPicker.length && initialData.asset !== "") ||
+    (colorPicker.length && !hexColor.safeParse(initialData.color).success)
   )
-    throw new Error("Инициализируй только /choice и /comment пустыми строками.");
+    throw new Error(
+      "Инициализируй /choice, /comment и /asset пустыми строками, а /color — HEX-цветом.",
+    );
 }
 
 function propsOf({ component: _component, id: _id, ...props }: { component: string; id: string }) {

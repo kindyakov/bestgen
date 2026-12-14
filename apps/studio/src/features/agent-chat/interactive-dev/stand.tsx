@@ -5,6 +5,7 @@ import { animationExample } from "@bestgen/interactive-chat/examples/animation";
 import type { InteractiveMessage, InteractiveRequest } from "@bestgen/interactive-chat/message";
 import { useCallback, useEffect, useState } from "react";
 import { InteractiveCard } from "../interactive/interactive-card";
+import { styleExample, styleResources } from "./style-example";
 
 const example = `<a2ui>
 surface("demo")
@@ -33,6 +34,7 @@ const examples: { name: string; components: string[]; source: string }[] = [
     components: ["Row", "Slider", "NumberField", "Select", "Switch"],
     source: animationExample,
   },
+  styleExample,
 ];
 
 export function InteractiveStand() {
@@ -117,6 +119,7 @@ export function InteractiveStand() {
               .map((item) => (
                 <button
                   key={item.name}
+                  data-stand-example={item.name}
                   onClick={() => {
                     setSource(item.source);
                     void compile(item.source);
@@ -188,6 +191,8 @@ export function InteractiveStand() {
                 message={state === "answered" ? { ...message, response: answered } : message}
                 disabled={state === "disabled"}
                 onReply={respond}
+                resources={styleResources}
+                variantName="Пример на стенде"
               />
             )}
           </div>

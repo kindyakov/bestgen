@@ -1,12 +1,18 @@
 import { animationForm } from "@bestgen/interactive-chat/animation";
-import { components } from "@bestgen/interactive-chat/catalog";
-import { choiceReplyText, surfaceComponents } from "@bestgen/interactive-chat/message";
-import type { InteractiveRequest } from "@bestgen/interactive-chat/message";
+import { applyStyleAction, components } from "@bestgen/interactive-chat/catalog";
+import {
+  choiceReplyText,
+  styleDocument,
+  surfaceComponents,
+  type InteractiveRequest,
+} from "@bestgen/interactive-chat/message";
 import type { ChatMessage, ChatState } from "@bestgen/workerdeck/chat";
+import type { resolveInteractiveMaterial } from "./materials";
 
 export function prepareInteractiveReply(
   chat: ChatState,
   request: InteractiveRequest,
+  asset?: Awaited<ReturnType<typeof resolveInteractiveMaterial>>,
   deliveryId?: string,
 ) {
   const index = chat.messages.findIndex(({ id }) => id === request.messageId);
@@ -24,29 +30,34 @@ export function prepareInteractiveReply(
     throw new Error("Поручение для этой карточки уже принято.");
 
   const nodes = surfaceComponents(interactive.messages);
-  const button = nodes
+  const applying = request.action === applyStyleAction;
+  const apply = nodes.find(({ component }) => component === "ApplyStyle");
+  const buttons = nodes
     .filter(({ component }) => component === "Button")
-    .map(({ action, final }) =>
-      components.Button.schema.pick({ action: true, final: true }).parse({ action, final }),
-    )
-    .find(({ action }) => action.event.name === request.action);
-  if (!button) throw new Error("Неизвестное действие карточки.");
-  const { context, userMessage } = button.action.event;
-  const text =
-    "duration" in context
-      ? animationForm(nodes)?.replyText(userMessage, request.values)
-      : prepareChoice(nodes, userMessage, request.values, button.final !== false);
+    .map(({ id: _id, component: _component, ...props }) => components.Button.schema.parse(props));
+  const button = buttons.find(({ action }) => action.event.name === request.action);
+  if (applying ? !apply : !button) throw new Error("Неизвестное действие карточки.");
+  const event = (button ?? buttons[0])?.action.event;
+  if (!event) throw new Error("Неизвестное действие карточки.");
+  const { values } = request;
+  const final = applying || button?.final !== false;
+  const { text, document } =
+    "duration" in event.context
+      ? { text: animationForm(nodes)?.replyText(event.userMessage, values), document: undefined }
+      : prepareChoice(nodes, event, values, final, applying, apply, asset);
   if (!text) throw new Error("Карточка анимации недоступна.");
   if (request.shownText !== undefined && request.shownText !== text)
     throw new Error("Поручение изменилось. Проверьте текст карточки перед отправкой.");
+
   const entry: ChatMessage | undefined =
-    button.final !== false || interactive.delivery
+    final || interactive.delivery
       ? {
           ...original,
           interactive: {
             ...interactive,
             delivery: undefined,
-            ...(button.final !== false && { response: request.values }),
+            ...(final && { response: values, responseAssetLabel: asset?.label }),
+            ...(applying && { responseAction: applyStyleAction }),
           },
         }
       : undefined;
@@ -55,23 +66,48 @@ export function prepareInteractiveReply(
     index,
     session: interactive.session,
     text,
+    document,
     agentText: `${text}\n\nКарточка A2UI: ${interactive.surfaceId}`,
   };
 }
 
 function prepareChoice(
   nodes: ReturnType<typeof surfaceComponents>,
-  instruction: string,
+  event: ReturnType<typeof components.Button.schema.parse>["action"]["event"],
   values: InteractiveRequest["values"],
   final: boolean,
+  applying: boolean,
+  apply: ReturnType<typeof surfaceComponents>[number] | undefined,
+  asset: Awaited<ReturnType<typeof resolveInteractiveMaterial>> | undefined,
 ) {
+  if (!("choice" in values) || !("choice" in event.context))
+    throw new Error("Настройки ответа не соответствуют карточке.");
   const group = nodes.find(({ component }) => component === "RadioGroup");
   const { options } = components.RadioGroup.schema
     .pick({ options: true })
     .parse({ options: group?.options });
-  if (!("choice" in values)) throw new Error("Выберите актуальный вариант карточки заново.");
   const choice = options.find(({ value }) => value === values.choice);
   if (!choice && (final || values.choice))
     throw new Error("Выберите актуальный вариант карточки заново.");
-  return choiceReplyText(instruction, choice?.label, values);
+  if (
+    Boolean(event.context.color) !== Boolean(values.color) ||
+    (values.asset && !event.context.asset)
+  )
+    throw new Error("Настройки ответа не соответствуют карточке.");
+
+  let document: string | undefined;
+  let text: string;
+  if (applying && apply && choice) {
+    const { styles } = components.ApplyStyle.schema
+      .pick({ styles: true })
+      .parse({ styles: apply.styles });
+    const style = Object.hasOwn(styles, values.choice) ? styles[values.choice] : undefined;
+    if (!style) throw new Error("У этой концепции нет стиля для применения.");
+    document = styleDocument(choice.label, style, values, asset?.path);
+    text = styleDocument(choice.label, style, values, asset?.label);
+  } else {
+    text = choiceReplyText(event.userMessage, choice?.label, values, asset?.label);
+  }
+
+  return { text, document };
 }

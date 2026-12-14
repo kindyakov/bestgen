@@ -7,7 +7,14 @@ import {
   readAnimationValues,
   smoothPath,
 } from "@bestgen/interactive-chat/animation";
-import { choicePath, commentPath, components } from "@bestgen/interactive-chat/catalog";
+import {
+  applyStyleAction,
+  assetPath,
+  choicePath,
+  colorPath,
+  commentPath,
+  components,
+} from "@bestgen/interactive-chat/catalog";
 import {
   surfaceComponents,
   type CancelInteractiveRequest,
@@ -16,15 +23,34 @@ import {
   type InteractiveValues,
 } from "@bestgen/interactive-chat/message";
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@ui-sdk/react/dialog";
+import { Maximize2, X } from "lucide-react";
 import { ActionButton } from "@/shared/ui/action-button";
 import { renderCatalog } from "./render-catalog";
-import { SurfaceInteraction } from "./surface-interaction";
+import {
+  type InteractiveResources,
+  type MediaView,
+  SurfaceInteraction,
+} from "./surface-interaction";
+import { StyleMediaDialog } from "./style-media";
+import { useStyleMaterials } from "./style-materials";
 
 type Surface = SurfaceModel<ReturnType<typeof createComponentImplementation>>;
 
 function showResponse(surface: Surface, values: InteractiveValues) {
   const model = surface.dataModel;
-  if ("choice" in values) model.set(choicePath, values.choice).set(commentPath, values.comment);
+  if ("choice" in values)
+    model
+      .set(choicePath, values.choice)
+      .set(commentPath, values.comment)
+      .set(colorPath, values.color)
+      .set(assetPath, values.asset);
   else
     model
       .set(durationPath, values.duration)
@@ -37,12 +63,20 @@ export function InteractiveCard({
   message,
   disabled,
   onReply,
+  chatPath,
+  variantName,
+  resources,
+  busy,
   onCancel,
 }: {
   id: string;
   message: InteractiveMessage;
   disabled: boolean;
   onReply: (reply: InteractiveRequest) => Promise<void>;
+  chatPath?: string;
+  variantName?: string;
+  resources?: InteractiveResources;
+  busy?: boolean;
   onCancel?: (request: CancelInteractiveRequest) => Promise<void>;
 }) {
   const [surface, setSurface] = useState<Surface>();
@@ -53,11 +87,24 @@ export function InteractiveCard({
   const draft = useRef<InteractiveValues | undefined>(undefined);
   const focusStatus = useRef(false);
   const status = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [media, setMedia] = useState<MediaView>();
+  const mediaTrigger = useRef<HTMLElement>(null);
   const readOnly = Boolean(message.response || message.closed);
   const delivery = message.delivery;
   const blocked = Boolean(delivery && delivery.status !== "failed");
   const nodes = useMemo(() => surfaceComponents(message.messages), [message.messages]);
   const motion = useMemo(() => animationForm(nodes), [nodes]);
+  const rich = nodes.some(({ component }) =>
+    ["Grid", "Image", "HtmlPreview", "BeforeAfter", "ApplyStyle"].includes(component),
+  );
+  const hasAssets = nodes.some(({ component }) => component === "AssetPicker");
+  const { libraryFolder, ...materials } = useStyleMaterials(
+    hasAssets ? chatPath : undefined,
+    surface?.dataModel,
+    readOnly,
+    resources?.assets,
+  );
   const labels = useMemo(() => {
     const group = nodes.find(({ component }) => component === "RadioGroup");
     const result = components.RadioGroup.schema
@@ -80,11 +127,17 @@ export function InteractiveCard({
           setError("Параметры анимации изменились. Проверьте новые значения.");
         }
       } else if (rendered && !motion && draft.current && "choice" in draft.current) {
-        const { choice, comment } = draft.current;
+        const { choice, comment, color, asset } = draft.current;
         if (choice && !labels.has(choice)) {
           setError("Выберите актуальный вариант карточки заново.");
         }
-        showResponse(rendered, { choice: labels.has(choice) ? choice : "", comment });
+        rendered.dataModel
+          .set(choicePath, labels.has(choice) ? choice : "")
+          .set(commentPath, comment);
+        if (color && rendered.dataModel.get(colorPath) !== undefined)
+          rendered.dataModel.set(colorPath, color);
+        if (asset && rendered.dataModel.get(assetPath) !== undefined)
+          rendered.dataModel.set(assetPath, asset);
       }
       setSurface(rendered);
       setBroken(!rendered);
@@ -99,6 +152,8 @@ export function InteractiveCard({
           : {
               choice: String(current.dataModel.get(choicePath) ?? ""),
               comment: String(current.dataModel.get(commentPath) ?? ""),
+              color: current.dataModel.get<string | undefined>(colorPath),
+              asset: current.dataModel.get<string | undefined>(assetPath),
             };
       processor.dispose();
     };
@@ -116,7 +171,12 @@ export function InteractiveCard({
       const values = motion
         ? readAnimationValues(context)
         : typeof context.choice === "string" && typeof context.comment === "string"
-          ? { choice: context.choice, comment: context.comment }
+          ? {
+              choice: context.choice,
+              comment: context.comment,
+              ...(typeof context.color === "string" && context.color && { color: context.color }),
+              ...(typeof context.asset === "string" && context.asset && { asset: context.asset }),
+            }
           : undefined;
       if (pending.current || !values) return;
       pending.current = true;
@@ -128,6 +188,7 @@ export function InteractiveCard({
           messageId: id,
           action: name,
           values,
+          ...(libraryFolder && { libraryFolder }),
           shownText: userMessage,
           submissionId: crypto.randomUUID(),
         });
@@ -140,7 +201,7 @@ export function InteractiveCard({
       }
     });
     return () => subscription.unsubscribe();
-  }, [blocked, disabled, id, motion, onReply, readOnly, surface]);
+  }, [blocked, disabled, id, libraryFolder, motion, onReply, readOnly, surface]);
 
   async function cancelDelivery(deliveryId: string) {
     if (pending.current || !onCancel) return;
@@ -157,25 +218,18 @@ export function InteractiveCard({
     }
   }
 
-  return (
-    <section
-      aria-label="Интерактивное сообщение"
-      data-surface-id={message.surfaceId}
-      className="grid min-w-0 gap-2 text-sm leading-5 text-ink wrap-anywhere"
-    >
-      {broken && <p role="alert">Не удалось показать карточку. Продолжите обсуждение текстом.</p>}
+  const content = (
+    <>
       {readOnly && (
         <p ref={status} role="status" tabIndex={-1} className="text-xs font-semibold text-success">
-          {message.closed ? "Закрыто" : "Ответ отправлен"}
+          {message.closed
+            ? "Закрыто"
+            : message.responseAction === applyStyleAction
+              ? "Стиль применён"
+              : "Ответ отправлен"}
         </p>
       )}
-      {surface && !broken && (
-        <SurfaceInteraction.Provider
-          value={{ disabled: disabled || sending || blocked, readOnly, labels, motion }}
-        >
-          <A2uiSurface surface={surface} />
-        </SurfaceInteraction.Provider>
-      )}
+      {surface && !broken && <A2uiSurface surface={surface} />}
       {delivery?.status === "queued" && (
         <div className="grid gap-1 border-t border-edge pt-2">
           <p role="status" className="text-xs font-medium">
@@ -211,7 +265,7 @@ export function InteractiveCard({
       )}
       {sending && (
         <p role="status" className="text-xs text-subtle">
-          Отправляем ответ…
+          Сохраняем ответ…
         </p>
       )}
       {error && (
@@ -219,6 +273,75 @@ export function InteractiveCard({
           {error}
         </p>
       )}
+    </>
+  );
+
+  return (
+    <section
+      aria-label="Интерактивное сообщение"
+      data-surface-id={message.surfaceId}
+      className="grid min-w-0 gap-2 text-sm leading-5 text-ink wrap-anywhere"
+    >
+      {broken && <p role="alert">Не удалось показать карточку. Продолжите обсуждение текстом.</p>}
+      <SurfaceInteraction.Provider
+        value={{
+          disabled: disabled || sending || blocked,
+          busy,
+          readOnly,
+          rich,
+          labels,
+          motion,
+          variantName,
+          chatPath,
+          resources,
+          ...materials,
+          snapshots: message.snapshots,
+          responseAssetLabel: message.responseAssetLabel,
+          responseAction: message.responseAction,
+          onView(view, trigger) {
+            mediaTrigger.current = trigger;
+            setMedia(view);
+          },
+        }}
+      >
+        {rich && surface && !broken ? (
+          <Dialog open={expanded} onOpenChange={setExpanded}>
+            <DialogTrigger
+              aria-label="Развернуть интерактивное сообщение"
+              render={<ActionButton intent="quiet" className="ml-auto h-8 gap-1.5 px-2 text-xs" />}
+            >
+              <Maximize2 size={14} aria-hidden="true" /> Развернуть
+            </DialogTrigger>
+            {!expanded && content}
+            <DialogContent
+              data-studio-overlay
+              className="fixed inset-0 z-50 m-auto grid h-fit max-h-[92dvh] w-[min(74rem,calc(100vw-1.5rem))] max-w-none transform-none grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-xl border border-edge bg-panel p-0 text-ink shadow-2xl"
+            >
+              <header className="flex items-center justify-between gap-3 border-b border-edge px-4 py-2">
+                <DialogTitle className="text-sm font-semibold">Интерактивное сообщение</DialogTitle>
+                <DialogClose
+                  aria-label="Закрыть интерактивное сообщение"
+                  render={<ActionButton intent="quiet" className="size-8 shrink-0 px-0" />}
+                >
+                  <X size={17} aria-hidden="true" />
+                </DialogClose>
+              </header>
+              <div className="grid min-h-0 gap-2 overflow-auto p-3 sm:p-5">
+                {expanded && content}
+              </div>
+            </DialogContent>
+          </Dialog>
+        ) : (
+          content
+        )}
+        {rich && (
+          <StyleMediaDialog
+            media={media}
+            trigger={mediaTrigger}
+            onClose={() => setMedia(undefined)}
+          />
+        )}
+      </SurfaceInteraction.Provider>
     </section>
   );
 }

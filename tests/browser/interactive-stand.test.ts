@@ -39,11 +39,34 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
       expect(
         await page.$eval("[data-stand-theme]", (el) => el.getAttribute("data-stand-theme")),
       ).toBe("light");
+      for (const component of [
+        "Grid",
+        "Image",
+        "HtmlPreview",
+        "AssetPicker",
+        "ColorPicker",
+        "BeforeAfter",
+      ]) {
+        await page.select("select", component);
+        await page.waitForSelector('button[data-stand-example="Сравнение трёх концепций"]', {
+          timeout: 3000,
+        });
+      }
+      await page.click('button[data-stand-example="Сравнение трёх концепций"]');
+      await page.waitForSelector('iframe[title="Атлас"][sandbox=""]', { timeout: 5000 });
+      await page.waitForSelector('select[aria-label="Изображение"]', { timeout: 3000 });
+      await page.waitForSelector('input[aria-label="Акцент, HEX"]', { timeout: 3000 });
+      await page.waitForSelector('input[type="range"][aria-label="Сравнение титров"]', {
+        timeout: 3000,
+      });
       const editor = await page.$(
         'textarea[aria-label="\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 A2UI"]',
       );
       if (!editor) throw new Error("Missing editor");
-      await editor.click({ clickCount: 3 });
+      await editor.focus();
+      await page.keyboard.down("Control");
+      await page.keyboard.press("a");
+      await page.keyboard.up("Control");
       await page.keyboard.press("Backspace");
       await page.keyboard.type("<a2ui>invalid</a2ui>");
       await page.click(
