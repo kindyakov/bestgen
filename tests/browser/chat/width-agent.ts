@@ -85,7 +85,6 @@ export async function checkChatWidthAgent(browser: Browser) {
       await page.waitForSelector('[role="menuitemradio"]', { hidden: true });
       assert.equal(await page.$eval("output", (output) => output.textContent), value);
     }
-    process.stdout.write("PASS ui-sdk agent discovers and selects chat widths\n");
   } finally {
     await context.close();
   }

@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Studio } from "../fixtures/studio";
 import { loader, transcript } from "../fixtures/selectors";
 import { idleChat } from "../fixtures/requests";
@@ -45,10 +48,14 @@ export async function checkChatWorkspace({ check, origin }: Studio) {
       const mask = await page.addStyleTag({ content: ".bestgen-timeline {opacity:0!important}" });
       const withoutTimeline = await page.screenshot({ clip });
       await mask.evaluate((el) => el.remove());
-      assert.ok(
-        Buffer.from(actual).equals(withoutTimeline),
-        "Timeline pixels leaked into fullscreen chat",
-      );
+      if (!Buffer.from(actual).equals(withoutTimeline)) {
+        const snapshots = await mkdtemp(join(tmpdir(), "bestgen-fullscreen-mismatch-"));
+        await Promise.all([
+          Bun.write(join(snapshots, "actual.png"), actual),
+          Bun.write(join(snapshots, "without-timeline.png"), withoutTimeline),
+        ]);
+        assert.fail(`Timeline pixels leaked into fullscreen chat. Screenshots: ${snapshots}`);
+      }
     },
   );
   await check(

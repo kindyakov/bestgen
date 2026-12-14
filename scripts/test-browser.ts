@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
-import { checkStudio } from "../tests/browser/studio";
+import { browserGroups, checkStudio } from "../tests/browser/studio";
+import { browserSelection } from "../tests/browser/selection";
 import { browserExecutable } from "./browser-executable";
 
 const studioDirectory = fileURLToPath(new URL("../apps/studio/", import.meta.url));
@@ -50,6 +51,12 @@ async function checkStudioReady(url: URL) {
   throw new Error("Студия не ответила за 20 секунд.");
 }
 
+const selection = browserSelection(process.argv.slice(2), browserGroups);
+if (selection.help) {
+  process.stdout.write("bun run test:browser [--group <группа>] [--match <часть названия>]\n");
+  process.stdout.write(`Группы\n${browserGroups.join("\n")}\n`);
+  process.exit(0);
+}
 const executablePath = await browserExecutable();
 const existingStudio = process.env.BESTGEN_TEST_STUDIO_URL;
 if (!existingStudio && !(await Bun.file(join(studioDirectory, ".next", "BUILD_ID")).exists()))
@@ -76,7 +83,7 @@ try {
     args: ["--disable-background-networking", "--no-first-run"],
   });
   try {
-    await checkStudio(browser, url.origin, project);
+    await checkStudio(browser, url.origin, project, selection);
   } finally {
     await browser.close();
   }
