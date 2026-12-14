@@ -44,13 +44,18 @@ const animationValues = z
     smooth: z.boolean(),
   })
   .openapi("InteractiveAnimationValues");
+const reviewValues = z
+  .strictObject({
+    approved: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,79}$/), z.boolean()),
+  })
+  .openapi("InteractiveReviewValues");
 const storyboardValues = z
   .strictObject({
     sceneId: z.string().min(1).max(maxSceneIdLength),
     comment: z.string().max(maxSceneCommentLength),
   })
   .openapi("InteractiveStoryboardValues");
-const interactiveValues = z.union([choiceValues, animationValues, storyboardValues]);
+const interactiveValues = z.union([choiceValues, animationValues, reviewValues, storyboardValues]);
 export const interactiveAnswer = z.strictObject({
   messageId: z.uuid(),
   action: z.string().min(1).max(100),
@@ -89,7 +94,7 @@ const interactiveMessage = z
       .record(
         z.string(),
         z.union([
-          z.object({ mediaId: z.string(), kind: z.enum(["image", "html"]) }),
+          z.object({ mediaId: z.string(), kind: z.enum(["image", "html", "audio"]) }),
           z.object({ unavailable: z.literal(true) }),
         ]),
       )

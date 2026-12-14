@@ -3,21 +3,12 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/d
 import { ExternalLink, ImageOff, Maximize2, X } from "lucide-react";
 import { type RefObject, useContext, useState } from "react";
 import { ActionButton } from "@/shared/ui/action-button";
+import { interactiveMediaUrl } from "./media-url";
 import { type MediaView, SurfaceInteraction } from "./surface-interaction";
 
 export function useMediaUrl(kind: "image" | "html", file: string) {
   const { chatPath, resources, snapshots } = useContext(SurfaceInteraction);
-  const key = interactiveMediaKey(kind, file);
-  if (resources && Object.hasOwn(resources.media, key)) return resources.media[key];
-  const saved = snapshots?.[key];
-  if (
-    chatPath &&
-    saved &&
-    "mediaId" in saved &&
-    saved.kind === kind &&
-    /^[a-f0-9]{64}\.[a-z]+$/.test(saved.mediaId)
-  )
-    return `/api/bestgen${chatPath}/interactive-media/${saved.mediaId}`;
+  return interactiveMediaUrl(kind, interactiveMediaKey(kind, file), chatPath, resources, snapshots);
 }
 
 function MissingMedia({ title }: { title: string }) {

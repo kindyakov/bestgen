@@ -3,8 +3,10 @@ import type { OpenProject } from "@/shared/api/projects";
 import type { animationForm } from "@bestgen/interactive-chat/animation";
 import { useSignalValue } from "@a2ui/react";
 import type { DataModel } from "@a2ui/web_core";
+import type { reviewForm } from "@bestgen/interactive-chat/review";
 import { assetPath, choicePath, colorPath, commentPath } from "@bestgen/interactive-chat/catalog";
 import type { InteractiveAsset, InteractiveMessage } from "@bestgen/interactive-chat/message";
+import type { VoiceSample } from "@bestgen/interactive-chat/voice";
 import { createContext } from "react";
 
 export type MediaView = { kind: "html" | "image"; title: string; url: string };
@@ -27,6 +29,10 @@ export const SurfaceInteraction = createContext<{
   disabled: boolean;
   readOnly: boolean;
   labels: ReadonlyMap<string, string>;
+  voices?: ReadonlyMap<string, { voice: VoiceSample; url?: string }>;
+  onVoicePlaying?: (audio: HTMLAudioElement) => void;
+  onVoiceError?: (url: string) => void;
+  review?: ReturnType<typeof reviewForm>;
   motion?: ReturnType<typeof animationForm>;
   scenes?: StoryboardScene[];
   project?: StoryboardProject;

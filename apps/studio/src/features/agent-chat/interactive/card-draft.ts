@@ -1,3 +1,4 @@
+import { reviewValues } from "@bestgen/interactive-chat/review";
 import { readAnimationValues } from "@bestgen/interactive-chat/animation";
 import { maxSceneCommentLength, readStoryboardValues } from "@bestgen/interactive-chat/storyboard";
 import type { InteractiveMessage, InteractiveValues } from "@bestgen/interactive-chat/message";
@@ -50,7 +51,11 @@ function readValues(values: InteractiveValues | undefined) {
       ...(typeof asset === "string" && { asset }),
     };
   }
-  return readStoryboardValues(values) ?? readAnimationValues(values);
+  return (
+    readStoryboardValues(values) ??
+    reviewValues.safeParse(values).data ??
+    readAnimationValues(values)
+  );
 }
 
 function readRemarks(value: unknown) {

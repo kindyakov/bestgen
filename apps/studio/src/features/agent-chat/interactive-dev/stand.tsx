@@ -2,6 +2,8 @@
 import { components } from "@bestgen/interactive-chat/catalog";
 import { readAnimationValues } from "@bestgen/interactive-chat/animation";
 import { animationExample } from "@bestgen/interactive-chat/examples/animation";
+import { reviewExample } from "@bestgen/interactive-chat/examples/review";
+import { reviewValues } from "@bestgen/interactive-chat/review";
 import {
   surfaceComponents,
   type InteractiveMessage,
@@ -16,6 +18,13 @@ import {
   storyboardDemoResources,
   storyboardStandExample,
 } from "./storyboard-example";
+import { voiceDemoAnswer, voiceDemoMedia, voiceExample } from "./voice-example";
+
+const resources = {
+  ...styleResources,
+  media: { ...styleResources.media, ...voiceDemoMedia },
+  storyboard: storyboardDemoResources,
+};
 
 const example = `<a2ui>
 surface("demo")
@@ -44,7 +53,13 @@ const examples: { name: string; components: string[]; source: string }[] = [
     components: ["Row", "Slider", "NumberField", "Select", "Switch"],
     source: animationExample,
   },
+  {
+    name: "Выбор замечаний",
+    components: ["Accordion", "Checkbox", "Markdown", "Alert", "Divider"],
+    source: reviewExample,
+  },
   styleExample,
+  voiceExample,
   storyboardStandExample,
 ];
 
@@ -89,9 +104,14 @@ export function InteractiveStand() {
   const initialData = message?.messages.find((wire) => "updateDataModel" in wire)?.updateDataModel
     .value;
   const storyboard = readStoryboardValues(initialData);
-  const answered = reply?.values ??
+  const answered =
+    reply?.values ??
     (storyboard && { ...storyboard, comment: "Пример замечания" }) ??
-    readAnimationValues(initialData) ?? { choice: "atlas", comment: "Пример ответа" };
+    readAnimationValues(initialData) ??
+    reviewValues.safeParse(initialData).data ??
+    (message?.surfaceId === "demo_voices"
+      ? voiceDemoAnswer
+      : { choice: "atlas", comment: "Пример ответа" });
   return (
     <main data-theme={theme} data-stand-theme={theme} className="min-h-screen bg-base p-6 text-ink">
       <h1 className="text-xl font-semibold">Стенд A2UI</h1>
@@ -210,7 +230,7 @@ export function InteractiveStand() {
                 message={state === "answered" ? { ...message, response: answered } : message}
                 disabled={state === "disabled"}
                 onReply={respond}
-                resources={{ ...styleResources, storyboard: storyboardDemoResources }}
+                resources={resources}
                 variantName="Пример на стенде"
               />
             )}

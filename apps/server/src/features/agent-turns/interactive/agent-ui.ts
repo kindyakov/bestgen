@@ -10,10 +10,11 @@ import { trackAppendedMessages, trackChangedMessages } from "../history/chat-his
 import { compileSurface, interactiveHelp } from "./compile-surface";
 import { closeInteractiveCard } from "./close-card";
 import { publishScript } from "./publish-script";
+import { listInteractiveVoiceSamples } from "./voice-samples";
 import { collectStoryboardScenes } from "./storyboard-scenes";
 
 const log = logger("agent-ui");
-const requestName = /^([a-f0-9-]{36})\.(request|close)$/;
+const requestName = /^([a-f0-9-]{36})\.(request|close|samples)$/;
 
 export async function startAgentUi(
   workspace: string,
@@ -146,7 +147,11 @@ export async function startAgentUi(
         const [, id, operation] = requestName.exec(name) ?? [];
         if (!id || !operation || seen.has(id)) continue;
         seen.add(id);
-        const result = await publish(join(folder, name), operation).catch((error: unknown) => ({
+        const response =
+          operation === "samples"
+            ? listInteractiveVoiceSamples().then((samples) => ({ samples }))
+            : publish(join(folder, name), operation);
+        const result = await response.catch((error: unknown) => ({
           error: error instanceof Error ? error.message : "Не удалось опубликовать карточку.",
         }));
         if (!controller.signal.aborted)

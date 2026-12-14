@@ -4817,7 +4817,7 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description Снимок изображения или изолированный HTML */
+        /** @description Снимок изображения, изолированный HTML или образец голоса */
         200: {
           headers: {
             [name: string]: unknown;
@@ -6391,6 +6391,7 @@ export interface paths {
             values:
               | components["schemas"]["InteractiveChoiceValues"]
               | components["schemas"]["InteractiveAnimationValues"]
+              | components["schemas"]["InteractiveReviewValues"]
               | components["schemas"]["InteractiveStoryboardValues"];
             libraryFolder?: string;
             shownText?: string;
@@ -7761,6 +7762,7 @@ export interface components {
       response?:
         | components["schemas"]["InteractiveChoiceValues"]
         | components["schemas"]["InteractiveAnimationValues"]
+        | components["schemas"]["InteractiveReviewValues"]
         | components["schemas"]["InteractiveStoryboardValues"];
       responseAction?: string;
       responseAssetLabel?: string;
@@ -7774,7 +7776,7 @@ export interface components {
           | {
               mediaId: string;
               /** @enum {string} */
-              kind: "image" | "html";
+              kind: "image" | "html" | "audio";
             }
           | {
               /** @enum {boolean} */
@@ -7793,6 +7795,11 @@ export interface components {
       /** @enum {string} */
       direction: "left" | "right" | "up" | "down";
       smooth: boolean;
+    };
+    InteractiveReviewValues: {
+      approved: {
+        [key: string]: boolean;
+      };
     };
     InteractiveStoryboardValues: {
       sceneId: string;

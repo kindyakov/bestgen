@@ -1,6 +1,7 @@
 import type { AgentToRendererMessage } from "@a2ui/web_core/v1_0";
 import { getComponentReferences } from "@a2ui/web_core/v1_0";
 import type { AnimationValues } from "./animation";
+import type { ReviewValues } from "./review";
 import { catalog } from "./catalog";
 import type { StoryboardScene, StoryboardValues } from "./storyboard";
 
@@ -25,12 +26,12 @@ export function surfaceComponents(messages: AgentToRendererMessage[]) {
 export type InteractiveSession = { sessionId: string; conversation: number };
 
 export type ChoiceValues = { choice: string; comment: string; color?: string; asset?: string };
-export type InteractiveValues = ChoiceValues | AnimationValues | StoryboardValues;
+export type InteractiveValues = ChoiceValues | AnimationValues | ReviewValues | StoryboardValues;
 
 export type InteractiveAsset = { value: string; label: string; source: "variant" | "library" };
 
 export type InteractiveSnapshot =
-  { mediaId: string; kind: "image" | "html" } | { unavailable: true };
+  { mediaId: string; kind: "image" | "html" | "audio" } | { unavailable: true };
 
 export const interactiveMediaKey = (kind: "image" | "html", file: string) => `${kind}:${file}`;
 

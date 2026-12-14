@@ -1,10 +1,19 @@
 import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, SkillGenerator } from "@a2ui/agent";
 import { MessageProcessor } from "@a2ui/web_core";
 import { animationBindings, animationForm } from "@bestgen/interactive-chat/animation";
-import { applyStyleAction, catalog, components, hexColor } from "@bestgen/interactive-chat/catalog";
+import {
+  applyStyleAction,
+  catalog,
+  components,
+  hexColor,
+  interactiveButtons,
+} from "@bestgen/interactive-chat/catalog";
+import { reviewBindings, reviewForm } from "@bestgen/interactive-chat/review";
 import { storyboardExample } from "@bestgen/interactive-chat/examples/storyboard";
 import { animationExample } from "@bestgen/interactive-chat/examples/animation";
+import { reviewExample } from "@bestgen/interactive-chat/examples/review";
 import { surfaceComponents, type InteractiveMessage } from "@bestgen/interactive-chat/message";
+import { voiceSamplesIn } from "@bestgen/interactive-chat/voice";
 
 import {
   readStoryboardValues,
@@ -42,6 +51,9 @@ export function interactiveHelp() {
     example,
     "Для настройки анимации укажи ID целевой сцены в Row.motionScene. Slider и NumberField задают длительность одного движения в секундах с одинаковыми границами и шагом. Используй направление из left, right, up, down, а для плавности Switch. Превью показывает движение на демонстрационном элементе. Выбери подходящие границы и начальные значения, обязательно передай все три поля через Event.",
     animationExample,
+    "Для выбора голоса получи список готовых образцов командой bun <путь к publish.mjs> --voice-samples. Перенеси в каждый Audio значения sample, provider, model и voice из одной записи. Укажи title и используй его же в RadioGroup, где value равен sample. Размести элементы Audio рядом со списком выбора и отправь choice и comment через Button или IconButton. Прослушивание образцов происходит в Studio.",
+    "Для независимого выбора замечаний привяжи каждый Checkbox к отдельному /approved/<id>, инициализируй все значения как false и передай approved: $/approved в каждую кнопку. Для отправки нужно выбрать хотя бы один пункт.",
+    reviewExample,
     "Для раскадровки получи идентификаторы через команду монтажа list_scenes. Укажи нужные ID в Tabs.scenes. Bestgen сам показывает названия и порядок сцен из варианта. По одной привязке $/sceneId вкладки и ScenePreview выбирают отрезок монтажа. TextField сохраняет отдельное замечание для каждой сцены. Передавай sceneId и comment в Event. Video может дополнительно показать готовый MP4 или WebM по относительному пути варианта.",
     storyboardExample,
     [
@@ -90,9 +102,7 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
     if (!surface) throw new Error("Не удалось создать поверхность A2UI.");
     const nodes = surfaceComponents(wire);
     if (nodes.length > 40) throw new Error("Карточка должна содержать до 40 компонентов.");
-    const buttons = nodes
-      .filter(({ component }) => component === "Button")
-      .map((node) => components.Button.schema.parse(propsOf(node)));
+    const buttons = interactiveButtons(nodes);
     const events = buttons.map(({ action }) => action.event);
     if (
       !events.length ||
@@ -104,8 +114,32 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
       );
     const initialData = surface.dataModel.get("/");
     const motion = animationForm(nodes);
+    const review = reviewForm(nodes);
     const scenes = storyboardForm(nodes);
-    if (scenes) {
+    if (review) {
+      for (const { context } of events) reviewBindings.parse(context);
+      if (
+        motion ||
+        scenes ||
+        nodes.some(({ component }) =>
+          [
+            "RadioGroup",
+            "TextArea",
+            "ApplyStyle",
+            "ColorPicker",
+            "AssetPicker",
+            "Slider",
+            "NumberField",
+            "Select",
+            "Switch",
+            "Audio",
+          ].includes(component),
+        )
+      )
+        throw new Error("Не смешивай замечания с другими формами выбора.");
+      const initial = review.validate(initialData, true);
+      if (initial.selected.length) throw new Error("Изначально замечания должны быть не отмечены.");
+    } else if (scenes) {
       for (const { context } of events) storyboardBindings.parse(context);
       oneComponent(nodes, "ScenePreview", components.ScenePreview.schema);
       oneComponent(nodes, "TextField", components.TextField.schema);
@@ -116,7 +150,7 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
         initial.comment ||
         !scenes.includes(initial.sceneId) ||
         nodes.some(({ component }) =>
-          ["RadioGroup", "TextArea", "ApplyStyle", "ColorPicker", "AssetPicker"].includes(
+          ["RadioGroup", "TextArea", "ApplyStyle", "ColorPicker", "AssetPicker", "Audio"].includes(
             component,
           ),
         )
@@ -128,7 +162,7 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
       for (const { context } of events) animationBindings.parse(context);
       if (
         nodes.some(({ component }) =>
-          ["RadioGroup", "TextArea", "ApplyStyle", "ColorPicker", "AssetPicker"].includes(
+          ["RadioGroup", "TextArea", "ApplyStyle", "ColorPicker", "AssetPicker", "Audio"].includes(
             component,
           ),
         )
@@ -173,6 +207,20 @@ function validateChoice(
   const style = nodes.filter(({ component }) => component === "ApplyStyle");
   const assetPicker = nodes.filter(({ component }) => component === "AssetPicker");
   const colorPicker = nodes.filter(({ component }) => component === "ColorPicker");
+  const voices = voiceSamplesIn(nodes);
+  if (voices.length) {
+    if (style.length || assetPicker.length || colorPicker.length)
+      throw new Error("Используй отдельную карточку для выбора голоса диктора.");
+    const byId = new Map(voices.map((voice) => [voice.sample, voice.title]));
+    if (
+      byId.size !== voices.length ||
+      voices.length !== choice.options.length ||
+      choice.options.some(({ value, label }) => byId.get(value) !== label)
+    )
+      throw new Error(
+        "Укажи уникальный Audio с тем же названием и ID для каждого голоса в RadioGroup.",
+      );
+  }
   if ([style, assetPicker, colorPicker].some((entries) => entries.length > 1))
     throw new Error("Добавь не более одного ApplyStyle, AssetPicker и ColorPicker.");
   if (style.length) {

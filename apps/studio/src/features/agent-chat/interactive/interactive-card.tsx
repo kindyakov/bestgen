@@ -7,6 +7,7 @@ import {
   readAnimationValues,
   smoothPath,
 } from "@bestgen/interactive-chat/animation";
+import { reviewForm, reviewValues } from "@bestgen/interactive-chat/review";
 import {
   applyStyleAction,
   assetPath,
@@ -22,6 +23,7 @@ import {
   type InteractiveRequest,
   type InteractiveValues,
 } from "@bestgen/interactive-chat/message";
+import { voiceSamplesIn, voiceSnapshotKey } from "@bestgen/interactive-chat/voice";
 import {
   readStoryboardValues,
   sceneCommentPath,
@@ -41,6 +43,7 @@ import { readCardDraft, saveCardDraft, type CardDraft } from "./card-draft";
 import { CardHistoryControls } from "./card-history-controls";
 import { sceneRemarksPath } from "./render-storyboard-catalog";
 import { renderCatalog } from "./render-catalog";
+import { interactiveMediaUrl } from "./media-url";
 import {
   type InteractiveResources,
   type MediaView,
@@ -60,6 +63,7 @@ function showResponse(surface: Surface, values: InteractiveValues) {
       .set(commentPath, values.comment)
       .set(colorPath, values.color)
       .set(assetPath, values.asset);
+  else if ("approved" in values) model.set("/approved", values.approved);
   else if ("sceneId" in values)
     model.set(sceneIdPath, values.sceneId).set(sceneCommentPath, values.comment);
   else
@@ -109,6 +113,8 @@ export function InteractiveCard({
   const [expanded, setExpanded] = useState(false);
   const [openScenePreview, setOpenScenePreview] = useState<string>();
   const [media, setMedia] = useState<MediaView>();
+  const [failedAudio, setFailedAudio] = useState<ReadonlySet<string>>(() => new Set());
+  const playingVoice = useRef<HTMLAudioElement>(null);
   const mediaTrigger = useRef<HTMLElement>(null);
   const readOnly = Boolean(message.response || message.closed);
   const delivery = message.delivery;
@@ -119,11 +125,28 @@ export function InteractiveCard({
   );
   const summary = typeof heading?.text === "string" ? heading.text : "Интерактивное сообщение";
   const motion = useMemo(() => animationForm(nodes), [nodes]);
+  const voices = useMemo(() => {
+    const samples = voiceSamplesIn(nodes);
+    if (!samples.length) return;
+    return new Map(
+      samples.map((voice) => {
+        const url = interactiveMediaUrl(
+          "audio",
+          voiceSnapshotKey(voice),
+          chatPath,
+          resources,
+          message.snapshots,
+        );
+        return [voice.sample, { voice, url: url && !failedAudio.has(url) ? url : undefined }];
+      }),
+    );
+  }, [chatPath, failedAudio, message.snapshots, nodes, resources]);
+  const review = useMemo(() => reviewForm(nodes), [nodes]);
   const scenes = message.scenes;
   const rich =
     Boolean(scenes) ||
     nodes.some(({ component }) =>
-      ["Grid", "Image", "HtmlPreview", "BeforeAfter", "ApplyStyle"].includes(component),
+      ["Grid", "Image", "HtmlPreview", "BeforeAfter", "ApplyStyle", "Audio"].includes(component),
     );
   const hasAssets = nodes.some(({ component }) => component === "AssetPicker");
   const { libraryFolder, ...materials } = useStyleMaterials(
@@ -162,6 +185,12 @@ export function InteractiveCard({
           );
           setError("Список сцен изменился. Проверьте получателя замечания.");
         }
+      } else if (rendered && review && restored && "approved" in restored) {
+        const previous = restored.approved;
+        const approved = Object.fromEntries(
+          review.options.map(({ id }) => [id, previous[id] === true]),
+        );
+        showResponse(rendered, { approved });
       } else if (rendered && motion && restored && "duration" in restored) {
         try {
           showResponse(rendered, motion.validate(restored).values);
@@ -189,7 +218,7 @@ export function InteractiveCard({
     return () => {
       processor.dispose();
     };
-  }, [draftKey, labels, message.messages, message.surfaceId, motion, readOnly, scenes]);
+  }, [draftKey, labels, message.messages, message.surfaceId, motion, review, readOnly, scenes]);
 
   useEffect(() => {
     if (!surface || readOnly) return;
@@ -200,18 +229,20 @@ export function InteractiveCard({
             sceneId: dataModel.get(sceneIdPath),
             comment: dataModel.get(sceneCommentPath),
           })
-        : motion
-          ? readAnimationValues({
-              duration: dataModel.get(durationPath),
-              direction: dataModel.get(directionPath),
-              smooth: dataModel.get(smoothPath),
-            })
-          : {
-              choice: String(dataModel.get(choicePath) ?? ""),
-              comment: String(dataModel.get(commentPath) ?? ""),
-              color: dataModel.get<string | undefined>(colorPath),
-              asset: dataModel.get<string | undefined>(assetPath),
-            };
+        : review
+          ? reviewValues.safeParse({ approved: dataModel.get("/approved") }).data
+          : motion
+            ? readAnimationValues({
+                duration: dataModel.get(durationPath),
+                direction: dataModel.get(directionPath),
+                smooth: dataModel.get(smoothPath),
+              })
+            : {
+                choice: String(dataModel.get(choicePath) ?? ""),
+                comment: String(dataModel.get(commentPath) ?? ""),
+                color: dataModel.get<string | undefined>(colorPath),
+                asset: dataModel.get<string | undefined>(assetPath),
+              };
       if (!values) return;
       draft.current = {
         values,
@@ -221,12 +252,14 @@ export function InteractiveCard({
     };
     const fields = scenes
       ? [sceneIdPath, sceneCommentPath, sceneRemarksPath]
-      : motion
-        ? [durationPath, directionPath, smoothPath]
-        : [choicePath, commentPath, colorPath, assetPath];
+      : review
+        ? review.options.map(({ id }) => `/approved/${id}`)
+        : motion
+          ? [durationPath, directionPath, smoothPath]
+          : [choicePath, commentPath, colorPath, assetPath];
     const subscriptions = fields.map((path) => dataModel.subscribe(path, remember));
     return () => subscriptions.forEach((subscription) => subscription.unsubscribe());
-  }, [draftKey, motion, readOnly, scenes, surface]);
+  }, [draftKey, motion, review, readOnly, scenes, surface]);
 
   useEffect(() => {
     if (!readOnly) return;
@@ -241,16 +274,20 @@ export function InteractiveCard({
     const subscription = surface.onAction.subscribe(async ({ name, context, userMessage }) => {
       const values = scenes
         ? readStoryboardValues(context)
-        : motion
-          ? readAnimationValues(context)
-          : typeof context.choice === "string" && typeof context.comment === "string"
-            ? {
-                choice: context.choice,
-                comment: context.comment,
-                ...(typeof context.color === "string" && context.color && { color: context.color }),
-                ...(typeof context.asset === "string" && context.asset && { asset: context.asset }),
-              }
-            : undefined;
+        : review
+          ? reviewValues.safeParse(context).data
+          : motion
+            ? readAnimationValues(context)
+            : typeof context.choice === "string" && typeof context.comment === "string"
+              ? {
+                  choice: context.choice,
+                  comment: context.comment,
+                  ...(typeof context.color === "string" &&
+                    context.color && { color: context.color }),
+                  ...(typeof context.asset === "string" &&
+                    context.asset && { asset: context.asset }),
+                }
+              : undefined;
       if (pending.current || !values) return;
       pending.current = true;
       focusStatus.current = true;
@@ -274,7 +311,7 @@ export function InteractiveCard({
       }
     });
     return () => subscription.unsubscribe();
-  }, [blocked, disabled, id, libraryFolder, motion, onReply, readOnly, scenes, surface]);
+  }, [blocked, disabled, id, libraryFolder, motion, review, onReply, readOnly, scenes, surface]);
 
   async function cancelDelivery(deliveryId: string) {
     if (pending.current || !onCancel) return;
@@ -405,7 +442,18 @@ export function InteractiveCard({
                 readOnly,
                 rich,
                 labels,
+                voices,
+                onVoicePlaying(audio) {
+                  if (playingVoice.current !== audio) playingVoice.current?.pause();
+                  playingVoice.current = audio;
+                },
+                onVoiceError(url) {
+                  setFailedAudio((previous) =>
+                    previous.has(url) ? previous : new Set([...previous, url]),
+                  );
+                },
                 motion,
+                review,
                 scenes,
                 project,
                 openScenePreview,
