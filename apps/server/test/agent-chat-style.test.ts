@@ -96,7 +96,7 @@ test("concept previews are preserved at publication and unavailable or foreign f
         styleComparison.replace('Event("submit"', 'Event("apply_style"'),
       );
       assert.equal(misleading.status, 1, misleading.output);
-      assert.match(misleading.output, /Для применения стиля используй ApplyStyle/);
+      assert.match(misleading.output, /action\.event\.name/);
       await Bun.write(
         join(workspace, "assets/atlas.html"),
         '<p>Снимок Атласа</p><script>window.effect = true</script><img src="reference.webp">',

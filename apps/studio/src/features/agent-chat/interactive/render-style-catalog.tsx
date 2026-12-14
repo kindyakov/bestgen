@@ -31,9 +31,18 @@ export const styleImplementations = {
   HtmlPreview: createComponentImplementation(components.HtmlPreview, ({ props }) => (
     <StyleMedia kind="html" file={props.src} title={props.title} />
   )),
-  BeforeAfter: createComponentImplementation(components.BeforeAfter, ({ props }) => (
-    <StyleBeforeAfter {...props} />
-  )),
+  BeforeAfter: createComponentImplementation(components.BeforeAfter, ({ props, context }) => {
+    const model = context.dataContext.dataModel;
+    const path = `/studioComparison/${encodeURIComponent(context.componentModel.id)}`;
+    const split = useSignalValue(model.getSignal<number>(path)) ?? 50;
+    return (
+      <StyleBeforeAfter
+        {...props}
+        split={split}
+        onSplitChange={(value) => model.set(path, value)}
+      />
+    );
+  }),
   ColorPicker: createComponentImplementation(components.ColorPicker, ({ props, context }) => {
     const { disabled, readOnly } = useContext(SurfaceInteraction);
     const model = context.dataContext.dataModel;

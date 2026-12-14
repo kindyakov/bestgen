@@ -91,14 +91,17 @@ export function StyleBeforeAfter({
   before,
   after,
   label,
+  split,
+  onSplitChange,
 }: {
   before: string;
   after: string;
   label: string;
+  split: number;
+  onSplitChange: (value: number) => void;
 }) {
   const beforeUrl = useMediaUrl("image", before);
   const afterUrl = useMediaUrl("image", after);
-  const [split, setSplit] = useState(50);
   if (!beforeUrl || !afterUrl) return <MissingMedia title={label} />;
   return (
     <figure className="grid min-w-0 gap-2">
@@ -118,7 +121,7 @@ export function StyleBeforeAfter({
       </div>
       <div className="flex items-center gap-3 text-xs text-subtle">
         <span>После</span>
-        <Slider className="min-w-0 flex-1" value={split} onValueChange={(next) => setSplit(next)}>
+        <Slider className="min-w-0 flex-1" value={split} onValueChange={onSplitChange}>
           <SliderControl className="grid h-7 touch-none items-center">
             <SliderTrack className="relative h-1 rounded-full bg-edge">
               <SliderThumb

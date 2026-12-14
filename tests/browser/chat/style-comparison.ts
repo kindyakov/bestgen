@@ -82,8 +82,19 @@ export async function checkStyleComparison(studio: Studio) {
           /На краю моря/,
         );
         await page.locator('[aria-label="Закрыть просмотр макета"]').click();
+        const divider = '[role="slider"][aria-label="Сравнение заставок"]';
+        await page.focus(`${surface} ${divider}`);
+        await page.keyboard.press("ArrowRight");
+        const split = await page.$eval(`${surface} ${divider}`, (thumb) =>
+          thumb.getAttribute("aria-valuenow"),
+        );
+        assert.ok(Number(split) > 50);
         await page.locator(`${surface} [aria-label="Развернуть интерактивное сообщение"]`).click();
         await page.waitForSelector(`${modal} iframe[title="Атлас"]`, { visible: true });
+        assert.equal(
+          await page.$eval(`${modal} ${divider}`, (thumb) => thumb.getAttribute("aria-valuenow")),
+          split,
+        );
         if (evidence)
           await page.screenshot({
             path: join(evidence, "a2ui-style-comparison.png") as `${string}.png`,
