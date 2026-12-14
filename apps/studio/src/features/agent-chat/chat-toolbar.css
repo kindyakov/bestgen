@@ -1,4 +1,12 @@
 .bestgen-chat {
+  &[data-chat-width="comfortable"] {
+    --wd-transcript-max-width: 48rem;
+  }
+
+  &[data-chat-width="wide"] {
+    --wd-transcript-max-width: 70rem;
+  }
+
   .chat-connection,
   [data-slot="composer"] {
     container: chat-tools / inline-size;

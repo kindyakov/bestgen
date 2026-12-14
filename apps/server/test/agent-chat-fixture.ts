@@ -5,6 +5,7 @@ import type { ChatState } from "@bestgen/workerdeck/chat";
 
 type Session = {
   id: string;
+  sdkSessionId?: string;
   cwd: string;
   profile: string;
   conversation: number;
@@ -12,6 +13,7 @@ type Session = {
 };
 type Turn = {
   workspace: string;
+  prompt: string;
   conversation: number;
   interrupted: Promise<void>;
   ask(request: { id: string; input: object; expiresAt?: number }): Promise<unknown>;
@@ -39,8 +41,11 @@ export async function chatFixture(provider?: Provider) {
   const sessions: Session[] = [];
   const questions = new Map<string, (answer: unknown) => void>();
   let canClearContext = true;
+  let canCompactContext = true;
+  let sessionsAvailable = true;
   let clearRefusal: string | undefined;
   let action: TurnAction | undefined;
+  let finalUsage: ChatState["contextUsage"];
   let error: unknown;
   const gateway = Bun.serve<SocketState>({
     hostname: "127.0.0.1",
@@ -55,10 +60,19 @@ export async function chatFixture(provider?: Provider) {
       if (pathname === "/v1/meta") return Response.json({});
       if (pathname === "/v1/profiles/codex")
         return Response.json({
-          profile: { capabilities: { clearContext: canClearContext, attachments: [] } },
+          profile: {
+            capabilities: {
+              clearContext: canClearContext,
+              ...(canCompactContext && { compactContext: true }),
+              attachments: [],
+            },
+          },
         });
       if (pathname === "/v1/sessions") {
-        if (request.method === "GET") return Response.json({ sessions });
+        if (request.method === "GET")
+          return sessionsAvailable
+            ? Response.json({ sessions })
+            : Response.json({ error: "WorkerDeck is unavailable." }, { status: 503 });
         const { cwd, profile } = (await request.json()) as { cwd: string; profile: string };
         const session: Session = {
           id: String(sessions.length + 1),
@@ -76,6 +90,7 @@ export async function chatFixture(provider?: Provider) {
         if (clearRefusal || expectedGeneration !== session.conversation)
           return Response.json({ error: clearRefusal ?? "Conversation changed." }, { status: 409 });
         session.conversation++;
+        delete session.sdkSessionId;
         return Response.json({ session, conversation: session.conversation });
       }
       const permission = /^\/v1\/sessions\/(\d+)\/permissions\/(.+)$/.exec(pathname);
@@ -95,7 +110,13 @@ export async function chatFixture(provider?: Provider) {
     },
     websocket: {
       open(socket) {
-        socket.send(JSON.stringify({ type: "attached" }));
+        socket.send(
+          JSON.stringify({
+            type: "attached",
+            session: socket.data.session,
+            compactContext: canCompactContext,
+          }),
+        );
       },
       async message(socket, message) {
         const frame = JSON.parse(String(message));
@@ -110,8 +131,18 @@ export async function chatFixture(provider?: Provider) {
           });
           return;
         }
-        if (frame.type !== "user_message") return;
-        socket.send(JSON.stringify({ type: "ack", clientId: frame.clientId }));
+        const compact = frame.type === "compact_context";
+        if (!compact && frame.type !== "user_message") return;
+        const { session } = socket.data;
+        const prompt = compact ? "/compact" : frame.text;
+        session.sdkSessionId ??= `${session.id}:${session.conversation}`;
+        socket.send(
+          JSON.stringify(
+            compact
+              ? { type: "context_compaction_accepted" }
+              : { type: "ack", clientId: frame.clientId },
+          ),
+        );
         const interrupted = Promise.withResolvers<void>();
         socket.data.interrupted = interrupted.resolve;
         const emit: Turn["emit"] = (event) =>
@@ -124,7 +155,7 @@ export async function chatFixture(provider?: Provider) {
         error = undefined;
         try {
           const helper = /(?:["'])(\.bestgen-voice-[a-f0-9-]+[\\/]narration\.mjs)(?:["'])/.exec(
-            frame.text,
+            prompt,
           )?.[1];
           const workspace = socket.data.session.cwd;
           const current = action;
@@ -132,6 +163,7 @@ export async function chatFixture(provider?: Provider) {
           if (!current) throw new Error("No action queued for WorkerDeck fixture.");
           await current({
             workspace,
+            prompt,
             conversation: socket.data.session.conversation,
             interrupted: interrupted.promise,
             emit,
@@ -181,6 +213,10 @@ export async function chatFixture(provider?: Provider) {
             durationMs: 1,
             totalCostUsd: 0,
           });
+          if (compact) {
+            if (finalUsage) emit({ type: "context_usage", usage: finalUsage });
+            emit({ type: "status_changed", status: "idle" });
+          }
         }
       },
     },
@@ -267,6 +303,9 @@ export async function chatFixture(provider?: Provider) {
     setSessionStatus(status: Session["status"]) {
       sessions.at(-1)!.status = status;
     },
+    setSessionsAvailable(value: boolean) {
+      sessionsAvailable = value;
+    },
     request,
     open,
     chat,
@@ -274,12 +313,20 @@ export async function chatFixture(provider?: Provider) {
     setClearContextSupport(value: boolean) {
       canClearContext = value;
     },
+    setCompactContextSupport(value: boolean) {
+      canCompactContext = value;
+    },
     setClearRefusal(value?: string) {
       clearRefusal = value;
     },
     async send(text: string, run: TurnAction) {
       action = run;
       return request(`/projects/${projectId}/chat/codex/send`, { text });
+    },
+    async compact(run: TurnAction, usage?: ChatState["contextUsage"], messageId?: string) {
+      finalUsage = usage;
+      action = run;
+      return request(`/projects/${projectId}/chat/codex/compact`, { messageId });
     },
     async waitForIdle() {
       const response = await waitFor(async () => {

@@ -1,5 +1,18 @@
 import { agentWorkspace, workerDeck } from "@bestgen/workerdeck";
-import type { ChatState as Chat } from "@bestgen/workerdeck/chat";
+import type { ChatState as Chat, ChatContextUsage } from "@bestgen/workerdeck/chat";
+
+export function contextReading(usage: Omit<ChatContextUsage, "model"> | undefined, model?: string) {
+  if (!usage) return undefined;
+  const { totalTokens, maxTokens } = usage;
+  if (
+    !Number.isSafeInteger(totalTokens) ||
+    totalTokens < 0 ||
+    !Number.isSafeInteger(maxTokens) ||
+    maxTokens <= 0
+  )
+    return undefined;
+  return { totalTokens, maxTokens, model };
+}
 
 export type Engine = "codex" | "claude";
 type Client = Awaited<ReturnType<typeof workerDeck>>;

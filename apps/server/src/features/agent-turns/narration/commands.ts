@@ -24,8 +24,8 @@ import {
   variantNarration,
   variantNarrationUpdate,
 } from "../../narration/providers/settings/variant";
-import type { TurnIdentity } from "../turn-receipt";
-import type { TurnFile } from "../turn-files";
+import type { TurnIdentity } from "../edits/turn-receipt";
+import type { TurnFile } from "../edits/turn-files";
 
 export type AgentNarrationDraft = {
   originalSource: string;

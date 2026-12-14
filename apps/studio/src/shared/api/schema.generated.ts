@@ -281,6 +281,7 @@ export interface paths {
                   | "bold-poster"
                   | "text-cursor"
                   | "logo-outro"
+                  | "lesson-player"
                   | "title"
                   | "explainer"
                   | "figures";
@@ -346,6 +347,7 @@ export interface paths {
             | "bold-poster"
             | "text-cursor"
             | "logo-outro"
+            | "lesson-player"
             | "title"
             | "explainer"
             | "figures";
@@ -739,6 +741,7 @@ export interface paths {
               | "bold-poster"
               | "text-cursor"
               | "logo-outro"
+              | "lesson-player"
               | "title"
               | "explainer"
               | "figures";
@@ -972,6 +975,7 @@ export interface paths {
               | "bold-poster"
               | "text-cursor"
               | "logo-outro"
+              | "lesson-player"
               | "title"
               | "explainer"
               | "figures";
@@ -5428,6 +5432,7 @@ export interface paths {
                 model?: string;
               };
               clearContext?: boolean;
+              compactContext?: boolean;
               reasoningEffort?: string;
               reasoningEfforts: string[];
               accepts: string[];
@@ -5816,6 +5821,297 @@ export interface paths {
               }[];
               undo?: string;
             };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект или агент не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Операция чата не выполнена */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/chat/{engine}/compact": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: {
+          /** @description Курсор истории чата. Пустая строка запрашивает начальный снимок. */
+          since?: string;
+        };
+        header?: never;
+        path: {
+          id: string;
+          engine: "codex" | "claude";
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            messageId?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Сжатие контекста Codex запущено */
+        202: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json":
+              | {
+                  messages?: (
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        role: "author" | "agent";
+                        text: string;
+                        turn?: string;
+                        createdAt?: number;
+                        attachmentNames?: string[];
+                        attachments?: {
+                          name: string;
+                          imageId?: string;
+                        }[];
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "tool";
+                        name: string;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        input?: unknown;
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "result";
+                        failed: boolean;
+                        durationMs: number;
+                        totalCostUsd: number;
+                      }
+                  )[];
+                  running: boolean;
+                  available: boolean;
+                  canInterrupt?: boolean;
+                  streamingText?: string;
+                  contextUsage?: {
+                    totalTokens: number;
+                    maxTokens: number;
+                    model?: string;
+                  };
+                  issue?: string;
+                  reload?: string;
+                  exportId?: string;
+                  permission?: {
+                    id: string;
+                    name: string;
+                    description?: string;
+                  };
+                  question?: {
+                    id: string;
+                    expiresAt?: number;
+                    questions: {
+                      question: string;
+                      header?: string;
+                      options: {
+                        label: string;
+                        description?: string;
+                      }[];
+                      multiSelect?: boolean;
+                    }[];
+                  };
+                  subagents?: {
+                    id: string;
+                    turn: string;
+                    name?: string;
+                    task?: string;
+                    /** @enum {string} */
+                    status: "running" | "done" | "failed" | "unknown";
+                    result?: string;
+                  }[];
+                  undo?: string;
+                  cursor: string;
+                  changes?: (
+                    | {
+                        index: number;
+                        entry:
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              role: "author" | "agent";
+                              text: string;
+                              turn?: string;
+                              createdAt?: number;
+                              attachmentNames?: string[];
+                              attachments?: {
+                                name: string;
+                                imageId?: string;
+                              }[];
+                            }
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              kind: "tool";
+                              name: string;
+                              /** @enum {string} */
+                              status: "running" | "settled" | "failed";
+                              input?: unknown;
+                              result?: {
+                                text: string;
+                                isError: boolean;
+                                truncated?: boolean;
+                                totalChars?: number;
+                              };
+                            }
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              kind: "result";
+                              failed: boolean;
+                              durationMs: number;
+                              totalCostUsd: number;
+                            };
+                      }
+                    | {
+                        index: number;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                  )[];
+                }
+              | {
+                  messages: (
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        role: "author" | "agent";
+                        text: string;
+                        turn?: string;
+                        createdAt?: number;
+                        attachmentNames?: string[];
+                        attachments?: {
+                          name: string;
+                          imageId?: string;
+                        }[];
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "tool";
+                        name: string;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        input?: unknown;
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "result";
+                        failed: boolean;
+                        durationMs: number;
+                        totalCostUsd: number;
+                      }
+                  )[];
+                  running: boolean;
+                  available: boolean;
+                  canInterrupt?: boolean;
+                  streamingText?: string;
+                  contextUsage?: {
+                    totalTokens: number;
+                    maxTokens: number;
+                    model?: string;
+                  };
+                  issue?: string;
+                  reload?: string;
+                  exportId?: string;
+                  permission?: {
+                    id: string;
+                    name: string;
+                    description?: string;
+                  };
+                  question?: {
+                    id: string;
+                    expiresAt?: number;
+                    questions: {
+                      question: string;
+                      header?: string;
+                      options: {
+                        label: string;
+                        description?: string;
+                      }[];
+                      multiSelect?: boolean;
+                    }[];
+                  };
+                  subagents?: {
+                    id: string;
+                    turn: string;
+                    name?: string;
+                    task?: string;
+                    /** @enum {string} */
+                    status: "running" | "done" | "failed" | "unknown";
+                    result?: string;
+                  }[];
+                  undo?: string;
+                };
           };
         };
         /** @description Запрос не из локальной студии */

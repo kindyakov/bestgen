@@ -3,33 +3,17 @@
 import { chatFileLimit, chatFileProblem, chatUploadSize } from "@bestgen/workerdeck/attachments";
 import type { ChatContextUsage } from "@bestgen/workerdeck/chat";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
-import {
-  EffortSelect,
-  ModelSelect,
-  PromptArea,
-  commandTrigger,
-  mentionTrigger,
-  usePromptAreaState,
-  type ModelSelectProps,
-  type TriggerSuggestion,
-} from "@workerdeck/ui";
-import { ArrowUp, Paperclip, Square, X } from "lucide-react";
-import {
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { EffortSelect, ModelSelect, type ModelSelectProps } from "@workerdeck/ui";
+import { Paperclip, X } from "lucide-react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ActionButton } from "@/shared/ui/action-button";
-import { ChatImageGallery, ChatImageTrigger } from "./chat-image-viewer";
-import { emptyDraft, useChatDrafts } from "./draft-store";
+import { ChatImageGallery, ChatImageTrigger } from "../chat-image-viewer";
+import { emptyDraft, isCompactDraft, useChatDrafts } from "../connection/draft-store";
 import { useChatFileDrop } from "./use-chat-file-drop";
 
-type ChatShortcut = { name: string; description?: string };
+import { ComposerEntry } from "./composer-entry";
+import { useComposerTriggers, type ChatShortcut } from "./use-composer-triggers";
 
 export function WorkerDeckComposer({
   chatKey,
@@ -47,6 +31,8 @@ export function WorkerDeckComposer({
   onEffortChange,
   actions,
   commands,
+  compacting,
+  commandFeedback,
   projectFiles,
   skills,
   dropTarget,
@@ -54,7 +40,11 @@ export function WorkerDeckComposer({
   chatKey: string;
   focusRequest?: { id: string };
   running: boolean;
-  onSend: (text: string, files: File[], messageId: string) => Promise<"keep-files" | void>;
+  onSend: (
+    text: string,
+    files: File[],
+    messageId: string,
+  ) => Promise<"keep-files" | "wait-for-compaction" | void>;
   onInterrupt: () => void;
   accepts: string[];
   models: ModelSelectProps["models"];
@@ -66,6 +56,8 @@ export function WorkerDeckComposer({
   onEffortChange: (effort: string | null) => void;
   actions: ReactNode;
   commands: readonly ChatShortcut[];
+  compacting: boolean;
+  commandFeedback?: string;
   projectFiles: readonly string[];
   skills: readonly ChatShortcut[];
   dropTarget: RefObject<HTMLElement | null>;
@@ -137,7 +129,10 @@ export function WorkerDeckComposer({
       update(chatKey, (draft) => ({
         ...draft,
         files: combined,
-        messageId: combined.length === draft.files.length ? draft.messageId : undefined,
+        messageId:
+          combined.length === draft.files.length || isCompactDraft(chatKey, draft.text)
+            ? draft.messageId
+            : undefined,
       }));
     },
     [accepts, chatKey, update],
@@ -149,7 +144,8 @@ export function WorkerDeckComposer({
     const current = useChatDrafts.getState().drafts[chatKey] ?? emptyDraft;
     if (current.sending) return;
     const files = current.files.map(({ file }) => file);
-    const messageId = current.messageId ?? crypto.randomUUID();
+    const messageId =
+      (current.text.trim() === text ? current.messageId : undefined) ?? crypto.randomUUID();
     update(chatKey, (draft) => ({
       ...draft,
       messageId,
@@ -159,6 +155,10 @@ export function WorkerDeckComposer({
     }));
     try {
       const result = await onSend(text, files, messageId);
+      if (result === "wait-for-compaction") {
+        update(chatKey, (draft) => ({ ...draft, sending: false }));
+        return;
+      }
       update(chatKey, (draft) => ({
         text: "",
         files: result === "keep-files" ? draft.files : [],
@@ -176,64 +176,7 @@ export function WorkerDeckComposer({
     }
   }
 
-  const triggers = useMemo(() => {
-    function search(query: string, suggestions: TriggerSuggestion[]) {
-      const term = query.toLowerCase();
-      const matches = suggestions.filter(
-        ({ value, description }) =>
-          value.toLowerCase().includes(term) || description?.toLowerCase().includes(term),
-      );
-      return matches
-        .sort(
-          (left, right) =>
-            Number(right.value.toLowerCase().startsWith(term)) -
-            Number(left.value.toLowerCase().startsWith(term)),
-        )
-        .slice(0, 12);
-    }
-    return [
-      commandTrigger({
-        position: "start",
-        accessibilityLabel: "Команды чата",
-        emptyMessage: "Команды не найдены",
-        onSearch: (query) =>
-          search(
-            query,
-            commands.map(({ name, description }) => ({
-              value: name,
-              label: `/${name}`,
-              description,
-            })),
-          ),
-        insertAsText: ({ value }) => `/${value} `,
-      }),
-      mentionTrigger({
-        accessibilityLabel: "Файлы проекта",
-        emptyMessage: "Файлы не найдены",
-        onSearch: (query) =>
-          search(
-            query,
-            projectFiles.map((file) => ({ value: file, label: file })),
-          ),
-        insertAsText: ({ value }) => `@${/[\s"\\]/.test(value) ? JSON.stringify(value) : value} `,
-      }),
-      mentionTrigger({
-        char: "$",
-        accessibilityLabel: "Навыки агента",
-        emptyMessage: "Навыки не найдены",
-        onSearch: (query) =>
-          search(
-            query,
-            skills.map(({ name, description }) => ({
-              value: name,
-              label: `$${name}`,
-              description,
-            })),
-          ),
-        insertAsText: ({ value }) => `$${value} `,
-      }),
-    ];
-  }, [commands, projectFiles, skills]);
+  const triggers = useComposerTriggers(commands, projectFiles, skills);
 
   return (
     <>
@@ -252,7 +195,15 @@ export function WorkerDeckComposer({
       )}
       {sending && (
         <p role="status" className="px-2 py-1 text-xs text-subtle">
-          Отправляем сообщение…
+          {compacting ? "Сжимаем контекст Codex…" : "Отправляем сообщение…"}
+        </p>
+      )}
+      {commandFeedback && (
+        <p
+          role="status"
+          className="max-h-24 overflow-auto whitespace-pre-line px-2 py-1 text-xs text-subtle"
+        >
+          {commandFeedback}
         </p>
       )}
       {attachmentError && (
@@ -292,7 +243,9 @@ export function WorkerDeckComposer({
                       update(chatKey, (current) => ({
                         ...current,
                         files: current.files.filter((item) => item.key !== key),
-                        messageId: undefined,
+                        messageId: isCompactDraft(chatKey, current.text)
+                          ? current.messageId
+                          : undefined,
                       }))
                     }
                   >
@@ -310,6 +263,7 @@ export function WorkerDeckComposer({
           triggers={triggers}
           sending={sending}
           running={running}
+          compacting={compacting}
           hasFiles={staged.length > 0}
           onSubmit={(text) => void submit(text)}
           onInterrupt={onInterrupt}
@@ -413,96 +367,5 @@ function ContextIndicator({ usage }: { usage: ChatContextUsage }) {
         {detail}
       </TooltipContent>
     </Tooltip>
-  );
-}
-
-function ComposerEntry({
-  initialText,
-  saveText,
-  triggers,
-  sending,
-  running,
-  hasFiles,
-  onSubmit,
-  onInterrupt,
-  onImagePaste,
-  children,
-}: {
-  initialText: string;
-  saveText: (text: string) => void;
-  triggers: React.ComponentProps<typeof PromptArea>["triggers"];
-  sending: boolean;
-  running: boolean;
-  hasFiles: boolean;
-  onSubmit: (text: string) => void;
-  onInterrupt: () => void;
-  onImagePaste?: (file: File) => void;
-  children: ReactNode;
-}) {
-  const [shortcutsVisible, setShortcutsVisible] = useState(false);
-  const { bind, plainText, isEmpty } = usePromptAreaState({
-    initialValue: initialText ? [{ type: "text", text: initialText }] : [],
-  });
-  useEffect(() => saveText(plainText), [plainText, saveText]);
-  const canSend = !sending && (!isEmpty || hasFiles);
-  const interrupt = running && !canSend && !sending;
-  function submit() {
-    if (canSend) onSubmit(plainText.trim());
-  }
-  return (
-    <>
-      <PromptArea
-        {...bind}
-        triggers={triggers}
-        markdown={false}
-        normalizeBullets={false}
-        disabled={sending}
-        placeholder="Напишите задачу агенту…"
-        aria-label="Сообщение агенту"
-        minHeight={28}
-        maxHeight={192}
-        onSubmit={submit}
-        onEscape={shortcutsVisible ? () => setShortcutsVisible(false) : undefined}
-        onKeyDown={(event) => {
-          if (event.key === "?" && isEmpty && !event.ctrlKey && !event.metaKey) {
-            event.preventDefault();
-            setShortcutsVisible(true);
-          } else if (shortcutsVisible) {
-            setShortcutsVisible(false);
-          }
-        }}
-        onImagePaste={onImagePaste}
-        className="px-3 pt-2.5 text-sm text-ink"
-      />
-      {shortcutsVisible && (
-        <div className="flex flex-wrap gap-x-3 gap-y-1 px-3 py-1 text-xs text-subtle">
-          <span>
-            <kbd className="text-ink">/</kbd> команды
-          </span>
-          <span>
-            <kbd className="text-ink">@</kbd> файлы проекта
-          </span>
-          <span>
-            <kbd className="text-ink">$</kbd> навыки
-          </span>
-        </div>
-      )}
-      <div className="chat-toolbar mx-2 mt-1 flex items-center justify-between gap-2 border-t border-edge/60 py-1.5">
-        {children}
-        <ActionButton
-          intent={interrupt ? "secondary" : "primary"}
-          aria-label={interrupt ? "Остановить агента" : "Отправить"}
-          className="size-8 min-h-8 shrink-0 rounded-full px-0"
-          disabled={!interrupt && !canSend}
-          onClick={interrupt ? onInterrupt : submit}
-        >
-          {interrupt ? (
-            <Square aria-hidden className="size-3" />
-          ) : (
-            <ArrowUp aria-hidden className="size-4" />
-          )}
-        </ActionButton>
-      </div>
-    </>
   );
 }

@@ -1,0 +1,134 @@
+diff --git a/build/index.mjs b/build/index.mjs
+--- a/build/index.mjs
++++ b/build/index.mjs
+@@ -9157,6 +9157,10 @@
+ 			});
+ 			return;
+ 		}
++		if (text.trim() === "/compact" && !attachments?.length && !options?.origin && !options?.synthetic) {
++			this.#enqueueCompaction(this.#resumableThreadId());
++			return;
++		}
+ 		const input = this.#buildInput(withPeerContext(text, options), attachments ?? []);
+ 		this.#wake();
+ 		const echo = () => {
+@@ -9165,6 +9169,16 @@
+ 		if (this.#backfillPending) this.#turnChain = this.#turnChain.then(echo);
+ 		else echo();
+ 		this.#dispatch(input);
++	}
++	tryCompactContext(expectedSdkSessionId) {
++		if (!expectedSdkSessionId || expectedSdkSessionId !== this.#resumableThreadId()) return "Codex thread changed before compaction";
++		if (this.core.closed || this.core.status !== "idle" || this.core.pendingCount || this.#activeTurn || this.pendingInput() || this.#clearsPending || this.#backfillPending || this.#goalBusy || this.#stopping) return "Codex is busy";
++		this.#enqueueCompaction(expectedSdkSessionId);
++	}
++	#enqueueCompaction(threadId) {
++		this.#wake();
++		this.#queue.push({ input: [], compact: true, threadId });
++		this.#scheduleTurn();
+ 	}
+ 	#dispatch(input) {
+ 		const active = this.#activeTurn;
+@@ -9186,7 +9200,7 @@
+ 		return this.#queue.length + this.#steering;
+ 	}
+ 	#steerable(active) {
+-		if (active.settled || active.interrupted || this.#clearsPending > 0) return false;
++		if (active.compact || active.settled || active.interrupted || this.#clearsPending > 0) return false;
+ 		return !this.#connection || !this.#cannotSteer.has(this.#connection);
+ 	}
+ 	async #steer(active, input) {
+@@ -9628,11 +9642,11 @@
+ 	#scheduleTurn() {
+ 		this.#turnChain = this.#turnChain.then(() => this.#runTurn());
+ 	}
+-	async #ensureThread() {
++	async #ensureThread(requiredThreadId) {
+ 		if (this.core.closed) throw new Error("session is closed");
+ 		const connection = this.#connection ?? await this.#connect();
+ 		if (!this.#threadLoaded) {
+-			await this.#openThread(connection);
++			await this.#openThread(connection, requiredThreadId);
+ 			this.#threadLoaded = true;
+ 		}
+ 		this.#refreshSkills(connection);
+@@ -9668,7 +9682,7 @@
+ 		this.#workspaceWrite = await readWorkspaceWrite(connection, this.#cwd);
+ 		return connection;
+ 	}
+-	async #openThread(connection) {
++	async #openThread(connection, requiredThreadId) {
+ 		const policy = modePolicy(this.#permissionMode);
+ 		const options = {
+ 			cwd: this.#cwd,
+@@ -9689,8 +9703,9 @@
+ 			...this.config.instructionScope === "cwd" ? { project_root_markers: [] } : {}
+ 		};
+ 		if (Object.keys(threadConfig).length > 0) options.config = threadConfig;
+-		const resuming = this.#resumableThreadId();
+-		const { result, lostThread } = await this.#resumeOrStart(connection, resuming, options);
++		const resuming = requiredThreadId ?? this.#resumableThreadId();
++		const { result, lostThread } = await this.#resumeOrStart(connection, resuming, options, requiredThreadId !== void 0);
++		if (requiredThreadId !== void 0 && result?.thread?.id !== requiredThreadId) throw new Error("Codex did not resume the thread requested for compaction");
+ 		if (typeof result?.thread?.id === "string") this.#sdkSessionId = result.thread.id;
+ 		if (lostThread !== void 0) {
+ 			this.#threadMaterialized = false;
+@@ -9718,14 +9733,14 @@
+ 			return /* @__PURE__ */ new Set();
+ 		}
+ 	}
+-	async #resumeOrStart(connection, resuming, options) {
++	async #resumeOrStart(connection, resuming, options, resumeOnly) {
+ 		if (resuming !== void 0) try {
+ 			return { result: await connection.request("thread/resume", {
+ 				threadId: resuming,
+ 				...options
+ 			}) };
+ 		} catch (error) {
+-			if (!rolloutMissing(error)) throw error;
++			if (resumeOnly || !rolloutMissing(error)) throw error;
+ 			return {
+ 				result: await connection.request("thread/start", options),
+ 				lostThread: resuming
+@@ -9883,6 +9898,7 @@
+ 		this.core.setStatus("running");
+ 		const startedAt = Date.now();
+ 		const { active, outcome } = this.#newTurnState();
++		active.compact = turn.compact;
+ 		this.#activeTurn = active;
+ 		this.#idleScope = {
+ 			nonce: active.nonce,
+@@ -9890,7 +9906,11 @@
+ 			sectionIndex: /* @__PURE__ */ new Map()
+ 		};
+ 		try {
+-			const connection = await this.#ensureThread();
++			const compactThreadId = turn.threadId;
++			if (turn.compact && !compactThreadId) throw new Error("no Codex thread to compact");
++			if (compactThreadId !== void 0 && this.#resumableThreadId() !== compactThreadId) throw new Error("Codex thread changed before compaction");
++			const connection = await this.#ensureThread(compactThreadId);
++			if (compactThreadId !== void 0 && this.#resumableThreadId() !== compactThreadId) throw new Error("Codex did not resume the thread requested for compaction");
+ 			if (mentionsSkill(turn.input)) {
+ 				await this.#skillsRefresh;
+ 				turn.input = withSkillItems(turn.input, this.#skillPaths);
+@@ -9908,7 +9928,10 @@
+ 			if (model) params.model = model;
+ 			const effort = this.#reasoningEffort ?? this.#resolvedEffort;
+ 			if (effort) params.effort = effort;
+-			connection.request("turn/start", params).then((result) => {
++			const request = compactThreadId !== void 0
++				? connection.request("thread/compact/start", { threadId: compactThreadId })
++				: connection.request("turn/start", params);
++			request.then((result) => {
+ 				const started = result?.turn;
+ 				if (!started) return;
+ 				this.#adoptTurnId(active, started.id);
+@@ -10406,7 +10429,7 @@
+ }
+ const codexAdapter = {
+ 	engine: "codex",
+-	capabilities: ENGINE_CAPABILITIES.codex,
++	capabilities: { ...ENGINE_CAPABILITIES.codex, compactContext: true },
+ 	catalog: CODEX_CATALOG,
+ 	checkAvailability: (profile, env) => checkCodexAvailability(profile, env),
+ 	refuseRequest: (request) => refuseCodexMcpServers(request.mcpServers),

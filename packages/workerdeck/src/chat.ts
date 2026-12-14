@@ -1,3 +1,5 @@
+export type TurnEvent = import("@workerdeck/client").SessionHandleEvents["event"];
+
 export type ChatAttachment = { name: string; imageId?: string };
 
 export type ChatContextUsage = { totalTokens: number; maxTokens: number; model?: string };

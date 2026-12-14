@@ -1,18 +1,18 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isSceneOnlyEdit, type locateEditableScene } from "@bestgen/hyperframes/editing";
-import { compositionJob } from "../narration/persistence/jobs";
-import { validateNarrationTakeEdit } from "../narration/takes/selection-edit";
-import { writeProjectFile } from "../projects/project-files";
-import { estimateCaptions } from "../narration/timing/captions";
-import { retainNarrationClip, syncMascotAudio } from "../narration/recording/publication";
-import { pendingTurnChange } from "../narration/persistence/pending";
-import { digest } from "../../infrastructure/digests";
+import { compositionJob } from "../../narration/persistence/jobs";
+import { validateNarrationTakeEdit } from "../../narration/takes/selection-edit";
+import { writeProjectFile } from "../../projects/project-files";
+import { estimateCaptions } from "../../narration/timing/captions";
+import { retainNarrationClip, syncMascotAudio } from "../../narration/recording/publication";
+import { pendingTurnChange } from "../../narration/persistence/pending";
+import { digest } from "../../../infrastructure/digests";
 import {
   narrationTurnPaths,
   validateNarrationTurnFile,
-} from "../narration/persistence/editable-state";
-import { applyProjectFiles } from "../projects/file-transaction";
+} from "../../narration/persistence/editable-state";
+import { applyProjectFiles } from "../../projects/file-transaction";
 import {
   readTurnReceipt,
   recoverableTurnFiles,
@@ -20,7 +20,7 @@ import {
   turnReceiptChange,
   type TurnIdentity,
 } from "./turn-receipt";
-import { briefFiles } from "../video-brief/brief.service";
+import { briefFiles } from "../../video-brief/brief.service";
 import { validateTurnComposition } from "./turn-composition";
 import {
   changedFiles,

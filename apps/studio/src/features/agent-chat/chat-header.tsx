@@ -5,6 +5,7 @@ import { projectDocuments } from "@/features/video-brief/documents";
 import type { BriefField } from "@/shared/api/brief";
 import { ActionButton } from "@/shared/ui/action-button";
 import { StudioSelect } from "@/shared/ui/studio-select";
+import { ChatWidthMenu, useChatWidth } from "./chat-width";
 
 const engines = [
   { value: "codex", label: "Codex" },
@@ -14,6 +15,7 @@ export type Engine = (typeof engines)[number]["value"];
 
 export function useExpandedChat(panel: RefObject<HTMLElement | null>) {
   const [expanded, setExpanded] = useState(false);
+  const width = useChatWidth();
   const previous = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!expanded || !panel.current) return;
@@ -61,6 +63,7 @@ export function useExpandedChat(panel: RefObject<HTMLElement | null>) {
   }, [expanded, panel]);
   return {
     expanded,
+    width,
     toggle: () => {
       if (!expanded)
         previous.current =
@@ -76,6 +79,7 @@ export function ChatHeader({
   onOpenDocument,
   statusSlot,
   expanded,
+  width,
   toggle,
 }: {
   engine: Engine;
@@ -83,20 +87,24 @@ export function ChatHeader({
   onOpenDocument: (field: BriefField) => void;
   statusSlot: (node: HTMLDivElement | null) => void;
   expanded: boolean;
+  width: ReturnType<typeof useChatWidth>;
   toggle: () => void;
 }) {
   const expandLabel = expanded ? "Свернуть чат" : "Развернуть чат";
   const ExpandIcon = expanded ? Minimize2 : Maximize2;
-  const button = "size-8 min-h-8 shrink-0 px-0";
+  const button = "size-8 min-h-8! shrink-0 px-0!";
   return (
-    <header className="@container flex min-h-11 shrink-0 items-center gap-1 border-b border-edge px-2 py-1.5">
+    <header className="@container flex h-11 shrink-0 items-center gap-1 border-b border-edge px-2">
       <div className="mr-auto flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 pl-1">
         <h2 className="flex items-center gap-2 whitespace-nowrap text-sm font-semibold">
           <MessageSquareText aria-hidden className="size-4 shrink-0 text-focus" /> Чат
-          <span className="-ml-1 hidden @[23rem]:inline">с агентом</span>
+          <span className={expanded ? "-ml-1 hidden sm:inline" : "-ml-1 hidden @[23rem]:inline"}>
+            с агентом
+          </span>
         </h2>
         <div className="min-w-0 text-pretty" ref={statusSlot} />
       </div>
+      {expanded && <ChatWidthMenu width={width} />}
       <Menu
         onAction={(value) => {
           const doc = projectDocuments.find((item) => item.field === value);

@@ -12,7 +12,7 @@ import {
   withMascotLevels,
   withNarration,
 } from "@bestgen/hyperframes/editing";
-import { startAgentMotion } from "../src/features/agent-turns/agent-motion";
+import { startAgentMotion } from "../src/features/agent-turns/motion/agent-motion";
 import {
   applyCompositionMotion,
   readCompositionMotion,

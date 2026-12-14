@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { narrationTurnPaths } from "../narration/persistence/editable-state";
+import { narrationTurnPaths } from "../../narration/persistence/editable-state";
 import {
   fileContents,
   isEditableProjectPath,
   isRecoverableProjectPath,
   readProjectBytes,
   waitForProjectFiles,
-} from "../projects/file-transaction";
+} from "../../projects/file-transaction";
 
 export const turnIdentity = z.object({ engine: z.enum(["codex", "claude"]), id: z.uuid() });
 export type TurnIdentity = z.infer<typeof turnIdentity>;

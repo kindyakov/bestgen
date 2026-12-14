@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OpenProject } from "@/shared/api/projects";
 import { apiRequest, ApiResponseError } from "@/shared/api/request";
-import { useChatDrafts, emptyDraft } from "./draft-store";
+import { useChatDrafts, emptyDraft, isCompactDraft } from "./draft-store";
 import { applyChatResponse, pollChat, type Chat, type ChatResponse } from "./chat-poll";
 
 type Snapshot = { data?: Chat; cursor: string; etag?: string };
+
+function hasMessage(chat: Chat, id: string, role: "agent" | "author") {
+  return chat.messages.some((entry) => entry.id === id && "role" in entry && entry.role === role);
+}
 
 export function useChatConnection(
   path: string,
@@ -29,21 +33,18 @@ export function useChatConnection(
     state.drafts[path]?.sending ? undefined : state.drafts[path]?.messageId,
   );
   useEffect(() => {
-    if (
-      !pendingId ||
-      !data?.messages.some(
-        (entry) => entry.id === pendingId && "role" in entry && entry.role === "author",
-      )
-    )
-      return;
-    useChatDrafts
-      .getState()
-      .update(path, (draft) =>
-        draft.messageId === pendingId && !draft.sending
-          ? { ...emptyDraft, version: draft.version + 1 }
-          : draft,
-      );
-  }, [pendingId, data?.messages, path]);
+    if (!pendingId || !data) return;
+    useChatDrafts.getState().update(path, (draft) => {
+      if (draft.messageId !== pendingId || draft.sending) return draft;
+      const compact = isCompactDraft(path, draft.text);
+      if (!hasMessage(data, pendingId, compact ? "agent" : "author")) return draft;
+      return {
+        ...emptyDraft,
+        files: compact ? draft.files : [],
+        version: draft.version + 1,
+      };
+    });
+  }, [pendingId, data, path]);
 
   const accept = useCallback((response: ChatResponse, etag?: string) => {
     const value = applyChatResponse(latest.current.data, response);
@@ -107,7 +108,7 @@ export function useChatConnection(
     };
   }, [path, folder, onUpdated, onStartupPart, retry, attempt, accept]);
 
-  async function submit(body: object) {
+  async function submit(body: object, operation: "send" | "compact" = "send") {
     if (offline) throw new Error("Дождитесь восстановления связи. Черновик сохранён.");
     const query = new URLSearchParams({ since: latest.current.cursor });
     pending.current = true;
@@ -116,7 +117,7 @@ export function useChatConnection(
     try {
       accept(
         await apiRequest<ChatResponse>(
-          `${path}/send?${query}`,
+          `${path}/${operation}?${query}`,
           "POST",
           body,
           AbortSignal.timeout(15000),
@@ -134,6 +135,15 @@ export function useChatConnection(
       pending.current = false;
       retry();
     }
+    return latest.current.data;
+  }
+
+  async function compact(messageId: string) {
+    const chat = await submit({ messageId }, "compact");
+    if (chat && !chat.running && !hasMessage(chat, messageId, "agent"))
+      throw new Error(
+        `${chat.issue ?? "Итог сжатия контекста Codex неизвестен."} Проверьте историю. Повторный ввод /compact создаст новую команду.`,
+      );
   }
 
   function replace(chat: Chat) {
@@ -141,5 +151,5 @@ export function useChatConnection(
     accept(chat);
     retry();
   }
-  return { data, offline, checking, retry, submit, replace, notice };
+  return { data, offline, checking, retry, submit, compact, replace, notice };
 }

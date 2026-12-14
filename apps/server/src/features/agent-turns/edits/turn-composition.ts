@@ -1,8 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { publishComposition } from "../compositions/composition-revisions";
-import { applyProjectFiles, type ProjectFileChange } from "../projects/file-transaction";
+import { publishComposition } from "../../compositions/composition-revisions";
+import { applyProjectFiles, type ProjectFileChange } from "../../projects/file-transaction";
 import { collectFiles, prepareAgentWorkspace } from "./turn-files";
 
 export async function validateTurnComposition(

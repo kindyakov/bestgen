@@ -29,6 +29,9 @@
     "packages/*"
   ],
   "patchedDependencies": {
-    "@hyperframes/studio@0.10.23": "patches/@hyperframes%2Fstudio@0.10.23.patch"
+    "@hyperframes/studio@0.10.23": "patches/@hyperframes%2Fstudio@0.10.23.patch",
+    "@workerdeck/client@4.8.0": "patches/@workerdeck%2Fclient@4.8.0.patch",
+    "@workerdeck/core@4.8.0": "patches/@workerdeck%2Fcore@4.8.0.patch",
+    "@workerdeck/server@4.8.0": "patches/@workerdeck%2Fserver@4.8.0.patch"
   }
 }

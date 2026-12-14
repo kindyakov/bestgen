@@ -10,7 +10,7 @@ import {
 import type { RefObject } from "react";
 import { apiRequest } from "@/shared/api/request";
 import { ActionButton } from "@/shared/ui/action-button";
-import type { Chat } from "../chat-poll";
+import type { Chat } from "../connection/chat-poll";
 
 export function ClearContextDialog({
   open,

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { errorKind, logger } from "@bestgen/logging";
 import { createCompositionCommands } from "./composition-commands";
 import { script } from "./composition-command-script";
-import { projectPath, writeProjectFile } from "../projects/project-files";
+import { projectPath, writeProjectFile } from "../../projects/project-files";
 
 const log = logger("agent-motion");
 const requestFile = /^([a-f0-9-]{36})\.request\.json$/;

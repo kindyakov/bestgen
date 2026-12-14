@@ -7,6 +7,108 @@ import type { ChatQuestion } from "./chat";
 
 type Permission = Extract<SessionHandleEvents["event"], { type: "permission_requested" }>;
 type Session = Awaited<ReturnType<WorkerDeckClient["getSession"]>>;
+type ProfileCapabilities = Awaited<
+  ReturnType<WorkerDeckClient["getProfile"]>
+>["profile"]["capabilities"];
+
+export function supportsCodexCompaction(capabilities: ProfileCapabilities) {
+  return (
+    capabilities !== undefined &&
+    "compactContext" in capabilities &&
+    capabilities.compactContext === true
+  );
+}
+
+export class CompactionUnconfirmed extends Error {}
+
+export async function compactCodexContext(
+  client: WorkerDeckClient,
+  session: Session,
+  options: {
+    timeoutMs: number;
+    usage: (usage: Session["contextUsage"]) => void;
+    attached: (handle: ReturnType<WorkerDeckClient["attach"]>) => void;
+  },
+) {
+  const expectedSdkSessionId = session.sdkSessionId;
+  const expectedGeneration = session.conversation ?? 1;
+  if (!expectedSdkSessionId) throw new Error("В этом варианте ещё нет контекста Codex.");
+  const handle = client.attach(session.id, { afterSeq: session.lastSeq, reconnect: false });
+  let sent = false;
+  let accepted = false;
+  let confirmed = false;
+  let completed = false;
+  let usage: Session["contextUsage"];
+  const result = Promise.withResolvers<void>();
+  const lostConfirmation = (message: string) =>
+    result.reject(sent ? new CompactionUnconfirmed(message) : new Error(message));
+  const timeout = setTimeout(
+    () => lostConfirmation("Codex не завершил сжатие контекста вовремя."),
+    options.timeoutMs,
+  );
+  try {
+    handle.on("protocolError", (message) => {
+      if (accepted) lostConfirmation(message);
+      else result.reject(new Error(message));
+    });
+    handle.on("connectionChange", (connected) => {
+      if (!connected) lostConfirmation("Соединение с WorkerDeck прервалось.");
+    });
+    handle.on("contextCompactionAccepted", () => {
+      accepted = true;
+      options.attached(handle);
+    });
+    handle.on("event", (event) => {
+      if (!accepted || ("replay" in event && event.replay)) return;
+      if (event.type === "session_closed") lostConfirmation("WorkerDeck завершил сеанс Codex.");
+      if (event.type === "session_error") lostConfirmation(event.message);
+      if (event.type === "context_usage") usage = event.usage;
+      if (event.type === "context_compacted" && !event.pending && !event.parentToolUseId)
+        confirmed = true;
+      if (event.type === "turn_result") {
+        if (event.isError)
+          result.reject(new Error(event.errors?.join("\n") || "Codex не смог сжать контекст."));
+        else if (!confirmed) result.reject(new Error("Codex не подтвердил сжатие контекста."));
+        else completed = true;
+      }
+      // CodexRunner emits the final context_usage after turn_result and before idle.
+      if (completed && event.type === "status_changed" && event.status === "idle") {
+        options.usage(usage);
+        result.resolve();
+      }
+    });
+    handle.on("attached", ({ session: attached, compactContext }) => {
+      if (compactContext !== true || typeof handle.compactContext !== "function") {
+        lostConfirmation("Шлюз WorkerDeck не поддерживает безопасное сжатие контекста.");
+        return;
+      }
+      if (
+        attached?.id !== session.id ||
+        attached.sdkSessionId !== expectedSdkSessionId ||
+        (attached.conversation ?? 1) !== expectedGeneration
+      ) {
+        lostConfirmation("Контекст Codex изменился. Повторите команду для текущего контекста.");
+        return;
+      }
+      if (attached.status !== "idle") {
+        lostConfirmation("Codex уже выполняет запрос.");
+        return;
+      }
+      if (sent) return;
+      timeout.refresh();
+      try {
+        handle.compactContext(expectedGeneration, expectedSdkSessionId);
+        sent = true;
+      } catch (error) {
+        result.reject(error);
+      }
+    });
+    await result.promise;
+  } finally {
+    clearTimeout(timeout);
+    handle.detach();
+  }
+}
 
 export async function clearCodexContext(client: WorkerDeckClient, session: Session) {
   const expectedGeneration = session.conversation ?? 1;

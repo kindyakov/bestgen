@@ -1,15 +1,15 @@
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { narrationAudioPath } from "../narration/recording/publication";
-import { narrationTurnPaths } from "../narration/persistence/editable-state";
-import { digest, fileDigest } from "../../infrastructure/digests";
+import { narrationAudioPath } from "../../narration/recording/publication";
+import { narrationTurnPaths } from "../../narration/persistence/editable-state";
+import { digest, fileDigest } from "../../../infrastructure/digests";
 import {
   applyProjectFiles,
   isEditableProjectPath,
   readProjectBytes,
   type ProjectFileChange,
-} from "../projects/file-transaction";
-import { copyProjectFile, projectPath } from "../projects/project-files";
+} from "../../projects/file-transaction";
+import { copyProjectFile, projectPath } from "../../projects/project-files";
 
 type Snapshot = Map<string, { bytes?: Buffer; source?: string; digest: string }>;
 export type TurnFile = ProjectFileChange;

@@ -124,6 +124,7 @@
 }
 
 .bestgen-timeline {
+  isolation: isolate;
   --timeline-shell-bg: var(--bestgen-panel);
   --timeline-shell-border: var(--bestgen-edge);
   --timeline-ruler-border: var(--bestgen-edge);

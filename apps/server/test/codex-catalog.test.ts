@@ -7,7 +7,7 @@ import {
   loadModels,
   queryModels,
   sessionModel,
-} from "../src/features/agent-turns/codex-catalog";
+} from "../src/features/agent-turns/session/codex-catalog";
 
 const model = {
   id: "future",

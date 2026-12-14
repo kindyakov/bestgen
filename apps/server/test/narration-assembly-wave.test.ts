@@ -1,4 +1,4 @@
-import { beginTurnEdit } from "../src/features/agent-turns/turn-edit";
+import { beginTurnEdit } from "../src/features/agent-turns/edits/turn-edit";
 import { digest } from "../src/infrastructure/digests";
 import {
   retryNarrationTiming,

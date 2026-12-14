@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { withProjectFileMutation } from "../../projects/file-transaction";
-import { readUndoCompositions } from "../../agent-turns/turn-receipt";
+import { readUndoCompositions } from "../../agent-turns/edits/turn-receipt";
 import { loadPendingNarration } from "../persistence/pending";
 import {
   assembleNarrationFragments,

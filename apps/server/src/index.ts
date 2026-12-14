@@ -1,6 +1,6 @@
 import { logger } from "@bestgen/logging";
 import { api } from "./api";
-import { codexCatalog } from "./features/agent-turns/codex-catalog";
+import { codexCatalog } from "./features/agent-turns/session/codex-catalog";
 
 const server = Bun.serve({
   hostname: "127.0.0.1",

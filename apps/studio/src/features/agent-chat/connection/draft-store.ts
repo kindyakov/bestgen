@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { parseChatCommand } from "../commands/parse-chat-command";
 
 type Attachment = { key: string; file: File };
 type Draft = {
@@ -12,6 +13,12 @@ type Draft = {
 };
 
 export const emptyDraft: Draft = { text: "", files: [], sending: false, version: 0 };
+
+export function isCompactDraft(path: string, text: string) {
+  if (!path.endsWith("/chat/codex")) return false;
+  const { command, task } = parseChatCommand(text);
+  return command === "compact" && !task;
+}
 
 type DraftStore = {
   drafts: Partial<Record<string, Draft>>;

@@ -1,0 +1,27 @@
+diff --git a/build/index.mjs b/build/index.mjs
+--- a/build/index.mjs
++++ b/build/index.mjs
+@@ -6117,6 +6117,7 @@
+ 		protocolVersion: PROTOCOL_VERSION,
+ 		session: ctx.projects.withProject(runner.info()),
+ 		replayingFrom: afterSeq,
++		...typeof runner.tryCompactContext === "function" ? { compactContext: true } : {},
+ 		...shellPermitted(ctx.shells, runner, access.operator) ? { shell: true } : {},
+ 		...ctx.pricingOverrides ? { pricingOverrides: ctx.pricingOverrides } : {}
+ 	});
+@@ -6318,6 +6319,15 @@
+ 		return;
+ 	}
+ 	switch (frame.type) {
++		case "compact_context": {
++			const locked = refuseJobInput(runner.info(), ctx.options.disableBypassPermissions);
++			if (locked) throw new NotDelivered(locked);
++			if (typeof runner.tryCompactContext !== "function") throw new NotDelivered("WorkerDeck does not support guarded compaction");
++			const refusal = runner.tryCompactContext(frame.expectedSdkSessionId);
++			if (refusal) throw new NotDelivered(refusal);
++			client.send({ type: "context_compaction_accepted" });
++			return;
++		}
+ 		case "user_message": {
+ 			const locked = refuseJobInput(runner.info(), ctx.options.disableBypassPermissions);
+ 			if (locked) throw new NotDelivered(locked);

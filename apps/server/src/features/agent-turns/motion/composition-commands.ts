@@ -5,9 +5,12 @@ import {
 } from "@bestgen/hyperframes/editing";
 
 import { z } from "zod";
-import { motionCatalog } from "../compositions/motion/catalog";
-import { applyCompositionMotion, reconcileSceneTransitions } from "../compositions/motion/source";
-import { motionChange } from "../compositions/motion/types";
+import { motionCatalog } from "../../compositions/motion/catalog";
+import {
+  applyCompositionMotion,
+  reconcileSceneTransitions,
+} from "../../compositions/motion/source";
+import { motionChange } from "../../compositions/motion/types";
 const sceneIdSchema = z.string().min(1).max(200);
 const seconds = z.number().finite().min(0.001).max(maxTimelineSeconds);
 const sceneCommand = z.discriminatedUnion("action", [

@@ -9,7 +9,7 @@ import {
   withLessonWords,
   withNarration as retimeNarration,
 } from "@bestgen/hyperframes/editing";
-import type { TurnIdentity } from "../../agent-turns/turn-receipt";
+import type { TurnIdentity } from "../../agent-turns/edits/turn-receipt";
 import {
   fileContents,
   withProjectFileMutation,
