@@ -9,10 +9,15 @@ import type { StoryboardProject } from "../surface/surface-interaction";
 
 export function StoryboardProgress({ label, value }: { label: string; value?: number }) {
   return (
-    <Progress value={value ?? null} className="grid gap-1 text-xs text-subtle">
-      <ProgressLabel>{label}</ProgressLabel>
-      <ProgressTrack className="h-1 overflow-hidden rounded-full bg-control-hover">
-        <ProgressIndicator className="h-full bg-focus data-indeterminate:w-full data-indeterminate:opacity-40" />
+    <Progress value={value ?? null} className="grid gap-2 text-xs font-medium text-subtle">
+      <div className="flex items-center justify-between gap-2">
+        <ProgressLabel>{label}</ProgressLabel>
+        {value !== undefined && (
+          <span className="font-semibold text-ink tabular-nums">{value}%</span>
+        )}
+      </div>
+      <ProgressTrack className="h-1.5 overflow-hidden rounded-full bg-control-hover">
+        <ProgressIndicator className="h-full rounded-full bg-focus data-indeterminate:w-full data-indeterminate:opacity-40" />
       </ProgressTrack>
     </Progress>
   );
@@ -34,14 +39,14 @@ export function StoryboardPreview({
   onOpenChange: (open: boolean) => void;
 }) {
   return (
-    <figure className="grid gap-2 rounded-lg border border-edge bg-raised p-2.5">
+    <figure className="grid gap-3 rounded-xl border border-edge bg-canvas p-3">
       <figcaption className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-xs font-medium">
           <Clapperboard size={15} aria-hidden="true" />
           {title}
         </span>
         <ActionButton
-          className="h-8"
+          className="min-h-8! text-xs!"
           intent="quiet"
           aria-label={`${open ? "Закрыть" : "Открыть"} превью ${title}`}
           aria-expanded={open}
@@ -53,7 +58,7 @@ export function StoryboardPreview({
       {open &&
         (sample ? (
           <div
-            className="grid aspect-video place-items-center rounded text-center text-lg font-semibold text-white"
+            className="grid aspect-video place-items-center rounded-lg text-center text-lg font-semibold text-white"
             style={{ backgroundColor: sample.color }}
           >
             {sample.text}

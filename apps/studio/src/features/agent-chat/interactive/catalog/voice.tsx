@@ -1,15 +1,15 @@
 import { createComponentImplementation } from "@a2ui/react";
 import { components } from "@bestgen/interactive-chat/catalog";
 import { voiceIdentity } from "@bestgen/interactive-chat/voice";
-import { Pause, Volume2 } from "lucide-react";
+import { Pause, Play, AudioLines } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { ActionButton } from "@/shared/ui/action-button";
 import { SurfaceInteraction } from "../surface/surface-interaction";
 
 const badgeTones = {
   neutral: "border-edge bg-raised text-ink",
-  success: "border-edge bg-raised text-success",
-  warning: "border-edge bg-raised text-subtle",
+  success: "border-success/30 bg-success/10 text-success",
+  warning: "border-amber-500/30 bg-amber-500/10 text-ink",
 };
 
 function VoiceAudio({ title, url }: { title: string; url: string }) {
@@ -34,7 +34,7 @@ function VoiceAudio({ title, url }: { title: string; url: string }) {
     });
   };
   const label = playing ? "Пауза" : "Послушать";
-  const Icon = playing ? Pause : Volume2;
+  const Icon = playing ? Pause : Play;
   return (
     <>
       <audio
@@ -48,13 +48,13 @@ function VoiceAudio({ title, url }: { title: string; url: string }) {
         onError={() => onVoiceError?.(url)}
       />
       <ActionButton
-        intent="quiet"
+        intent={playing ? "primary" : "secondary"}
         aria-label={`${label} ${title}`}
-        className="w-fit"
+        title={label}
+        className="size-9 shrink-0 rounded-full! px-0!"
         onClick={toggle}
       >
         <Icon size={16} aria-hidden="true" />
-        {label}
       </ActionButton>
     </>
   );
@@ -63,8 +63,19 @@ function VoiceAudio({ title, url }: { title: string; url: string }) {
 export const voiceImplementations = {
   Badge: createComponentImplementation(components.Badge, ({ props }) => (
     <span
-      className={`inline-block max-w-full rounded-full border px-2 py-0.5 text-xs font-medium ${badgeTones[props.tone ?? "neutral"]}`}
+      className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] leading-4 font-semibold ${badgeTones[props.tone ?? "neutral"]}`}
     >
+      <span
+        aria-hidden="true"
+        className={
+          "size-1.5 shrink-0 rounded-full " +
+          (props.tone === "warning"
+            ? "bg-amber-500"
+            : props.tone === "success"
+              ? "bg-success"
+              : "bg-subtle")
+        }
+      />
       {props.label}
     </span>
   )),
@@ -72,9 +83,10 @@ export const voiceImplementations = {
     const { voices } = useContext(SurfaceInteraction);
     const url = voices?.get(props.sample)?.url;
     return (
-      <figure className="grid min-w-0 gap-1 rounded-lg border border-edge bg-canvas p-2.5">
-        <figcaption className="min-w-0 wrap-anywhere">
-          <p className="font-semibold">{props.title}</p>
+      <figure className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-edge bg-canvas p-3">
+        <AudioLines size={22} className={url ? "text-focus" : "text-subtle"} aria-hidden="true" />
+        <figcaption className="min-w-0 flex-1 basis-28 wrap-anywhere">
+          <p className="text-[13px] font-semibold">{props.title}</p>
           <p className="text-xs text-subtle">{voiceIdentity(props)}</p>
         </figcaption>
         {url ? (

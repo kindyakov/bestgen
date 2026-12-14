@@ -34,17 +34,20 @@ export function MovementPreview({
   }, [direction, duration, playing, smooth]);
 
   return (
-    <figure className="min-w-0 overflow-hidden rounded-lg border border-edge bg-raised">
+    <figure className="min-w-0 overflow-hidden rounded-xl border border-edge bg-canvas">
       <div
         aria-label="Предпросмотр движения"
-        className="grid h-24 place-items-center overflow-hidden bg-panel"
+        className="grid h-28 place-items-center overflow-hidden bg-[radial-gradient(var(--bestgen-edge)_1px,transparent_1px)] bg-size-[14px_14px]"
       >
-        <span ref={marker} className="size-6 rounded-md border border-focus bg-focus/60 shadow" />
+        <span
+          ref={marker}
+          className="size-7 rounded-lg border border-focus bg-focus shadow-lg shadow-focus/20"
+        />
       </div>
-      <figcaption className="flex items-center justify-between gap-2 px-2.5 py-1 text-xs text-subtle">
+      <figcaption className="flex items-center justify-between gap-2 border-t border-edge px-3 py-1.5 text-xs font-medium text-subtle">
         <span>Пример движения для сцены {scene}</span>
         <ActionButton
-          className="size-8 min-h-8 shrink-0 px-0"
+          className="size-8 min-h-8! shrink-0 px-0!"
           intent="quiet"
           aria-label={playing ? "Остановить предпросмотр" : "Запустить предпросмотр"}
           onClick={() => setPlaying(!playing)}

@@ -1,6 +1,8 @@
 import { interactiveMediaKey } from "@bestgen/interactive-chat/message";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import { ExternalLink, ImageOff, Maximize2, X } from "lucide-react";
+import { Slider, SliderControl, SliderTrack, SliderThumb } from "@ui-sdk/react/slider";
+import { RangeControl } from "../surface/controls";
+import { ChevronsLeftRight, ExternalLink, ImageOff, Maximize2, X } from "lucide-react";
 import { type RefObject, useContext, useState } from "react";
 import { ActionButton } from "@/shared/ui/action-button";
 import { interactiveMediaUrl } from "./media-url";
@@ -39,7 +41,7 @@ export function StyleMedia({
   const [failed, setFailed] = useState<string>();
   if (!url || failed === url) return <MissingMedia title={title} />;
   return (
-    <figure className="min-w-0 overflow-hidden rounded-lg border border-edge bg-canvas">
+    <figure className="min-w-0 overflow-hidden rounded-xl border border-edge bg-canvas">
       {kind === "html" ? (
         <iframe
           src={url}
@@ -58,12 +60,12 @@ export function StyleMedia({
           onError={() => setFailed(url)}
         />
       )}
-      <figcaption className="flex min-w-0 items-center justify-between gap-2 px-2.5 py-1 text-xs">
+      <figcaption className="flex min-w-0 items-center justify-between gap-2 px-3 py-1.5 text-[13px]">
         <span className="min-w-0 wrap-anywhere font-medium">{title}</span>
         <ActionButton
           aria-label={`Открыть ${title}`}
           intent="quiet"
-          className="size-8 shrink-0 px-0"
+          className="size-8 min-h-8! shrink-0 px-0!"
           onClick={(event) => onView?.({ kind, title, url }, event.currentTarget)}
         >
           {kind === "html" ? (
@@ -95,30 +97,59 @@ export function StyleBeforeAfter({
   if (!beforeUrl || !afterUrl) return <MissingMedia title={label} />;
   return (
     <figure className="grid min-w-0 gap-2">
-      <figcaption className="font-medium">{label}</figcaption>
-      <div className="relative aspect-video max-h-60 overflow-hidden rounded-lg border border-edge bg-canvas">
-        <img src={afterUrl} alt="После" className="absolute inset-0 size-full object-cover" />
+      <figcaption className="text-[13px] font-semibold">{label}</figcaption>
+      <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-edge bg-canvas select-none">
+        <img
+          src={afterUrl}
+          alt="После"
+          draggable={false}
+          className="pointer-events-none absolute inset-0 size-full object-cover select-none"
+        />
         <img
           src={beforeUrl}
           alt="До"
-          className="absolute inset-0 size-full object-cover"
+          draggable={false}
+          className="pointer-events-none absolute inset-0 size-full object-cover select-none"
           style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
         />
-        <div
-          className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow"
-          style={{ left: `${split}%` }}
-        />
+        <Slider
+          min={0}
+          max={100}
+          step={1}
+          value={split}
+          onValueChange={onSplitChange}
+          className="absolute inset-0 size-full"
+        >
+          <SliderControl className="size-full! cursor-ew-resize touch-pan-y p-0!">
+            <SliderTrack className="relative size-full! rounded-none! bg-transparent!">
+              <SliderThumb
+                aria-label={label + " · Граница сравнения"}
+                className="group grid h-full! w-9! cursor-ew-resize place-items-center rounded-none! border-0! bg-transparent! shadow-none!"
+              >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-white shadow"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none relative grid size-8 place-items-center rounded-full bg-white text-black shadow-md group-hover:bg-action group-hover:text-on-action group-focus-within:outline-2 group-focus-within:outline-focus"
+                >
+                  <ChevronsLeftRight size={17} />
+                </span>
+              </SliderThumb>
+            </SliderTrack>
+          </SliderControl>
+        </Slider>
       </div>
       <div className="flex items-center gap-3 text-xs text-subtle">
         <span>После</span>
-        <input
-          type="range"
+        <RangeControl
+          label={label}
+          value={split}
           min={0}
           max={100}
-          aria-label={label}
-          value={split}
-          onChange={(event) => onSplitChange(event.currentTarget.valueAsNumber)}
-          className="h-7 min-w-0 flex-1 cursor-ew-resize accent-focus focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          step={1}
+          onChange={onSplitChange}
         />
         <span>До</span>
       </div>
@@ -150,7 +181,7 @@ export function StyleMediaDialog({
           <DialogClose
             data-close-mockup
             aria-label="Закрыть просмотр макета"
-            render={<ActionButton intent="quiet" className="size-8 shrink-0 px-0" />}
+            render={<ActionButton intent="quiet" className="size-8 min-h-8! shrink-0 px-0!" />}
           >
             <X size={17} aria-hidden="true" />
           </DialogClose>

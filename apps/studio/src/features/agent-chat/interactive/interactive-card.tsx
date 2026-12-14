@@ -162,6 +162,17 @@ export function InteractiveCard({
     );
   }, [nodes]);
 
+  const { error, setError, sending, focusStatus, cancelDelivery, closeCard } = useCardActions({
+    id,
+    surface,
+    replyKind: scenes ? "storyboard" : review ? "review" : motion ? "animation" : "choice",
+    canReply: !disabled && !readOnly && !blocked,
+    libraryFolder,
+    onReply,
+    onCancel,
+    onClose,
+  });
+
   useEffect(() => {
     const processor = new MessageProcessor([renderCatalog]);
     try {
@@ -215,7 +226,17 @@ export function InteractiveCard({
     return () => {
       processor.dispose();
     };
-  }, [draftKey, labels, message.messages, message.surfaceId, motion, review, readOnly, scenes]);
+  }, [
+    draftKey,
+    labels,
+    message.messages,
+    message.surfaceId,
+    motion,
+    review,
+    readOnly,
+    scenes,
+    setError,
+  ]);
 
   useEffect(() => {
     if (!surface || readOnly) return;
@@ -257,17 +278,6 @@ export function InteractiveCard({
     const subscriptions = fields.map((path) => dataModel.subscribe(path, remember));
     return () => subscriptions.forEach((subscription) => subscription.unsubscribe());
   }, [draftKey, motion, review, readOnly, scenes, surface]);
-
-  const { error, setError, sending, focusStatus, cancelDelivery, closeCard } = useCardActions({
-    id,
-    surface,
-    replyKind: scenes ? "storyboard" : review ? "review" : motion ? "animation" : "choice",
-    canReply: !disabled && !readOnly && !blocked,
-    libraryFolder,
-    onReply,
-    onCancel,
-    onClose,
-  });
 
   useEffect(() => {
     if (!readOnly) return;
@@ -407,7 +417,10 @@ export function InteractiveCard({
                   <DialogTrigger
                     aria-label="Развернуть интерактивное сообщение"
                     render={
-                      <ActionButton intent="quiet" className="ml-auto h-8 gap-1.5 px-2 text-xs" />
+                      <ActionButton
+                        intent="quiet"
+                        className="ml-auto min-h-8! w-fit! min-w-max gap-1.5 rounded-lg border-edge! bg-panel! px-2.5! text-xs! text-subtle!"
+                      />
                     }
                   >
                     <Maximize2 size={14} aria-hidden="true" /> Развернуть

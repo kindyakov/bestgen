@@ -1,241 +1,336 @@
 "use client";
-import { components } from "@bestgen/interactive-chat/catalog";
 import { readAnimationValues } from "@bestgen/interactive-chat/animation";
-import { animationExample } from "@bestgen/interactive-chat/examples/animation";
-import { reviewExample } from "@bestgen/interactive-chat/examples/review";
 import { reviewValues } from "@bestgen/interactive-chat/review";
-import {
-  surfaceComponents,
-  type InteractiveMessage,
-  type InteractiveRequest,
-} from "@bestgen/interactive-chat/message";
-import { readStoryboardValues, storyboardForm } from "@bestgen/interactive-chat/storyboard";
-import { useCallback, useEffect, useState } from "react";
+import type { InteractiveMessage, InteractiveRequest } from "@bestgen/interactive-chat/message";
+import { readStoryboardValues } from "@bestgen/interactive-chat/storyboard";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Blocks, Layers, Sun, Moon, Maximize, Minimize, Monitor } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { CatalogNav } from "./catalog-nav";
+import { ExpressEditor } from "./express-editor";
+import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/react/segmented-control";
+import { StudioSelect } from "@/shared/ui/studio-select";
+import { RangeControl } from "../interactive/surface/controls";
+import { ActionButton } from "@/shared/ui/action-button";
 import { InteractiveCard } from "../interactive/interactive-card";
-import { styleExample, styleResources } from "./style-example";
-import {
-  storyboardDemoScenes,
-  storyboardDemoResources,
-  storyboardStandExample,
-} from "./storyboard-example";
-import { voiceDemoAnswer, voiceDemoMedia, voiceExample } from "./voice-example";
-
-const resources = {
-  ...styleResources,
-  media: { ...styleResources.media, ...voiceDemoMedia },
-  storyboard: storyboardDemoResources,
-};
-
-const example = `<a2ui>
-surface("demo")
-$/choice = ""
-$/comment = ""
-root = Card(child=Column(children=[
-  Text(text="Выберите оформление", variant="heading"),
-  RadioGroup(label="Концепция", options=[
-    {label: "Атлас", value: "atlas"}, {label: "Карта", value: "map"}
-  ], value=$/choice),
-  TextArea(label="Пожелание", value=$/comment),
-  Button(label="Отправить", action=Event("submit", {choice: $/choice, comment: $/comment}, userMessage="Продолжи с выбранной концепцией."))
-]))
-</a2ui>`;
-
-// Add examples here as the catalog grows. Each example uses the same compiler
-// and renderer as an agent message; one example can cover several components.
-const examples: { name: string; components: string[]; source: string }[] = [
-  {
-    name: "Выбор оформления",
-    components: ["Column", "Card", "Text", "RadioGroup", "TextArea", "Button"],
-    source: example,
-  },
-  {
-    name: "Настройка анимации",
-    components: ["Row", "Slider", "NumberField", "Select", "Switch"],
-    source: animationExample,
-  },
-  {
-    name: "Выбор замечаний",
-    components: ["Accordion", "Checkbox", "Markdown", "Alert", "Divider"],
-    source: reviewExample,
-  },
-  styleExample,
-  voiceExample,
-  storyboardStandExample,
-];
+import { entries, names, type Name } from "./catalog";
+import { examples, resources, layouts, wrapLayout } from "./examples";
+import { voiceDemoAnswer } from "./voice-example";
+import { customize, type Changes } from "./properties";
+import { preview } from "./preview";
+import { Inspector } from "./inspector";
+import css from "./stand.module.css";
 
 export function InteractiveStand() {
-  const [source, setSource] = useState(example);
-  const [component, setComponent] = useState<keyof typeof components>("Card");
-  const [message, setMessage] = useState<InteractiveMessage>();
-  const [error, setError] = useState("");
-  const [reply, setReply] = useState<InteractiveRequest>();
+  const [name, setName] = useState<Name>("Card");
+  const [composition, setComposition] = useState(false);
+  const [search, setSearch] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">("dark");
-  const [width, setWidth] = useState(400);
+  const [width, setWidth] = useState(420);
   const [expanded, setExpanded] = useState(false);
-  const [state, setState] = useState<"active" | "disabled" | "answered">("active");
-  const compile = useCallback(async (value: string) => {
-    setError("");
-    try {
-      const result = await fetch("/api/bestgen/dev/interactive/compile", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source: value }),
-      });
-      const data = await result.json();
-      if (!result.ok) throw new Error(data.message || "Ошибка проверки");
-      setReply(undefined);
-      const surface: Pick<InteractiveMessage, "surfaceId" | "messages"> = data;
-      const scenes = storyboardForm(surfaceComponents(surface.messages))?.map((id, index) => ({
-        id,
-        position: index + 1,
-        name: Object.hasOwn(storyboardDemoScenes, id) ? "Заставка" : id,
-      }));
-      setMessage({ ...surface, scenes, session: { sessionId: "demo", conversation: 0 } });
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Ошибка проверки");
-    }
-  }, []);
+  const [state, setState] = useState("active");
+  const [editor, setEditor] = useState(false);
+  const [changes, setChanges] = useState<Changes>({});
+  const [draft, setDraft] = useState<string>();
+  const [custom, setCustom] = useState<string>();
+  const [revision, setRevision] = useState(0);
+  const [message, setMessage] = useState<InteractiveMessage>();
+  const [reply, setReply] = useState<InteractiveRequest>();
+  const respond = useCallback(async (value: InteractiveRequest) => setReply(value), []);
+  const [error, setError] = useState("");
+  const expandButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const item = examples.find((e) => e.components.includes(name))!;
+  const [, Icon, description] = entries[name];
+  const layout = composition ? undefined : layouts[name];
+  const source = composition ? item.source : customize(layout ?? item.source, name, changes);
+  const expression = custom ?? source;
+  const fragment = layout && !expression.trimStart().startsWith("<a2ui>");
+  const compiled = fragment ? wrapLayout(name, expression) : expression;
+  const isolated = composition || (custom !== undefined && !fragment) ? undefined : name;
+  function reset() {
+    setDraft(undefined);
+    setCustom(undefined);
+    setChanges({});
+    setReply(undefined);
+    setRevision((n) => n + 1);
+  }
+  function select(next: Name, full = false) {
+    setName(next);
+    setComposition(full);
+    setState("active");
+    reset();
+  }
   useEffect(() => {
-    void compile(example);
-  }, [compile]);
-  const respond = useCallback(async (value: InteractiveRequest) => {
-    setReply(value);
-  }, []);
-  const initialData = message?.messages.find((wire) => "updateDataModel" in wire)?.updateDataModel
-    .value;
-  const storyboard = readStoryboardValues(initialData);
+    const controller = new AbortController();
+    setMessage(undefined);
+    setReply(undefined);
+    setError("");
+    async function run() {
+      try {
+        const result = await fetch("/api/bestgen/dev/interactive/compile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ source: compiled }),
+          signal: controller.signal,
+        });
+        const data = await result.json();
+        if (!result.ok) throw new Error(data.message || "Ошибка проверки");
+        if (!controller.signal.aborted) setMessage(preview(data, isolated));
+      } catch (e) {
+        if (!controller.signal.aborted)
+          setError(e instanceof Error ? e.message : "Ошибка проверки");
+      }
+    }
+    const timer = setTimeout(run, 60);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [compiled, isolated, revision]);
+  useEffect(() => {
+    if (expanded) closeButton.current?.focus();
+  }, [expanded]);
+  function close() {
+    setExpanded(false);
+    requestAnimationFrame(() => expandButton.current?.focus());
+  }
+  const initial = message?.messages.find((m) => "updateDataModel" in m)?.updateDataModel.value;
+  const storyboard = readStoryboardValues(initial);
   const answered =
     reply?.values ??
     (storyboard && { ...storyboard, comment: "Пример замечания" }) ??
-    readAnimationValues(initialData) ??
-    reviewValues.safeParse(initialData).data ??
+    readAnimationValues(initial) ??
+    reviewValues.safeParse(initial).data ??
     (message?.surfaceId === "demo_voices"
       ? voiceDemoAnswer
       : { choice: "atlas", comment: "Пример ответа" });
+  const input = draft ?? source;
   return (
-    <main data-theme={theme} data-stand-theme={theme} className="min-h-screen bg-base p-6 text-ink">
-      <h1 className="text-xl font-semibold">Стенд A2UI</h1>
-      <p>Демонстрационные данные не меняют проект и не требуют вызова модели.</p>
-      <div className="my-4 flex flex-wrap gap-3">
-        <button aria-label="Светлая тема стенда" onClick={() => setTheme("light")}>
-          Светлая тема
-        </button>
-        <button onClick={() => setTheme("dark")}>Тёмная тема</button>
-        <label>
-          Ширина{" "}
-          <input
-            aria-label="Ширина предпросмотра"
-            type="range"
-            min="280"
-            max="1200"
-            value={width}
-            onChange={(e) => setWidth(Number(e.target.value))}
-          />{" "}
-          {width}px
-        </label>
-        <button aria-label="Большой диалог" onClick={() => setExpanded(!expanded)}>
-          {expanded ? "Закрыть диалог" : "Большой диалог"}
-        </button>
-      </div>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="grid content-start gap-3">
-          <label>
-            Компонент каталога{" "}
-            <select
-              value={component}
-              onChange={(e) => setComponent(e.target.value as keyof typeof components)}
-            >
-              {Object.keys(components).map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-          </label>
-          <p>Свойства: {Object.keys(components[component].schema.shape).join(", ")}</p>
+    <main
+      className={css.stand}
+      data-theme={theme}
+      data-stand-theme={theme}
+      data-expanded={expanded}
+      onKeyDown={(e) => {
+        if (expanded && e.key === "Escape" && !e.defaultPrevented) close();
+      }}
+    >
+      <header className={css.header} inert={expanded}>
+        <div className={css.brand}>
+          <img src="/bestgen-wordmark.png" className="studio-wordmark" alt="Bestgen" />
+          <strong>A2UI</strong>
+        </div>
+        <SegmentedControl
+          aria-label="Раздел каталога"
+          className={css.tabs}
+          value={composition ? "compositions" : "components"}
+          onValueChange={(v) => {
+            if (v) {
+              select(name, v === "compositions");
+              setSearch("");
+            }
+          }}
+        >
+          <SegmentedControlItem value="components" data-mode="components">
+            <Blocks size={16} />
+            Компоненты
+          </SegmentedControlItem>
+          <SegmentedControlItem value="compositions" data-mode="compositions">
+            <Layers size={16} />
+            Композиции
+          </SegmentedControlItem>
+        </SegmentedControl>
+        <div className={css.tools}>
+          <SegmentedControl
+            className={css.segment}
+            aria-label="Тема"
+            value={theme}
+            onValueChange={(v) => {
+              if (v) setTheme(v);
+            }}
+          >
+            {(["light", "dark"] as const).map((t) => (
+              <SegmentedControlItem
+                key={t}
+                value={t}
+                aria-label={t === "light" ? "Светлая тема стенда" : "Тёмная тема стенда"}
+                title={t === "light" ? "Светлая тема" : "Тёмная тема"}
+              >
+                {t === "light" ? <Sun size={16} /> : <Moon size={16} />}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+          <Button
+            className={css.tool}
+            ref={expandButton}
+            aria-label="Большой диалог"
+            title="На весь экран"
+            onClick={() => setExpanded(true)}
+          >
+            <Maximize size={17} />
+          </Button>
+        </div>
+      </header>
+      <CatalogNav
+        name={name}
+        composition={composition}
+        search={search}
+        setSearch={setSearch}
+        expanded={expanded}
+        select={select}
+      />
+      <section className={css.workspace}>
+        <div className={css.intro} inert={expanded}>
+          <span>
+            <Icon size={22} />
+          </span>
           <div>
-            Примеры:{" "}
-            {examples
-              .filter((item) => item.components.includes(component))
-              .map((item) => (
-                <button
-                  key={item.name}
-                  data-stand-example={item.name}
-                  onClick={() => {
-                    setSource(item.source);
-                    void compile(item.source);
-                  }}
-                >
-                  {item.name}
-                </button>
-              ))}
+            <h1>{composition ? item.name : name}</h1>
+            <p>
+              {composition ? "Пример сообщения в чате. Ответ остаётся на стенде." : description}
+            </p>
           </div>
-          <label>
-            Состояние{" "}
-            <select value={state} onChange={(e) => setState(e.target.value as typeof state)}>
-              <option value="active">Активное</option>
-              <option value="disabled">Недоступное</option>
-              <option value="answered">Ответ отправлен</option>
-            </select>
-          </label>
-          <label htmlFor="source">Пример A2UI Express</label>
-          <textarea
-            id="source"
-            aria-label="Описание A2UI"
-            className="min-h-96 w-full rounded border p-3 font-mono text-sm"
-            value={source}
-            onChange={(e) => setSource(e.target.value)}
+        </div>
+        <div className={css.bar} inert={expanded}>
+          <div className={css.row}>
+            <Monitor size={16} />
+            <RangeControl
+              label="Ширина предпросмотра"
+              min={280}
+              max={1200}
+              step={10}
+              value={width}
+              onChange={setWidth}
+            />
+            <output>{width} px</output>
+          </div>
+          <StudioSelect
+            label="Состояние"
+            value={state}
+            onChange={setState}
+            options={[
+              { value: "active", label: "Активное" },
+              { value: "disabled", label: "Недоступное" },
+              { value: "answered", label: "Ответ отправлен" },
+            ]}
           />
-          <div className="flex gap-4">
-            <button aria-label="Проверить описание" onClick={() => void compile(source)}>
-              Проверить и показать
-            </button>
-            <button
-              onClick={() => {
-                setSource(example);
-                void compile(example);
-              }}
-            >
-              Сбросить пример
-            </button>
-          </div>
-          {error && (
-            <pre role="alert" className="whitespace-pre-wrap text-danger">
-              {error}
-            </pre>
-          )}
-          {reply && (
-            <pre role="status" className="whitespace-pre-wrap">
-              {JSON.stringify(reply, null, 2)}
-            </pre>
-          )}
-        </section>
+        </div>
         <section
+          className={css.canvas}
           role={expanded ? "dialog" : undefined}
           aria-modal={expanded || undefined}
-          aria-label={expanded ? "Большой предпросмотр" : undefined}
-          className={
-            expanded
-              ? "fixed inset-4 z-50 overflow-auto rounded-xl border bg-panel p-6 shadow-xl"
-              : "min-w-0"
-          }
+          aria-label={expanded ? "Большой предпросмотр" : "Предпросмотр"}
         >
-          {expanded && <button onClick={() => setExpanded(false)}>Закрыть диалог</button>}
+          {expanded && (
+            <Button className={css.exit} ref={closeButton} onClick={close}>
+              <Minimize size={16} />
+              Свернуть
+            </Button>
+          )}
           <div
             key="preview"
-            style={{ maxWidth: expanded ? "100%" : width }}
-            className="min-w-0 rounded-xl border bg-panel p-4"
+            className={css.frame}
+            style={{ width: expanded ? "100%" : width }}
+            data-preview={isolated ?? "composition"}
           >
-            {message && (
+            {error ? (
+              <p role="alert" className="text-danger wrap-anywhere">
+                {error}
+              </p>
+            ) : message ? (
               <InteractiveCard
                 id="demo"
-                message={state === "answered" ? { ...message, response: answered } : message}
+                message={
+                  state === "answered"
+                    ? {
+                        ...message,
+                        response: answered,
+                        responseAction: name === "ApplyStyle" ? "apply_style" : undefined,
+                      }
+                    : message
+                }
                 disabled={state === "disabled"}
                 onReply={respond}
                 resources={resources}
                 variantName="Пример на стенде"
               />
+            ) : (
+              <span role="status">Загрузка…</span>
+            )}
+            {reply && (
+              <pre role="status" className={css.result}>
+                {JSON.stringify(reply, null, 2)}
+              </pre>
             )}
           </div>
         </section>
+        <ExpressEditor
+          input={input}
+          layout={!!layout}
+          expanded={expanded}
+          editor={editor}
+          setEditor={setEditor}
+          setDraft={setDraft}
+          reset={reset}
+          apply={() => {
+            setCustom(input);
+            setRevision((n) => n + 1);
+          }}
+        />
+      </section>
+      <div className={css.side} inert={expanded}>
+        {composition ? (
+          <>
+            <div className={css.sectionTitle}>
+              <Blocks size={16} />В карточке
+            </div>
+            <div className={css.list}>
+              {names
+                .filter(
+                  (n) =>
+                    message &&
+                    message.messages.some(
+                      (m) =>
+                        "createSurface" in m &&
+                        m.createSurface.components?.some((c) => c.component === n),
+                    ),
+                )
+                .map((n) => {
+                  const Glyph = entries[n][1];
+                  return (
+                    <Button
+                      key={n}
+                      onClick={() => {
+                        select(n);
+                        setSearch("");
+                      }}
+                    >
+                      <Glyph size={16} />
+                      {n}
+                    </Button>
+                  );
+                })}
+            </div>
+          </>
+        ) : custom !== undefined || draft !== undefined ? (
+          <div className={css.fields}>
+            <p>В редакторе свой код. Сбросьте его, чтобы вернуться к свойствам компонента.</p>
+            <ActionButton onClick={reset}>Вернуться к {name}</ActionButton>
+          </div>
+        ) : (
+          <Inspector
+            name={name}
+            changes={changes}
+            change={setChanges}
+            reset={reset}
+            showExample={() => {
+              select(name, true);
+              setSearch("");
+            }}
+            openCode={() => setEditor(true)}
+          />
+        )}
       </div>
     </main>
   );

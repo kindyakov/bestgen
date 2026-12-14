@@ -13,7 +13,7 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
       await page.goto(process.env.BESTGEN_TEST_STUDIO_URL + "/dev/interactive", {
         waitUntil: "networkidle2",
       });
-      await page.waitForSelector('[aria-label="Интерактивное сообщение"] [role="radio"]');
+      await page.waitForSelector("[data-preview=Card] [data-surface-id]");
       const source = `<a2ui>
 surface("appearance")
 $/choice = ""
@@ -25,6 +25,18 @@ root = Card(color="#123456", padding="large", size="small", radius="none", child
   Button(label="Отправить", color="#FFEEDD", radius="large", size="large", final=false, action=Event("reply", {choice: $/choice, comment: $/comment}, userMessage="Продолжи."))
 ]))
 </a2ui>`;
+      await page.click("[data-editor-toggle]");
+      await page.waitForSelector("#source");
+      await page.waitForFunction(() => {
+        const panel = document.querySelector('[data-slot="collapsible-panel"]');
+        return panel && panel.clientHeight > 0 && !panel.getAnimations().length;
+      });
+      expect(
+        await page.$eval(
+          '[aria-label="Проверить описание"]',
+          (button) => button.scrollWidth <= button.clientWidth + 1,
+        ),
+      ).toBe(true);
       await page.$eval(
         "#source",
         (input, value) => {
@@ -84,6 +96,17 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
     try {
       const page = await browser.newPage();
       await page.goto(origin + "/dev/interactive", { waitUntil: "networkidle2" });
+      await page.waitForSelector("[data-preview=Card] h3");
+      await page.click("[data-component=Column]");
+      await page.waitForSelector("[data-preview=Column] [data-surface-id] p");
+      expect(
+        await page.$$eval("[data-preview=Column] p", (nodes) => nodes.map((n) => n.textContent)),
+      ).toEqual([
+        "01   Подготовить сценарий",
+        "02   Выбрать голос диктора",
+        "03   Собрать видеоряд",
+      ]);
+      await page.click('[data-mode="compositions"]');
       await page.waitForSelector(
         '[aria-label="\u0418\u043d\u0442\u0435\u0440\u0430\u043a\u0442\u0438\u0432\u043d\u043e\u0435 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435"] [role="radio"]',
       );
@@ -101,7 +124,7 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
           (input) => (input as HTMLTextAreaElement).value,
         ),
       ).toBe("Demo comment");
-      await page.locator('[role="dialog"] button').click();
+      await page.click('[role="dialog"] > button');
       await page.click(
         '[aria-label="\u0418\u043d\u0442\u0435\u0440\u0430\u043a\u0442\u0438\u0432\u043d\u043e\u0435 \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435"] button[data-slot="button"]',
       );
@@ -112,30 +135,22 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
       expect(
         await page.$eval("[data-stand-theme]", (el) => el.getAttribute("data-stand-theme")),
       ).toBe("light");
-      for (const component of [
-        "Grid",
-        "Image",
-        "HtmlPreview",
-        "AssetPicker",
-        "ColorPicker",
-        "BeforeAfter",
-      ]) {
-        await page.select("select", component);
-        await page.waitForSelector('button[data-stand-example="Сравнение трёх концепций"]', {
-          timeout: 3000,
-        });
-      }
+      await page.click("[data-mode=components]");
+      await page.click('[data-component="HtmlPreview"]');
+      await page.waitForSelector('[data-preview="HtmlPreview"] iframe[title="Атлас"]');
+      expect(await page.$('[data-preview] [role="radio"]')).toBeNull();
+      await page.focus("#prop-title");
+      await page.keyboard.press("End");
+      await page.keyboard.type(" 2");
+      await page.waitForSelector('iframe[title="Атлас 2"]');
+      await page.click('[data-mode="compositions"]');
       await page.click('button[data-stand-example="Сравнение трёх концепций"]');
       await page.waitForSelector('iframe[title="Атлас"][sandbox=""]', { timeout: 5000 });
-      await page.waitForSelector('select[aria-label="Изображение"]', { timeout: 3000 });
+      await page.waitForSelector('[role="combobox"][aria-label="Изображение"]', { timeout: 3000 });
       await page.waitForSelector('input[aria-label="Акцент, HEX"]', { timeout: 3000 });
       await page.waitForSelector('input[type="range"][aria-label="Сравнение титров"]', {
         timeout: 3000,
       });
-      for (const component of ["Audio", "Badge", "IconButton"]) {
-        await page.select("select", component);
-        await page.waitForSelector('button[data-stand-example="Прослушивание и выбор голоса"]');
-      }
       await page.click('button[data-stand-example="Прослушивание и выбор голоса"]');
       await page.waitForSelector('button[aria-label="Послушать Низкий тон"]');
       await page.click('button[aria-label="Послушать Низкий тон"]');
@@ -146,12 +161,6 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
       await page.waitForSelector(
         '[data-surface-id="demo_voices"] button[aria-label="Отправить голос"]',
       );
-      for (const component of ["Tabs", "ScenePreview", "Video", "TextField", "Icon", "Progress"]) {
-        await page.select("select", component);
-        await page.waitForSelector('button[data-stand-example="Замечание к сцене"]', {
-          timeout: 3000,
-        });
-      }
       await page.click('button[data-stand-example="Замечание к сцене"]');
       const storyboard = '[data-surface-id="storyboard"]';
       await page.waitForSelector(`${storyboard} [aria-valuenow="67"]`);
@@ -167,6 +176,18 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
         {},
         storyboard,
       );
+      await page.click("[data-editor-toggle]");
+      await page.waitForSelector("#source");
+      await page.waitForFunction(() => {
+        const panel = document.querySelector('[data-slot="collapsible-panel"]');
+        return panel && panel.clientHeight > 0 && !panel.getAnimations().length;
+      });
+      expect(
+        await page.$eval(
+          '[aria-label="Проверить описание"]',
+          (button) => button.scrollWidth <= button.clientWidth + 1,
+        ),
+      ).toBe(true);
       const editor = await page.$(
         'textarea[aria-label="\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 A2UI"]',
       );
@@ -181,6 +202,77 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
         'button[aria-label="\u041f\u0440\u043e\u0432\u0435\u0440\u0438\u0442\u044c \u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0435"]',
       );
       await page.waitForSelector('[role="alert"]');
+    } finally {
+      await browser.close();
+    }
+  },
+  30000,
+);
+
+test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BROWSER)(
+  "dragging the comparison line updates the keyboard slider and the editor stays in the viewport",
+  async () => {
+    const browser = await puppeteer.launch({
+      executablePath: process.env.BESTGEN_TEST_BROWSER,
+      headless: true,
+    });
+    try {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 1366, height: 800 });
+      await page.goto(process.env.BESTGEN_TEST_STUDIO_URL + "/dev/interactive", {
+        waitUntil: "networkidle2",
+      });
+      await page.click("[data-component=BeforeAfter]");
+      const image = await page.waitForSelector("[data-preview=BeforeAfter] figure img");
+      const box = await image?.boundingBox();
+      if (!box) throw new Error("Missing comparison image");
+      expect(
+        await page.$$eval("[data-preview] img", (list) =>
+          list.every(
+            (img) =>
+              getComputedStyle(img).pointerEvents === "none" &&
+              getComputedStyle(img).userSelect === "none" &&
+              !img.draggable,
+          ),
+        ),
+      ).toBe(true);
+      const y = box.y + box.height * 0.25;
+      await page.mouse.move(box.x + box.width / 2, y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.72, y, { steps: 8 });
+      await page.mouse.up();
+      const range = '[data-preview] input[type="range"][aria-label="Сравнение титров"]';
+      await page.waitForFunction(
+        (selector) => Number(document.querySelector<HTMLInputElement>(selector)?.value) > 70,
+        {},
+        range,
+      );
+      await page.focus(range);
+      await page.keyboard.press("ArrowLeft");
+      await page.waitForFunction(() => {
+        const sliders = Array.from(
+          document.querySelectorAll<HTMLInputElement>('[data-preview] input[type="range"]'),
+        );
+        return (
+          sliders.length === 2 &&
+          sliders[0]?.value === sliders[1]?.value &&
+          Number(sliders[0]?.value) < 72
+        );
+      });
+      await page.click("[data-editor-toggle]");
+      await page.waitForSelector("#source");
+      await page.setViewport({ width: 1200, height: 670 });
+      await page.focus("#source");
+      await page.keyboard.down("Control");
+      await page.keyboard.press("End");
+      await page.keyboard.up("Control");
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      expect(
+        await page.$eval(
+          "main",
+          (el) => el.getBoundingClientRect().bottom === window.innerHeight && window.scrollY === 0,
+        ),
+      ).toBe(true);
     } finally {
       await browser.close();
     }

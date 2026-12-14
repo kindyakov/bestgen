@@ -6,22 +6,22 @@ import {
   smoothPath,
   type AnimationValues,
 } from "@bestgen/interactive-chat/animation";
-import { Input } from "@ui-sdk/react/input";
 import {
-  Slider,
-  SliderControl,
-  SliderIndicator,
-  SliderThumb,
-  SliderTrack,
-} from "@ui-sdk/react/slider";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { useContext, useState } from "react";
+  NumberInput,
+  NumberInputGroup,
+  NumberInputControl,
+  NumberInputIncrement,
+  NumberInputDecrement,
+} from "@ui-sdk/react/number-input";
+import { Minus, Plus } from "lucide-react";
+import { useContext } from "react";
+import { RangeControl, ToggleControl, fieldLabel } from "../surface/controls";
 import { StudioSelect } from "@/shared/ui/studio-select";
 import { MovementPreview } from "../media/movement-preview";
 import { useAnimationValues } from "../surface/form-values";
 import { SurfaceInteraction } from "../surface/surface-interaction";
 
-const fieldClass = "grid min-w-0 content-start gap-1.5 text-xs font-medium text-subtle";
+const fieldClass = "grid min-w-0 content-start gap-1.5 " + fieldLabel;
 
 export const animationImplementations = {
   Row: createComponentImplementation(animationFields.Row, ({ props, context, buildChild }) => {
@@ -29,9 +29,9 @@ export const animationImplementations = {
     return (
       <div className="grid min-w-0 gap-3">
         {props.motionScene && values && <MovementPreview scene={props.motionScene} {...values} />}
-        <div className="flex min-w-0 flex-wrap gap-3">
+        <div className="flex min-w-0 flex-wrap gap-4">
           {props.children.map((child) => (
-            <div key={child} className="min-w-0 flex-1 basis-28">
+            <div key={child} className="min-w-0 flex-1 basis-32">
               {buildChild(child)}
             </div>
           ))}
@@ -49,24 +49,15 @@ export const animationImplementations = {
         {readOnly ? (
           <span className="text-ink">{value} с</span>
         ) : (
-          <Slider
+          <RangeControl
+            label={props.label}
             min={props.min}
             max={props.max}
             step={props.step}
             value={value}
-            onValueChange={(next) => model.set(durationPath, next)}
+            onChange={(next) => model.set(durationPath, next)}
             disabled={disabled}
-          >
-            <SliderControl className="flex h-9 items-center px-1.5">
-              <SliderTrack className="relative h-1.5 w-full rounded-full bg-control-hover">
-                <SliderIndicator className="h-full rounded-full bg-focus" />
-                <SliderThumb
-                  aria-label={props.label}
-                  className="grid size-4 rounded-full border border-focus bg-panel focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus"
-                />
-              </SliderTrack>
-            </SliderControl>
-          </Slider>
+          />
         )}
       </div>
     );
@@ -75,30 +66,43 @@ export const animationImplementations = {
     const { disabled, readOnly } = useContext(SurfaceInteraction);
     const model = context.dataContext.dataModel;
     const value = useSignalValue(model.getSignal<number>(durationPath)) ?? props.min;
-    const [draft, setDraft] = useState<string>();
+
     return (
       <div className={fieldClass}>
         <span>{props.label}</span>
         {readOnly ? (
           <span className="text-ink">{value}</span>
         ) : (
-          <Input
-            type="number"
-            aria-label={props.label}
+          <NumberInput
             min={props.min}
             max={props.max}
             step={props.step}
-            value={draft ?? String(value)}
+            value={value}
             disabled={disabled}
-            required
-            className="h-9 w-full min-w-0 rounded-md border border-edge bg-raised px-2.5 text-sm text-ink focus-visible:outline-2 focus-visible:outline-focus invalid:border-danger"
-            onChange={(event) => {
-              const { value, valueAsNumber, validity } = event.currentTarget;
-              setDraft(value);
-              if (validity.valid) model.set(durationPath, valueAsNumber);
+            onValueChange={(next, details) => {
+              if (next === null || next < props.min || next > props.max) details.cancel();
+              else model.set(durationPath, next);
             }}
-            onBlur={() => setDraft(undefined)}
-          />
+          >
+            <NumberInputGroup className="flex h-9 min-w-0 items-center rounded-lg border border-edge bg-canvas text-ink focus-within:border-focus">
+              <NumberInputDecrement
+                aria-label={"Уменьшить: " + props.label}
+                className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-subtle hover:bg-control-hover disabled:opacity-40"
+              >
+                <Minus size={14} />
+              </NumberInputDecrement>
+              <NumberInputControl
+                aria-label={props.label}
+                className="w-0 min-w-0 flex-1 border-0 bg-transparent p-0 text-center text-sm tabular-nums outline-none"
+              />
+              <NumberInputIncrement
+                aria-label={"Увеличить: " + props.label}
+                className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-subtle hover:bg-control-hover disabled:opacity-40"
+              >
+                <Plus size={14} />
+              </NumberInputIncrement>
+            </NumberInputGroup>
+          </NumberInput>
         )}
       </div>
     );
@@ -123,7 +127,7 @@ export const animationImplementations = {
             options={props.options}
             disabled={disabled}
             onChange={(next) => model.set(directionPath, next)}
-            className="w-fit"
+            className="w-full min-w-0 bg-canvas!"
           />
         )}
       </div>
@@ -134,20 +138,17 @@ export const animationImplementations = {
     const model = context.dataContext.dataModel;
     const value = useSignalValue(model.getSignal<boolean>(smoothPath)) ?? false;
     return (
-      <div className="flex min-w-0 items-center gap-2 text-sm">
+      <div className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-edge bg-canvas px-3 py-2 text-[13px] font-medium">
         <span>{props.label}</span>
         {readOnly ? (
           <span className="text-subtle">{value ? "Включено" : "Выключено"}</span>
         ) : (
-          <Switch
-            aria-label={props.label}
-            checked={value}
+          <ToggleControl
+            label={props.label}
+            value={value}
             disabled={disabled}
-            onCheckedChange={(next) => model.set(smoothPath, next)}
-            className="inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-subtle bg-raised p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus data-checked:border-focus data-checked:bg-focus/60"
-          >
-            <SwitchThumb className="size-4 rounded-full border border-subtle bg-panel data-checked:translate-x-5" />
-          </Switch>
+            onChange={(next) => model.set(smoothPath, next)}
+          />
         )}
       </div>
     );

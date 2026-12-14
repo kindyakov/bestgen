@@ -47,12 +47,14 @@ export async function checkChatAnimation(studio: Studio) {
         );
 
         const slider = `${surface} input[type="range"]`;
-        const number = `${surface} input[type="number"][aria-label="Длительность, с"]`;
+        const number = `${surface} input[aria-label="Длительность, с"]`;
         await page.waitForSelector(`${slider}:enabled`);
         await page.focus(slider);
         await page.keyboard.press("ArrowRight");
         await page.waitForFunction(
-          (selector) => document.querySelector<HTMLInputElement>(selector)?.valueAsNumber === 0.7,
+          (selector) =>
+            Number(document.querySelector<HTMLInputElement>(selector)?.value.replace(",", ".")) ===
+            0.7,
           {},
           number,
         );

@@ -123,7 +123,7 @@ export async function checkStyleComparison(studio: Studio) {
           await page.$$eval(radio, (options) => options[1]?.getAttribute("aria-checked")),
           "true",
         );
-        await page.focus(`${modal} textarea`);
+        await page.focus(`${modal} textarea[rows="2"]`);
         await page.keyboard.type("Больше воздуха.");
         await page.focus(`${modal} input[aria-label="Акцент, HEX"]`);
         await page.keyboard.down("Control");
@@ -131,11 +131,18 @@ export async function checkStyleComparison(studio: Studio) {
         await page.keyboard.up("Control");
         await page.keyboard.type("#4a80ff");
         await page.keyboard.press("Enter");
-        const material = `${modal} select[aria-label="Изображение"]`;
-        await page.waitForSelector(`${material} option[value="p:assets/reference.webp"]`);
-        assert.deepEqual(await page.select(material, "p:assets/reference.webp"), [
-          "p:assets/reference.webp",
-        ]);
+        const material = `${modal} [role="combobox"][aria-label="Изображение"]`;
+        await page.$eval(material, (el) => el.scrollIntoView({ block: "center" }));
+        await page.locator(material).click();
+
+        await page.waitForSelector(material + "[aria-expanded=true]", { timeout: 3000 });
+        await page
+          .locator(() =>
+            Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((item) =>
+              item.textContent?.includes("assets/reference.webp"),
+            )!,
+          )
+          .click();
         await page.waitForSelector(`${modal} img[src^="blob:"]`, { visible: true });
         assert.match(
           await page.$eval(modal, (dialog) => dialog.textContent ?? ""),
@@ -158,7 +165,7 @@ export async function checkStyleComparison(studio: Studio) {
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
         await page.waitForFunction(
           (selector) =>
-            document.querySelector<HTMLTextAreaElement>(`${selector} textarea`)?.value ===
+            document.querySelector<HTMLTextAreaElement>(`${selector} textarea[rows="2"]`)?.value ===
             "Больше воздуха.",
           {},
           surface,
@@ -171,10 +178,9 @@ export async function checkStyleComparison(studio: Studio) {
         );
         await page.waitForFunction(
           (selector) =>
-            document.querySelector<HTMLSelectElement>(selector)?.value ===
-            "p:assets/reference.webp",
+            document.querySelector(selector)?.textContent?.includes("assets/reference.webp"),
           {},
-          `${surface} select[aria-label="Изображение"]`,
+          `${surface} [role="combobox"][aria-label="Изображение"]`,
         );
         await page.locator('[aria-label="Развернуть чат"]').click();
         const request = page.waitForResponse(

@@ -8,7 +8,7 @@ import {
 import { storyboardReplyText, storyboardSceneLabel } from "@bestgen/interactive-chat/storyboard";
 import { choiceReplyText } from "@bestgen/interactive-chat/message";
 import { voiceReplyText } from "@bestgen/interactive-chat/voice";
-import { ArrowRight, Check, Send } from "lucide-react";
+import { MessageSquareText, ArrowRight, Check, Send } from "lucide-react";
 import { useContext, useId } from "react";
 import { ActionButton } from "@/shared/ui/action-button";
 import { useAnimationValues, useChoiceValues, useStoryboardValues } from "../surface/form-values";
@@ -95,14 +95,19 @@ export function ReplyButton({
   const Icon = icon && icons[icon];
   if (readOnly && responseAction === applyStyleAction) return null;
   return (
-    <div className="grid min-w-0 gap-2.5 border-t border-edge pt-3">
-      <div id={previewId} className="min-w-0 text-xs leading-5 text-subtle">
-        <p className="font-semibold text-ink">Поручение для Codex</p>
+    <div className="grid min-w-0 justify-items-start gap-3 border-t border-edge pt-3.5">
+      <div id={previewId} className="grid min-w-0 gap-1 text-[13px] leading-5 text-subtle">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+          <MessageSquareText size={14} className="text-focus" aria-hidden="true" />
+          Поручение для Codex
+        </p>
         <p className="wrap-anywhere whitespace-pre-wrap">{text}</p>
       </div>
       {!readOnly && (
         <ActionButton
-          className="w-fit max-w-full wrap-anywhere whitespace-normal"
+          className={
+            Icon ? "size-9 shrink-0 px-0!" : "w-fit max-w-full wrap-anywhere whitespace-normal!"
+          }
           intent="primary"
           style={buttonStyle(appearance)}
           aria-label={icon ? buttonLabel : undefined}
@@ -120,7 +125,14 @@ export function ReplyButton({
             )
           }
         >
-          {Icon ? <Icon size={16} aria-hidden="true" /> : buttonLabel}
+          {Icon ? (
+            <Icon size={16} aria-hidden="true" />
+          ) : (
+            <>
+              <span className="min-w-0">{buttonLabel}</span>
+              <ArrowRight size={16} aria-hidden="true" className="shrink-0" />
+            </>
+          )}
         </ActionButton>
       )}
     </div>

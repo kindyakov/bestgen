@@ -4,10 +4,10 @@ import {
   assetPath,
   colorPath,
   components,
-  hexPattern,
 } from "@bestgen/interactive-chat/catalog";
 import { styleDocument } from "@bestgen/interactive-chat/message";
-import { ColorPicker, ColorPickerInput, ColorPickerSwatch } from "@ui-sdk/react/color-picker";
+import { ColorControl, fieldLabel } from "../surface/controls";
+import { StudioSelect } from "@/shared/ui/studio-select";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Paintbrush } from "lucide-react";
 import { useContext, useId } from "react";
@@ -18,7 +18,7 @@ import { SurfaceInteraction } from "../surface/surface-interaction";
 
 export const styleImplementations = {
   Grid: createComponentImplementation(components.Grid, ({ props, buildChild }) => (
-    <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3">
+    <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3">
       {props.children.map((child) => (
         <div key={child} className="min-w-0">
           {buildChild(child)}
@@ -50,26 +50,14 @@ export const styleImplementations = {
     const value = useSignalValue(model.getSignal<string>(colorPath)) ?? "#000000";
     return (
       <Field className="grid min-w-0 gap-1.5">
-        <FieldLabel className="text-xs font-semibold text-subtle">{props.label}</FieldLabel>
-        <ColorPicker
-          aria-label={props.label}
+        <FieldLabel className={fieldLabel}>{props.label}</FieldLabel>
+        <ColorControl
+          label={props.label}
           value={value}
-          space="srgb"
-          format="hex"
           disabled={disabled}
           readOnly={readOnly}
-          onValueChange={(next, details) => {
-            if (hexPattern.test(next)) model.set(colorPath, next);
-            else details.cancel();
-          }}
-          className="flex w-fit items-center gap-2 rounded-md border border-edge bg-raised px-2 py-1"
-        >
-          <ColorPickerSwatch className="size-5 shrink-0 rounded border border-edge bg-(--color-picker-color)" />
-          <ColorPickerInput
-            aria-label={`${props.label}, HEX`}
-            className="w-24 rounded-sm bg-transparent px-1 py-1 font-mono text-sm uppercase focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-          />
-        </ColorPicker>
+          onChange={(next) => model.set(colorPath, next)}
+        />
       </Field>
     );
   }),
@@ -77,7 +65,7 @@ export const styleImplementations = {
     const { disabled, readOnly, assets, assetIssue, responseAssetLabel, selectedAssetImage } =
       useContext(SurfaceInteraction);
     const model = context.dataContext.dataModel;
-    const id = useId();
+
     const value = useSignalValue(model.getSignal<string>(assetPath)) ?? "";
     const options = [
       { value: "", label: "Без материала" },
@@ -88,32 +76,24 @@ export const styleImplementations = {
     ];
     return (
       <Field className="grid min-w-0 gap-1.5">
-        <FieldLabel htmlFor={id} className="text-xs font-semibold text-subtle">
-          {props.label}
-        </FieldLabel>
+        <FieldLabel className={fieldLabel}>{props.label}</FieldLabel>
         {readOnly ? (
           <p>{responseAssetLabel ?? "Без материала"}</p>
         ) : (
-          <select
-            id={id}
-            aria-label={props.label}
+          <StudioSelect
+            label={props.label}
+            options={options}
             value={value}
-            onChange={(event) => model.set(assetPath, event.currentTarget.value)}
+            onChange={(next) => model.set(assetPath, next)}
             disabled={disabled || assets === undefined}
-            className="min-h-9 w-full min-w-0 rounded-md border border-edge bg-raised px-3 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50"
-          >
-            {options.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            className="w-full min-w-0 bg-canvas! [&>span]:truncate"
+          />
         )}
         {selectedAssetImage && (
           <img
             alt={assets?.find((asset) => asset.value === value)?.label}
             src={selectedAssetImage}
-            className="max-h-32 w-full rounded-md bg-canvas object-contain"
+            className="max-h-36 w-full rounded-lg border border-edge bg-canvas object-contain"
           />
         )}
         {!readOnly && assets === undefined && !assetIssue && (
@@ -151,7 +131,7 @@ export const styleImplementations = {
     const target = `Заменяет документ «Стиль ролика» в варианте «${variantName}».`;
     const preview = label && style ? styleDocument(label, style, values, material) : "";
     return (
-      <div className="grid min-w-0 gap-2.5 rounded-lg border border-edge bg-raised p-3">
+      <div className="grid min-w-0 gap-3 rounded-xl border border-edge bg-canvas p-3.5">
         <div id={description} className="min-w-0 space-y-1 text-xs leading-5 text-subtle">
           <p className="flex items-center gap-2 font-semibold text-ink">
             <Paintbrush size={14} aria-hidden="true" />{" "}
@@ -174,7 +154,7 @@ export const styleImplementations = {
         </div>
         {!readOnly && (
           <ActionButton
-            className="w-fit max-w-full whitespace-normal"
+            className="w-full max-w-full gap-2 whitespace-normal!"
             aria-describedby={description}
             data-agent-confirm={target}
             disabled={
@@ -188,6 +168,7 @@ export const styleImplementations = {
               );
             }}
           >
+            <Paintbrush size={15} aria-hidden="true" />
             Применить стиль
           </ActionButton>
         )}

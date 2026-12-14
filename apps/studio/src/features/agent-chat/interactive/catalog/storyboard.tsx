@@ -6,6 +6,7 @@ import {
   storyboardComponents,
   storyboardSceneLabel,
 } from "@bestgen/interactive-chat/storyboard";
+import { textControl, fieldLabel } from "../surface/controls";
 import { Input } from "@ui-sdk/react/input";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Check, Clapperboard, Info, MessageSquare } from "lucide-react";
@@ -35,13 +36,16 @@ export const storyboardImplementations = {
             model.set(sceneIdPath, next);
           }}
         >
-          <TabsList aria-label={props.label} className="mb-2 flex gap-1 overflow-x-auto p-0.5">
+          <TabsList
+            aria-label={props.label}
+            className="mb-3 flex gap-1 overflow-x-auto rounded-lg border border-edge bg-canvas p-1"
+          >
             {scenes.map((scene) => (
               <TabsTab
                 key={scene.id}
                 value={scene.id}
                 disabled={scene.id !== sceneId && (disabled || readOnly)}
-                className="shrink-0 rounded-md px-2.5 py-1.5 text-xs text-subtle hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-focus data-selected:bg-raised data-selected:font-semibold data-selected:text-ink"
+                className="shrink-0 grow cursor-pointer rounded-md px-3 py-2 text-xs text-subtle hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-focus data-selected:bg-raised data-selected:font-semibold data-selected:text-focus"
               >
                 {storyboardSceneLabel(scene)}
               </TabsTab>
@@ -80,14 +84,15 @@ export const storyboardImplementations = {
     const model = context.dataContext.dataModel;
     const { sceneId, comment } = useStoryboardValues(model);
     return (
-      <label className="grid min-w-0 gap-1 text-xs font-semibold text-subtle">
+      <label className={"grid min-w-0 gap-1.5 " + fieldLabel}>
         {props.label}
         {readOnly ? (
           <span className="text-sm font-normal text-ink">{comment || "Без замечания"}</span>
         ) : (
           <Input
             aria-label={props.label}
-            className="w-full min-w-0 rounded-md border border-subtle bg-raised px-2.5 py-2 text-sm font-normal text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            className={textControl}
+            placeholder="Введите замечание…"
             maxLength={maxSceneCommentLength}
             value={comment}
             disabled={disabled}
@@ -115,7 +120,7 @@ export const storyboardImplementations = {
   Icon: createComponentImplementation(storyboardComponents.Icon, ({ props }) => {
     const Icon = icons[props.name];
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs text-subtle">
+      <span className="inline-flex items-center gap-2 text-[13px] font-medium text-subtle [&>svg]:text-focus">
         <Icon size={16} aria-hidden="true" />
         {props.label}
       </span>
@@ -136,11 +141,11 @@ function VariantVideo({ url, label }: { url?: string; label: string }) {
     );
   return (
     <figure className="grid min-w-0 gap-1.5">
-      <figcaption className="text-xs font-medium">{label}</figcaption>
+      <figcaption className="text-[13px] font-semibold">{label}</figcaption>
       {status === "loading" && <StoryboardProgress label="Загрузка видео…" />}
       <video
         aria-label={label}
-        className="max-h-60 w-full rounded-md bg-canvas"
+        className="max-h-72 w-full rounded-xl border border-edge bg-black"
         src={url}
         controls
         playsInline
