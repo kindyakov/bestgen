@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { dirname, join } from "node:path";
+import { realpath } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
 import type { HTTPRequest } from "puppeteer-core";
 import { api } from "../../../apps/server/src/api";
 import type { ChatState } from "../../../packages/workerdeck/src/chat";
@@ -46,9 +47,13 @@ export async function fixtureResponse(
   if (path === "/projects/open" && request.method() === "POST") {
     const body = await request.fetchPostData();
     const requested = JSON.parse(body ?? "{}").folder;
+    const root = await realpath(folder);
+    const target =
+      typeof requested === "string" ? await realpath(requested).catch(() => undefined) : undefined;
     assert.ok(
-      typeof requested === "string" &&
-        (requested === folder || dirname(requested) === join(folder, ".bestgen", "variants")),
+      target !== undefined &&
+        (relative(root, target) === "" ||
+          relative(join(root, ".bestgen", "variants"), dirname(target)) === ""),
       "Only the isolated fixture can be opened",
     );
     await gates?.open;

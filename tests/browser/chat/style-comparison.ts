@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import type { Page } from "puppeteer-core";
 import { chatFixture } from "../../../apps/server/test/agent-chat-fixture";
 import { publishCard } from "../../../apps/server/test/interactive-card-fixture";
 import {
@@ -7,6 +8,17 @@ import {
   writeStyleComparisonAssets,
 } from "../../../apps/server/test/style-comparison-fixture";
 import type { Studio } from "../fixtures/studio";
+
+async function openStudio(page: Page, origin: string) {
+  await page.goto(origin, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => {
+    const loader = document.querySelector("[data-studio-loading]");
+    return (
+      loader?.getAttribute("data-studio-loading") === "false" &&
+      Number(getComputedStyle(loader).opacity) < 0.02
+    );
+  });
+}
 
 export async function checkStyleComparison(studio: Studio) {
   const fixture = await chatFixture();
@@ -37,15 +49,7 @@ export async function checkStyleComparison(studio: Studio) {
     await studio.check(
       "Style comparison shares local choices between chat and dialog",
       async (page) => {
-        await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
-        await page.waitForFunction(() => {
-          const loader = document.querySelector("[data-studio-loading]");
-          return (
-            !loader ||
-            (loader.getAttribute("data-studio-loading") === "false" &&
-              Number(getComputedStyle(loader).opacity) < 0.02)
-          );
-        });
+        await openStudio(page, studio.origin);
         const key = `${surface} iframe[title="Атлас"]`;
         await page.waitForSelector(key, { visible: true });
         const originalDocument = await fixture.request(
@@ -162,7 +166,7 @@ export async function checkStyleComparison(studio: Studio) {
         await fixture.waitForIdle();
         await page.goto("about:blank");
         await fixture.restart();
-        await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
+        await openStudio(page, studio.origin);
         await page.waitForFunction(
           (selector) =>
             document.querySelector<HTMLTextAreaElement>(`${selector} textarea[rows="2"]`)?.value ===
@@ -203,7 +207,7 @@ export async function checkStyleComparison(studio: Studio) {
         await Bun.write(join(fixture.folder, "assets/atlas.html"), "<h1>Перезаписанный макет</h1>");
         await page.goto("about:blank");
         await fixture.restart();
-        await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
+        await openStudio(page, studio.origin);
         await page.waitForSelector(key, { visible: true });
         const restoredFrame = await (await page.$(key))?.contentFrame();
         assert.ok(restoredFrame);

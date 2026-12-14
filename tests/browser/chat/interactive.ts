@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { sep } from "node:path";
 import { chatFixture } from "../../../apps/server/test/agent-chat-fixture";
 import { interactiveCard, publishCard } from "../../../apps/server/test/interactive-card-fixture";
 import type { Studio } from "../fixtures/studio";
@@ -133,7 +134,8 @@ export async function checkChatInteractive(studio: Studio) {
         assert.equal(messagesSent, 1);
       },
       {
-        freshFolder: fixture.folder,
+        // The API returns a canonical path, which Studio uses on reload.
+        freshFolder: `${fixture.folder}${sep}.`,
         restoreFolder: true,
         chatForPath: async (path, request) => {
           if (!path.startsWith(chat)) return;
