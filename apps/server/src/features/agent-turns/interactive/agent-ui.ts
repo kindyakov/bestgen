@@ -7,14 +7,15 @@ import type { ChatState } from "@bestgen/workerdeck/chat";
 import { writeProjectFile } from "../../projects/project-files";
 import { captureInteractiveMedia } from "./media-snapshots";
 import { trackAppendedMessages, trackChangedMessages } from "../history/chat-history";
-import { compileSurface, interactiveHelp } from "./compile-surface";
+import { compileSurface } from "./compile-surface";
+import { uiAuthoringHelp, uiSkill } from "./authoring-help";
 import { closeInteractiveCard } from "./close-card";
 import { publishScript } from "./publish-script";
 import { listInteractiveVoiceSamples } from "./voice-samples";
 import { collectStoryboardScenes } from "./storyboard-scenes";
 
 const log = logger("agent-ui");
-const requestName = /^([a-f0-9-]{36})\.(request|close|samples)$/;
+const requestName = /^([a-f0-9-]{36})\.(request|close|samples|help)$/;
 
 export async function startAgentUi(
   workspace: string,
@@ -27,6 +28,7 @@ export async function startAgentUi(
   const directory = `.bestgen-ui-${turn}`;
   const folder = join(workspace, directory);
   const helper = `${directory}/publish.mjs`;
+  const skill = `${directory}/SKILL.md`;
   await mkdir(folder);
   const cleanup = () =>
     rm(folder, { recursive: true, force: true }).catch((error: unknown) => {
@@ -35,11 +37,7 @@ export async function startAgentUi(
   try {
     if (
       !(await writeProjectFile(workspace, helper, publishScript)) ||
-      !(await writeProjectFile(
-        workspace,
-        `${directory}/SKILL.md`,
-        `${interactiveHelp()}\n\nЧтобы закрыть карточку, вызовите bun "${helper}" close <surfaceId>.\n`,
-      ))
+      !(await writeProjectFile(workspace, skill, uiSkill(helper)))
     )
       throw new Error("Не удалось подготовить команду публикации сообщений.");
   } catch (error) {
@@ -55,6 +53,7 @@ export async function startAgentUi(
       throw new Error("Нужен обычный файл A2UI не больше 64 КиБ.");
     const source = await readFile(path, "utf8");
     controller.signal.throwIfAborted();
+    if (operation === "help") return { help: uiAuthoringHelp(source) };
     const entries = chat.messages.flatMap((entry, index) =>
       "role" in entry && entry.interactive ? [{ entry, index, card: entry.interactive }] : [],
     );
@@ -165,6 +164,7 @@ export async function startAgentUi(
   });
   return {
     helper,
+    skill,
     cancel: () => controller.abort(new Error("Запрос остановлен.")),
     async close() {
       controller.abort();

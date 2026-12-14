@@ -6,6 +6,8 @@
     "./animation": "./src/animation.ts",
     "./examples/animation": "./src/examples/animation.ts",
     "./examples/storyboard": "./src/examples/storyboard.ts",
+    "./examples/style": "./src/examples/style.ts",
+    "./examples/voice": "./src/examples/voice.ts",
     "./catalog": "./src/catalog.ts",
     "./storyboard": "./src/storyboard.ts",
     "./message": "./src/message.ts",

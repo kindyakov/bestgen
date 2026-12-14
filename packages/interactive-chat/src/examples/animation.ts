@@ -3,8 +3,7 @@ surface("scene_animation")
 $/duration = 0.6
 $/direction = "right"
 $/smooth = false
-root = Card(child=Column(children=[
-  Text(text="Анимация вступления", variant="heading"),
+root = PromptCard(title="Анимация вступления", children=[
   Row(motionScene="intro", children=[
     Slider(label="Длительность движения", min=0.2, max=2, step=0.1, value=$/duration),
     NumberField(label="Длительность, с", min=0.2, max=2, step=0.1, value=$/duration)
@@ -15,5 +14,5 @@ root = Card(child=Column(children=[
   ], value=$/direction),
   Switch(label="Плавный ход", value=$/smooth),
   Button(label="Передать настройки", action=Event("submit", {duration: $/duration, direction: $/direction, smooth: $/smooth}, userMessage="Продолжи с выбранной анимацией."))
-]))
+])
 </a2ui>`;

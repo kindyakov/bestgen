@@ -1,4 +1,4 @@
-import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, SkillGenerator } from "@a2ui/agent";
+import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, validatePayload } from "@a2ui/agent";
 import { MessageProcessor } from "@a2ui/web_core";
 import { animationBindings, animationForm } from "@bestgen/interactive-chat/animation";
 import {
@@ -9,75 +9,34 @@ import {
   interactiveButtons,
 } from "@bestgen/interactive-chat/catalog";
 import { reviewBindings, reviewForm } from "@bestgen/interactive-chat/review";
-import { storyboardExample } from "@bestgen/interactive-chat/examples/storyboard";
-import { animationExample } from "@bestgen/interactive-chat/examples/animation";
-import { reviewExample } from "@bestgen/interactive-chat/examples/review";
 import { surfaceComponents, type InteractiveMessage } from "@bestgen/interactive-chat/message";
-import { voiceSamplesIn } from "@bestgen/interactive-chat/voice";
-
 import {
   readStoryboardValues,
   storyboardBindings,
   storyboardForm,
 } from "@bestgen/interactive-chat/storyboard";
+import { voiceSamplesIn } from "@bestgen/interactive-chat/voice";
+import { authoringCatalog, expandMacros } from "./macros";
 
-const format = new ExpressFormatFactory({
+export const expressFormat = new ExpressFormatFactory({
   version: "1.0",
   allowedMessages: ["createSurface", "updateComponents", "updateDataModel"],
 });
-const generator = new A2uiGenerator([new CatalogConfig(catalog)]);
+const generator = new A2uiGenerator([new CatalogConfig(authoringCatalog)]);
 const capabilities = { "1.0": { supportedCatalogIds: [catalog.id] } };
-
-const example = `<a2ui>
-surface("design_choice")
-$/choice = ""
-$/comment = ""
-root = Card(child=Column(children=[
-  Text(text="Выберите оформление", variant="heading"),
-  RadioGroup(label="Концепция", options=[
-    {label: "Атлас", value: "atlas"},
-    {label: "Карта", value: "map"}
-  ], value=$/choice),
-  TextArea(label="Пожелание", value=$/comment),
-  Button(label="Отправить", action=Event("submit", {choice: $/choice, comment: $/comment}, userMessage="Продолжи с выбранной концепцией."))
-]))
-</a2ui>`;
-
-let help: string | undefined;
-export function interactiveHelp() {
-  return (help ??= [
-    "# bestgen-ui",
-    "Покажи интерактивную карточку, когда ответ нужен для продолжения работы. Запиши один блок A2UI Express на карточку в файл рядом с publish.mjs и передай путь локальной команде. Сохрани ID поверхности уникальным в чате. Если решение должен принять автор, заверши ход. Для выбора с комментарием используй по одному RadioGroup и TextArea, а начальные значения /choice и /comment оставь пустыми. Добавь хотя бы одну кнопку с уникальным именем события. Полное поручение userMessage будет показано автору. Button с final=false отправит уточнение и оставит карточку активной. При ошибке исправь описание или предложи выбор текстом.",
-    example,
-    "Для настройки анимации укажи ID целевой сцены в Row.motionScene. Slider и NumberField задают длительность одного движения в секундах с одинаковыми границами и шагом. Используй направление из left, right, up, down, а для плавности Switch. Превью показывает движение на демонстрационном элементе. Выбери подходящие границы и начальные значения, обязательно передай все три поля через Event.",
-    animationExample,
-    "Для выбора голоса получи список готовых образцов командой bun <путь к publish.mjs> --voice-samples. Перенеси в каждый Audio значения sample, provider, model и voice из одной записи. Укажи title и используй его же в RadioGroup, где value равен sample. Размести элементы Audio рядом со списком выбора и отправь choice и comment через Button или IconButton. Прослушивание образцов происходит в Studio.",
-    "Для независимого выбора замечаний привяжи каждый Checkbox к отдельному /approved/<id>, инициализируй все значения как false и передай approved: $/approved в каждую кнопку. Для отправки нужно выбрать хотя бы один пункт.",
-    reviewExample,
-    "Для раскадровки получи идентификаторы через команду монтажа list_scenes. Укажи нужные ID в Tabs.scenes. Bestgen сам показывает названия и порядок сцен из варианта. По одной привязке $/sceneId вкладки и ScenePreview выбирают отрезок монтажа. TextField сохраняет отдельное замечание для каждой сцены. Передавай sceneId и comment в Event. Video может дополнительно показать готовый MP4 или WebM по относительному пути варианта.",
-    storyboardExample,
-    [
-      "## Сравнение оформления",
-      "Размести по одному Image или HtmlPreview на концепцию внутри Grid и используй те же названия в RadioGroup. Для HtmlPreview подготовь статичный HTML со встроенными стилями. Image и BeforeAfter принимают PNG, JPEG, WebP или AVIF. Пути относительные к варианту. Bestgen сохраняет снимки файлов при публикации.",
-      'AssetPicker(label="Изображение", value=$/asset) показывает разрешённые изображения варианта и выбранной автором библиотеки. Инициализируй $/asset пустой строкой и добавь asset: $/asset в контекст Button. Если Image должен показывать выбранный материал, добавь useSelectedAsset=true.',
-      'ColorPicker(label="Акцент", value=$/color) требует начального шестизначного HEX-цвета и color: $/color в контексте Button.',
-      'ApplyStyle(styles={atlas: "Фактура бумаги, крупные заголовки.", map: "Контрастные подписи и тёмный фон."}) даёт автору возможность заменить документ «Стиль ролика». Ключи должны совпадать со значениями RadioGroup. Studio сама показывает название операции, целевой вариант и кнопку согласия.',
-    ].join("\n\n"),
-    'Для обновления активной карточки используй surface("design_choice", update=true) и опиши только изменившиеся компоненты с прежними ID. Для адресуемых компонентов укажи id при первой публикации. В обновлениях полей ввода сохраняй привязки $/choice и $/comment.',
-    new SkillGenerator(format.createFormat([catalog]))
-      .generateSkill({ name: "bestgen-ui" })
-      .toMarkdown(),
-  ].join("\n\n"));
-}
 
 type SurfaceContent = Pick<InteractiveMessage, "surfaceId" | "messages">;
 
 export function compileSurface(source: string, existing: SurfaceContent[] = []): SurfaceContent {
-  const processor = generator.createProcessor(capabilities, format);
+  const processor = generator.createProcessor(capabilities, expressFormat);
   const state = processor.createState();
   for (const surface of existing) state.apply(surface.messages);
   const parts = processor.parseResponse(source, { state });
-  const messages = parts.flatMap((part) => (part.type === "a2ui" ? part.a2ui : []));
+  const messages = expandMacros(
+    parts.flatMap((part) =>
+      part.type === "a2ui" ? part.a2ui : [],
+    ) as InteractiveMessage["messages"],
+  );
   const targets = new Set(
     messages.map((message) => {
       if ("createSurface" in message) return message.createSurface.surfaceId;
@@ -174,13 +133,15 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
     }
     const created = wire.find((message) => "createSurface" in message);
     if (!created) throw new Error("Не удалось создать поверхность A2UI.");
-    return {
+    const result: SurfaceContent = {
       surfaceId,
       messages: [
         { ...created, createSurface: { ...created.createSurface, components: nodes } },
         { version: "1.0", updateDataModel: { surfaceId, path: "/", value: initialData } },
       ],
     };
+    validatePayload([catalog], result.messages);
+    return result;
   } finally {
     renderer.dispose();
   }

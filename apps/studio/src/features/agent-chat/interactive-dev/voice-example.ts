@@ -1,52 +1,11 @@
+import { voiceExampleSamples, voiceExampleSource } from "@bestgen/interactive-chat/examples/voice";
 import { voiceSnapshotKey } from "@bestgen/interactive-chat/voice";
 import type { InteractiveResources } from "../interactive/surface-interaction";
-
-const demoSamples = [
-  {
-    sample: "1".repeat(64),
-    title: "Низкий тон",
-    provider: "demo",
-    model: "test-audio",
-    voice: "low",
-  },
-  {
-    sample: "2".repeat(64),
-    title: "Высокий тон",
-    provider: "demo",
-    model: "test-audio",
-    voice: "high",
-  },
-  {
-    sample: "3".repeat(64),
-    title: "Третий образец",
-    provider: "demo",
-    model: "test-audio",
-    voice: "missing",
-  },
-];
 
 export const voiceExample = {
   name: "Прослушивание и выбор голоса",
   components: ["Audio", "IconButton", "Badge"],
-  source: `<a2ui>
-surface("demo_voices")
-$/choice = ""
-$/comment = ""
-root = Card(child=Column(children=[
-  Badge(label="Демонстрационные тоны", tone="neutral"),
-  ${demoSamples
-    .map(
-      ({ sample, title, provider, model, voice }) =>
-        `Audio(sample="${sample}", title="${title}", provider="${provider}", model="${model}", voice="${voice}")`,
-    )
-    .join(",\n  ")},
-  RadioGroup(label="Голос диктора", options=[
-    ${demoSamples.map(({ sample, title }) => `{label: "${title}", value: "${sample}"}`).join(",\n    ")}
-  ], value=$/choice),
-  TextArea(label="Пожелание", value=$/comment),
-  IconButton(label="Отправить голос", icon="send", action=Event("submit", {choice: $/choice, comment: $/comment}, userMessage="Продолжи с выбранным голосом."))
-]))
-</a2ui>`,
+  source: voiceExampleSource,
 };
 
 function demoTone(frequency: number) {
@@ -74,9 +33,9 @@ function demoTone(frequency: number) {
   return `data:audio/wav;base64,${btoa(String.fromCharCode(...new Uint8Array(buffer)))}`;
 }
 
-export const voiceDemoAnswer = { choice: demoSamples[0]!.sample, comment: "" };
+export const voiceDemoAnswer = { choice: voiceExampleSamples[0]!.sample, comment: "" };
 
 export const voiceDemoMedia: InteractiveResources["media"] = {
-  [voiceSnapshotKey(demoSamples[0]!)]: demoTone(220),
-  [voiceSnapshotKey(demoSamples[1]!)]: demoTone(440),
+  [voiceSnapshotKey(voiceExampleSamples[0]!)]: demoTone(220),
+  [voiceSnapshotKey(voiceExampleSamples[1]!)]: demoTone(440),
 };

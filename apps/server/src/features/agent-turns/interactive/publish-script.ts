@@ -1,6 +1,8 @@
 export const publishScript = `
 import { randomUUID } from "node:crypto";
-import { rename, rm } from "node:fs/promises";
+import { readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const input = Bun.argv[2];
 const closing = input === "close";
@@ -9,16 +11,25 @@ if (!input || input === "--help") {
 } else {
   const id = randomUUID();
   const listing = input === "--voice-samples";
-  const extension = closing ? ".close" : listing ? ".samples" : ".request";
+  const help = input.startsWith("--") && !listing;
+  const extension = closing ? ".close" : listing ? ".samples" : help ? ".help" : ".request";
   const request = new URL(id + extension, import.meta.url);
   const temporary = new URL(id + ".tmp", import.meta.url);
   const receipt = new URL(id + ".receipt", import.meta.url);
   try {
     const surfaceId = Bun.argv[3];
     if (closing && !surfaceId) throw new Error("Укажите идентификатор карточки после close.");
-    const source = closing ? new Blob([surfaceId]) : listing ? new Blob() : Bun.file(input);
-    if (source.size > 65536) throw new Error("Описание A2UI больше 64 КиБ.");
-    await Bun.write(temporary, source);
+    let source = closing ? surfaceId : help ? JSON.stringify(Bun.argv.slice(2)) : "";
+    if (!closing && !listing && !help) {
+      // Absolute file URLs support long Windows paths in Bun's fs APIs.
+      const path = pathToFileURL(resolve(input));
+      const file = await stat(path);
+      if (!file.isFile()) throw new Error("Укажите файл A2UI.");
+      if (file.size > 65536) throw new Error("Описание A2UI больше 64 КиБ.");
+      source = await readFile(path);
+    }
+    if (Buffer.byteLength(source) > 65536) throw new Error("Описание A2UI больше 64 КиБ.");
+    await writeFile(temporary, source);
     await rename(temporary, request);
     const deadline = Date.now() + 15000;
     while (!(await Bun.file(receipt).exists())) {
@@ -29,6 +40,8 @@ if (!input || input === "--help") {
     if (result.error) {
       console.error(result.error);
       process.exitCode = 1;
+    } else if (help) {
+      console.log(result.help);
     } else if (listing) {
       console.log(JSON.stringify(result.samples, null, 2));
     } else {

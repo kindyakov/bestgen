@@ -37,8 +37,9 @@ async function waitFor<T>(read: () => Promise<T | undefined>) {
 export async function chatFixture(
   provider?: Provider,
   composition = '<main data-composition-id="main"></main>',
+  prefix = "bestgen-chat-narration-",
 ) {
-  const root = await mkdtemp(join(tmpdir(), "bestgen-chat-narration-"));
+  const root = await mkdtemp(join(tmpdir(), prefix));
   const state = join(root, "state");
   const folder = join(root, "project");
   const portFile = join(state, "test-port");
