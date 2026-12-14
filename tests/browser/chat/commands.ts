@@ -14,7 +14,7 @@ export async function checkChatCommands({ check, origin }: Studio) {
   let compactFinished = false;
   let compactInterrupted = false;
   let cleared = false;
-  let resumed = false;
+  let resumedChat: (typeof slashChat)["messages"] | undefined;
   await check(
     "Codex slash commands use chat actions without sending a prompt",
     async (page) => {
@@ -119,7 +119,9 @@ export async function checkChatCommands({ check, origin }: Studio) {
       assert.equal(compactId, undefined);
       await typePrompt("Новый запрос");
       const optionsRefreshed = page.waitForResponse(
-        (response) => resumed && new URL(response.url()).pathname.endsWith("/chat/codex/options"),
+        (response) =>
+          resumedChat !== undefined &&
+          new URL(response.url()).pathname.endsWith("/chat/codex/options"),
       );
       await page.locator(send).click();
       await page.waitForFunction(
@@ -132,6 +134,13 @@ export async function checkChatCommands({ check, origin }: Studio) {
       await optionsRefreshed;
       await typePrompt("/comp");
       await page.waitForFunction(() => document.body.textContent?.includes("Сжать контекст Codex"));
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForSelector(loader, { hidden: true });
+      await page.waitForFunction(
+        (selector) => document.querySelector(selector)?.textContent?.includes("Новый запрос"),
+        {},
+        transcript,
+      );
     },
     {
       chat: slashChat,
@@ -139,7 +148,7 @@ export async function checkChatCommands({ check, origin }: Studio) {
         if (path.endsWith("/options")) {
           return Response.json({
             clearContext: true,
-            compactContext: !cleared || resumed,
+            compactContext: !cleared || resumedChat !== undefined,
             models: [{ value: "fixture-model", displayName: "Тестовая модель" }],
             model: "fixture-model",
             accepts: [],
@@ -163,14 +172,13 @@ export async function checkChatCommands({ check, origin }: Studio) {
           return Response.json({});
         }
         if (request.method() === "POST" && path.endsWith("/send")) {
-          const prompt = JSON.parse(request.postData() ?? "{}");
+          const prompt = JSON.parse((await request.fetchPostData()) ?? "{}");
           assert.equal(prompt.text, "Новый запрос");
-          resumed = true;
-          return Response.json({
-            ...slashChat,
-            messages: [previous, { id: prompt.messageId, role: "author", text: prompt.text }],
-          });
+          resumedChat = [previous, { id: prompt.messageId, role: "author", text: prompt.text }];
+          return Response.json({ ...slashChat, messages: resumedChat }, { status: 202 });
         }
+        if (resumedChat && request.method() === "GET" && path.endsWith("/chat/codex"))
+          return Response.json({ ...slashChat, messages: resumedChat });
         if (compactId && request.method() === "GET" && path.endsWith("/chat/codex")) {
           if (!compactFinished)
             return {
