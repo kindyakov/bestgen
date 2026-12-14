@@ -30,6 +30,7 @@ export async function captureInteractiveMedia(
   folder: string,
   directory: string,
   messages: InteractiveMessage["messages"],
+  previous?: InteractiveMessage["snapshots"],
 ) {
   const sources = new Map<string, { kind: "image" | "html"; file: string }>();
   function add(kind: "image" | "html", value: unknown) {
@@ -49,6 +50,11 @@ export async function captureInteractiveMedia(
   if (sources.size > 12) throw new Error("В одной карточке может быть до 12 файлов макетов.");
   const result: Record<string, InteractiveSnapshot> = {};
   for (const [key, { file, kind }] of sources) {
+    const captured = previous?.[key];
+    if (captured && "mediaId" in captured) {
+      result[key] = captured;
+      continue;
+    }
     const extension = extname(file).toLowerCase().slice(1);
     result[key] = { unavailable: true };
     if (kind === "html" ? extension !== "html" : !Object.hasOwn(imageTypes, extension)) continue;

@@ -5,8 +5,8 @@ import { errorKind, logger } from "@bestgen/logging";
 import type { InteractiveSession } from "@bestgen/interactive-chat/message";
 import type { ChatState } from "@bestgen/workerdeck/chat";
 import { writeProjectFile } from "../../projects/project-files";
-import { trackAppendedMessages } from "../history/chat-history";
 import { captureInteractiveMedia } from "./media-snapshots";
+import { trackAppendedMessages, trackChangedMessages } from "../history/chat-history";
 import { compileSurface, interactiveHelp } from "./compile-surface";
 import { publishScript } from "./publish-script";
 
@@ -39,24 +39,55 @@ export async function startAgentUi(
     throw error;
   }
   const controller = new AbortController();
-  let published = false;
   const seen = new Set<string>();
 
   async function publish(path: string) {
-    if (published) throw new Error("В этом ходе уже опубликована карточка.");
     const file = await lstat(path);
     if (!file.isFile() || file.size > 65536)
       throw new Error("Нужен обычный файл A2UI не больше 64 КиБ.");
-    const surface = compileSurface(await readFile(path, "utf8"));
+    const source = await readFile(path, "utf8");
     controller.signal.throwIfAborted();
-    if (
-      chat.messages.some(
-        (entry) => "role" in entry && entry.interactive?.surfaceId === surface.surfaceId,
+    const entries = chat.messages.flatMap((entry, index) =>
+      "role" in entry && entry.interactive ? [{ entry, index, card: entry.interactive }] : [],
+    );
+    const active = entries.filter(
+      ({ card }) =>
+        !card.closed &&
+        !card.response &&
+        card.session.sessionId === session.sessionId &&
+        card.session.conversation === session.conversation,
+    );
+    const surface = compileSurface(
+      source,
+      active.map(({ card }) => card),
+    );
+    const target = active.find(({ card }) => card.surfaceId === surface.surfaceId);
+    if (!target && entries.some(({ card }) => card.surfaceId === surface.surfaceId))
+      throw new Error("Эта поверхность уже есть в чате и недоступна для обновления.");
+    const snapshots = await captureInteractiveMedia(
+      workspace,
+      historyDirectory,
+      surface.messages,
+      target?.card.snapshots,
+    );
+    controller.signal.throwIfAborted();
+    if (target) {
+      const current = chat.messages[target.index];
+      if (
+        !current ||
+        !("role" in current) ||
+        !current.interactive ||
+        current.interactive.response ||
+        current.interactive.closed
       )
-    )
-      throw new Error("Эта поверхность уже есть в чате. Выбери новый идентификатор.");
-    const snapshots = await captureInteractiveMedia(workspace, historyDirectory, surface.messages);
-    controller.signal.throwIfAborted();
+        throw new Error("Эта поверхность уже недоступна для обновления.");
+      chat.messages[target.index] = {
+        ...current,
+        interactive: { ...current.interactive, ...surface, snapshots },
+      };
+      trackChangedMessages(chat, [target.index]);
+      return { surfaceId: surface.surfaceId };
+    }
     const previousLength = chat.messages.length;
     chat.messages.push({
       id: randomUUID(),
@@ -67,7 +98,6 @@ export async function startAgentUi(
       interactive: { ...surface, session, ...(snapshots && { snapshots }) },
     });
     trackAppendedMessages(chat, previousLength);
-    published = true;
     return { surfaceId: surface.surfaceId };
   }
 

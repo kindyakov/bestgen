@@ -2,6 +2,7 @@ import { createComponentImplementation, useSignalValue } from "@a2ui/react";
 import { Catalog } from "@a2ui/web_core";
 import {
   catalog,
+  applyStyleAction,
   components,
   choicePath,
   commentPath,
@@ -113,8 +114,15 @@ const implementations = {
     );
   }),
   Button: createComponentImplementation(components.Button, ({ props, context }) => {
-    const { disabled, readOnly, labels, assets, selectedAssetImage, responseAssetLabel } =
-      useContext(SurfaceInteraction);
+    const {
+      disabled,
+      readOnly,
+      labels,
+      assets,
+      selectedAssetImage,
+      responseAssetLabel,
+      responseAction,
+    } = useContext(SurfaceInteraction);
     const previewId = useId();
     const model = context.dataContext.dataModel;
     const values = useChoiceValues(model);
@@ -124,9 +132,8 @@ const implementations = {
     const label = labels.get(values.choice);
     const material =
       responseAssetLabel ?? assets?.find(({ value }) => value === values.asset)?.label;
-    const text = label
-      ? choiceReplyText(action.event.userMessage, label, values, material)
-      : action.event.userMessage;
+    const text = choiceReplyText(action.event.userMessage, label, values, material);
+    if (readOnly && responseAction === applyStyleAction) return null;
     return (
       <div className="grid min-w-0 gap-2.5 border-t border-edge pt-3">
         <div id={previewId} className="min-w-0 text-xs leading-5 text-subtle">
@@ -139,10 +146,17 @@ const implementations = {
             intent="primary"
             aria-describedby={previewId}
             data-agent-confirm={text}
-            disabled={disabled || !label || Boolean(values.asset && !selectedAssetImage)}
+            disabled={
+              disabled ||
+              (props.final !== false && !label) ||
+              Boolean(values.asset && !selectedAssetImage)
+            }
             onClick={() =>
               context.dataContext.surface?.dispatchAction(
-                context.dataContext.resolveAction(action, { userActivation: true }),
+                context.dataContext.resolveAction(
+                  { event: { ...action.event, userMessage: text } },
+                  { userActivation: true },
+                ),
                 context.componentModel.id,
               )
             }

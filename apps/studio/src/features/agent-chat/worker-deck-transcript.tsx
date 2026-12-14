@@ -133,6 +133,7 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
   chatPath,
   interactiveDisabled,
   onInteractiveReply,
+  onInteractiveCancel,
   project,
   onOpenDocument,
   onOpenAudio,
@@ -142,6 +143,9 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
   chatPath: string;
   interactiveDisabled: boolean;
   onInteractiveReply: (reply: InteractiveRequest) => Promise<void>;
+  onInteractiveCancel: (
+    request: import("@bestgen/interactive-chat/message").CancelInteractiveRequest,
+  ) => Promise<void>;
   project: Pick<OpenProject, "previewUrl" | "files" | "variant">;
   onOpenDocument: (field: BriefField) => void;
   onOpenAudio: (audio: ChatAudio) => void;
@@ -261,6 +265,8 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
                     onReply={onInteractiveReply}
                     chatPath={chatPath}
                     variantName={project.variant?.name ?? "Основной"}
+                    busy={Boolean(chat?.running)}
+                    onCancel={onInteractiveCancel}
                   />
                 </div>
               );

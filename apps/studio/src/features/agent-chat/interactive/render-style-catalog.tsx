@@ -87,6 +87,7 @@ export const styleImplementations = {
             value={value}
             onChange={(next) => model.set(assetPath, next)}
             disabled={disabled || assets === undefined}
+            virtualFocus
             options={options}
             className="w-full min-w-0"
           />
@@ -110,43 +111,69 @@ export const styleImplementations = {
     );
   }),
   ApplyStyle: createComponentImplementation(components.ApplyStyle, ({ props, context }) => {
-    const { disabled, readOnly, labels, variantName, assets, selectedAssetImage } =
-      useContext(SurfaceInteraction);
+    const {
+      disabled,
+      readOnly,
+      busy,
+      labels,
+      variantName,
+      assets,
+      selectedAssetImage,
+      responseAction,
+      responseAssetLabel,
+    } = useContext(SurfaceInteraction);
     const description = useId();
     const values = useChoiceValues(context.dataContext.dataModel);
     const label = labels.get(values.choice);
     const style = Object.hasOwn(props.styles, values.choice)
       ? props.styles[values.choice]
       : undefined;
-    if (readOnly || !variantName) return null;
-    const material = assets?.find(({ value }) => value === values.asset)?.label;
+    if ((readOnly && responseAction !== applyStyleAction) || !variantName) return null;
+    const material =
+      responseAssetLabel ?? assets?.find(({ value }) => value === values.asset)?.label;
     const target = `Заменяет документ «Стиль ролика» в варианте «${variantName}».`;
-    const preview =
-      label && style ? styleDocument(label, style, values, material) : "Выберите концепцию.";
+    const preview = label && style ? styleDocument(label, style, values, material) : "";
     return (
       <div className="grid min-w-0 gap-2.5 rounded-lg border border-edge bg-raised p-3">
         <div id={description} className="min-w-0 space-y-1 text-xs leading-5 text-subtle">
           <p className="flex items-center gap-2 font-semibold text-ink">
-            <Paintbrush size={14} aria-hidden="true" /> Применение стиля
+            <Paintbrush size={14} aria-hidden="true" />{" "}
+            {readOnly ? "Применённый стиль" : "Применение стиля"}
           </p>
-          <p>{target}</p>
-          <p className="wrap-anywhere whitespace-pre-line">{preview}</p>
+          {!readOnly && <p>{target}</p>}
+          {label && style ? (
+            <>
+              <p className="font-medium text-ink">{label}</p>
+              <p className="wrap-anywhere whitespace-pre-line">{style}</p>
+              {values.color && <p>Акцент: {values.color}</p>}
+              {material && <p>Материал: {material}</p>}
+              {values.comment && (
+                <p className="wrap-anywhere whitespace-pre-line">Пожелание: {values.comment}</p>
+              )}
+            </>
+          ) : (
+            <p>Выберите концепцию.</p>
+          )}
         </div>
-        <ActionButton
-          className="w-fit max-w-full whitespace-normal"
-          aria-describedby={description}
-          data-agent-confirm={target}
-          disabled={disabled || !style || !label || Boolean(values.asset && !selectedAssetImage)}
-          onClick={(event) => {
-            if (!event.nativeEvent.isTrusted) return;
-            void context.dataContext.surface?.dispatchAction(
-              { event: { name: applyStyleAction, context: values } },
-              context.componentModel.id,
-            );
-          }}
-        >
-          Применить стиль
-        </ActionButton>
+        {!readOnly && (
+          <ActionButton
+            className="w-fit max-w-full whitespace-normal"
+            aria-describedby={description}
+            data-agent-confirm={target}
+            disabled={
+              disabled || busy || !style || !label || Boolean(values.asset && !selectedAssetImage)
+            }
+            onClick={(event) => {
+              if (!event.nativeEvent.isTrusted) return;
+              void context.dataContext.surface?.dispatchAction(
+                { event: { name: applyStyleAction, context: values, userMessage: preview } },
+                context.componentModel.id,
+              );
+            }}
+          >
+            Применить стиль
+          </ActionButton>
+        )}
       </div>
     );
   }),

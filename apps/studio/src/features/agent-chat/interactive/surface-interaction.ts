@@ -16,6 +16,7 @@ export const SurfaceInteraction = createContext<{
   readOnly: boolean;
   labels: ReadonlyMap<string, string>;
   variantName?: string;
+  busy?: boolean;
   rich?: boolean;
   resources?: InteractiveResources;
   chatPath?: string;
@@ -24,6 +25,7 @@ export const SurfaceInteraction = createContext<{
   assetIssue?: string;
   selectedAssetImage?: string;
   responseAssetLabel?: string;
+  responseAction?: string;
   onView?: (media: MediaView, trigger: HTMLElement) => void;
 }>({ disabled: true, readOnly: false, labels: new Map() });
 

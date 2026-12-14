@@ -2,6 +2,7 @@ import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, SkillGenerator } fr
 import { MessageProcessor } from "@a2ui/web_core";
 import {
   assetPath,
+  applyStyleAction,
   catalog,
   choicePath,
   colorPath,
@@ -37,7 +38,7 @@ let help: string | undefined;
 export function interactiveHelp() {
   return (help ??= [
     "# bestgen-ui",
-    "Покажи выбор с комментарием, когда ответ нужен для продолжения работы. Опубликуй одну новую карточку за ход и заверши ход. Запиши блок A2UI Express в файл рядом с publish.mjs и передай путь локальной команде. Сохрани ID поверхности уникальным в чате. Используй ровно по одному RadioGroup, TextArea и Button. Начальные значения /choice и /comment оставь пустыми. Полное поручение userMessage будет показано автору. При ошибке исправь описание. Если опубликовать его не удаётся, предложи автору тот же выбор обычным текстом.",
+    "Покажи выбор с комментарием, когда ответ нужен для продолжения работы. Запиши один блок A2UI Express на карточку в файл рядом с publish.mjs и передай путь локальной команде. Сохрани ID поверхности уникальным в чате. Если решение должен принять автор, заверши ход. Используй по одному RadioGroup и TextArea и хотя бы одну кнопку с уникальным именем события. Начальные значения /choice и /comment оставь пустыми. Полное поручение userMessage будет показано автору. Button с final=false отправит уточнение и оставит карточку активной. При ошибке исправь описание или предложи выбор текстом.",
     example,
     [
       "## Сравнение оформления",
@@ -46,41 +47,59 @@ export function interactiveHelp() {
       'ColorPicker(label="Акцент", value=$/color) требует начального шестизначного HEX-цвета и color: $/color в контексте Button.',
       'ApplyStyle(styles={atlas: "Фактура бумаги, крупные заголовки.", map: "Контрастные подписи и тёмный фон."}) даёт автору возможность заменить документ «Стиль ролика». Ключи должны совпадать со значениями RadioGroup. Studio сама показывает название операции, целевой вариант и кнопку согласия.',
     ].join("\n\n"),
+    'Для обновления активной карточки используй surface("design_choice", update=true) и опиши только изменившиеся компоненты с прежними ID. Для адресуемых компонентов укажи id при первой публикации. В обновлениях полей ввода сохраняй привязки $/choice и $/comment.',
     new SkillGenerator(format.createFormat([catalog]))
       .generateSkill({ name: "bestgen-ui" })
       .toMarkdown(),
   ].join("\n\n"));
 }
 
-export function compileSurface(source: string): Pick<InteractiveMessage, "surfaceId" | "messages"> {
+type SurfaceContent = Pick<InteractiveMessage, "surfaceId" | "messages">;
+
+export function compileSurface(source: string, existing: SurfaceContent[] = []): SurfaceContent {
   const processor = generator.createProcessor(capabilities, format);
-  const parts = processor.parseResponse(source, { state: processor.createState() });
+  const state = processor.createState();
+  for (const surface of existing) state.apply(surface.messages);
+  const parts = processor.parseResponse(source, { state });
   const messages = parts.flatMap((part) => (part.type === "a2ui" ? part.a2ui : []));
-  const surfaces = messages.flatMap((message) =>
-    "createSurface" in message ? [message.createSurface] : [],
+  const targets = new Set(
+    messages.map((message) => {
+      if ("createSurface" in message) return message.createSurface.surfaceId;
+      if ("updateComponents" in message) return message.updateComponents.surfaceId;
+      if ("updateDataModel" in message) return message.updateDataModel.surfaceId;
+      throw new Error("Команда принимает только создание и обновление карточки.");
+    }),
   );
-  const [created] = surfaces;
-  if (surfaces.length !== 1 || !created)
-    throw new Error("Опубликуй одну новую поверхность A2UI с корневым компонентом root.");
-  const { surfaceId } = created;
+  const [surfaceId] = targets;
+  if (!surfaceId || targets.size !== 1)
+    throw new Error("Опубликуй или обнови ровно одну поверхность A2UI.");
   if (!/^[A-Za-z][A-Za-z0-9_-]{0,79}$/.test(surfaceId))
     throw new Error(
       "Используй простой уникальный идентификатор поверхности длиной до 80 символов.",
     );
+  const previous = existing.find((surface) => surface.surfaceId === surfaceId);
+  const wire = [...(previous?.messages ?? []), ...messages] as InteractiveMessage["messages"];
   const renderer = new MessageProcessor([catalog]);
   try {
-    renderer.processMessages(messages);
+    renderer.processMessages(wire);
     const surface = renderer.getSurface(surfaceId);
     if (!surface) throw new Error("Не удалось создать поверхность A2UI.");
-    const wire = messages as InteractiveMessage["messages"];
     const nodes = surfaceComponents(wire);
-    if (nodes.length > 40 || new Set(nodes.map(({ id }) => id)).size !== nodes.length)
-      throw new Error(
-        "Карточка должна содержать до 40 компонентов с уникальными идентификаторами.",
-      );
+    if (nodes.length > 40) throw new Error("Карточка должна содержать до 40 компонентов.");
     const choice = oneComponent(nodes, "RadioGroup", components.RadioGroup.schema);
     oneComponent(nodes, "TextArea", components.TextArea.schema);
-    const button = oneComponent(nodes, "Button", components.Button.schema);
+    const buttons = nodes
+      .filter(({ component }) => component === "Button")
+      .map((node) => components.Button.schema.parse(propsOf(node)));
+    const events = buttons.map(({ action }) => action.event.name);
+    if (
+      !events.length ||
+      events.includes(applyStyleAction) ||
+      new Set(events).size !== events.length
+    )
+      throw new Error(
+        "Добавь кнопки с уникальными именами событий. Для применения стиля используй ApplyStyle.",
+      );
     const style = nodes.filter(({ component }) => component === "ApplyStyle");
     const assetPicker = nodes.filter(({ component }) => component === "AssetPicker");
     const colorPicker = nodes.filter(({ component }) => component === "ColorPicker");
@@ -95,8 +114,11 @@ export function compileSurface(source: string): Pick<InteractiveMessage, "surfac
         throw new Error("Для ApplyStyle укажи стиль для каждого варианта выбора.");
     }
     if (
-      Boolean(button.action.event.context.color) !== Boolean(colorPicker.length) ||
-      Boolean(button.action.event.context.asset) !== Boolean(assetPicker.length)
+      buttons.some(
+        ({ action }) =>
+          Boolean(action.event.context.color) !== Boolean(colorPicker.length) ||
+          Boolean(action.event.context.asset) !== Boolean(assetPicker.length),
+      )
     )
       throw new Error("Добавь в контекст Button привязки для каждого ColorPicker и AssetPicker.");
     if (new Set(choice.options.map(({ value }) => value)).size !== choice.options.length)
@@ -118,23 +140,30 @@ export function compileSurface(source: string): Pick<InteractiveMessage, "surfac
       throw new Error(
         "Инициализируй /choice, /comment и /asset пустыми строками, а /color — HEX-цветом.",
       );
-    return { surfaceId, messages: wire };
+    const created = wire.find((message) => "createSurface" in message);
+    if (!created) throw new Error("Не удалось создать поверхность A2UI.");
+    return {
+      surfaceId,
+      messages: [
+        { ...created, createSurface: { ...created.createSurface, components: nodes } },
+        { version: "1.0", updateDataModel: { surfaceId, path: "/", value: initialData } },
+      ],
+    };
   } finally {
     renderer.dispose();
   }
 }
 
+function propsOf({ component: _component, id: _id, ...props }: { component: string; id: string }) {
+  return props;
+}
+
 function oneComponent<S>(
-  nodes: { component: string }[],
+  nodes: { component: string; id: string }[],
   name: string,
   schema: { parse(value: unknown): S },
 ): S {
   const matching = nodes.filter(({ component }) => component === name);
   if (matching.length !== 1) throw new Error(`Добавь ровно один компонент ${name}.`);
-  const {
-    component: _component,
-    id: _id,
-    ...props
-  } = matching[0] as { component: string; id: string };
-  return schema.parse(props);
+  return schema.parse(propsOf(matching[0]!));
 }

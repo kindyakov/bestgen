@@ -1,11 +1,23 @@
 import type { AgentToRendererMessage } from "@a2ui/web_core/v1_0";
+import { getComponentReferences } from "@a2ui/web_core/v1_0";
+import { catalog } from "./catalog";
 
 export function surfaceComponents(messages: AgentToRendererMessage[]) {
-  return messages.flatMap((message) => {
+  const nodes = messages.flatMap((message) => {
     if ("createSurface" in message) return message.createSurface.components ?? [];
     if ("updateComponents" in message) return message.updateComponents.components;
     return [];
   });
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const visible = new Set<string>();
+  const visit = (id: string) => {
+    const node = byId.get(id);
+    if (!node || visible.has(id)) return;
+    visible.add(id);
+    for (const [child] of getComponentReferences(node, catalog)) visit(child);
+  };
+  visit("root");
+  return [...byId.values()].filter(({ id }) => visible.has(id));
 }
 
 export type InteractiveSession = { sessionId: string; conversation: number };
@@ -27,17 +39,25 @@ export type InteractiveMessage = {
   responseAction?: string;
   responseAssetLabel?: string;
   snapshots?: Record<string, InteractiveSnapshot>;
+  closed?: boolean;
+  delivery?: InteractiveDelivery;
+};
+
+export type InteractiveDelivery = {
+  id: string;
+  text: string;
+  status: "queued" | "sending" | "unknown" | "failed";
 };
 
 export function choiceReplyText(
   instruction: string,
-  label: string,
+  label: string | undefined,
   { choice, comment, color, asset }: ChoiceValues,
   assetLabel = asset,
 ) {
   return [
     instruction,
-    `Выбор: ${label} (${choice})`,
+    ...(label ? [`Выбор: ${label} (${choice})`] : []),
     ...(color ? [`Акцент: ${color}`] : []),
     ...(assetLabel ? [`Материал: ${assetLabel}`] : []),
     ...(comment ? [`Комментарий: ${comment}`] : []),
@@ -49,7 +69,11 @@ export type InteractiveRequest = {
   action: string;
   values: ChoiceValues;
   libraryFolder?: string;
+  shownText?: string;
+  submissionId?: string;
 };
+
+export type CancelInteractiveRequest = { messageId: string; deliveryId: string };
 
 export function styleDocument(
   label: string,

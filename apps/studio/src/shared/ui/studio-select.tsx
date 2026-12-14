@@ -13,6 +13,7 @@ export function StudioSelect<Value extends string>({
   onChange,
   options,
   disabled,
+  virtualFocus,
   className = "",
 }: {
   label: string;
@@ -20,12 +21,14 @@ export function StudioSelect<Value extends string>({
   onChange: (value: Value) => void;
   options: readonly { value: Value; label: string }[];
   disabled?: boolean;
+  virtualFocus?: boolean;
   className?: string;
 }) {
   return (
     <Select<Value>
       value={value}
       disabled={disabled}
+      virtualFocus={virtualFocus}
       onValueChange={(next) => next !== null && onChange(next)}
     >
       <SelectTrigger

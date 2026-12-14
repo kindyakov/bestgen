@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { InteractiveRequest } from "@bestgen/interactive-chat/message";
+import type {
+  CancelInteractiveRequest,
+  InteractiveRequest,
+} from "@bestgen/interactive-chat/message";
 import { workerDeck } from "@bestgen/workerdeck";
 import { clearCodexContext } from "@bestgen/workerdeck/codex-interactions";
 import type { ChatAttachment, ChatState as Chat } from "@bestgen/workerdeck/chat";
@@ -35,6 +38,14 @@ import {
 export type { Engine } from "./session/chat-session";
 import { prepareInteractiveReply } from "./interactive/reply";
 import { applyStyleDocument } from "../video-brief/style-application";
+import { applyStyleAction } from "@bestgen/interactive-chat/catalog";
+import { libraryMaterialCopy, resolveInteractiveMaterial } from "./interactive/materials";
+import {
+  cancelInteractiveReply,
+  deliverNextInteractiveReply,
+  enqueueInteractiveReply,
+  hasCanceledInteractiveReply,
+} from "./interactive/delivery";
 import { runAgent, type SendOptions } from "./execution/run-agent";
 import * as controls from "./execution/request-control";
 export type { SendOptions } from "./execution/run-agent";
@@ -83,7 +94,9 @@ export async function readChat(id: string, engine: Engine): Promise<Chat> {
   const active = chats.get(identity);
   if (active?.running) {
     await reconcileCompaction(active, id, engine);
-    return reconcileTurn(active, id, engine);
+    const reconciled = await reconcileTurn(active, id, engine);
+    if (!reconciled.running) resumeInteractiveQueue(id, engine, reconciled);
+    return reconciled;
   }
   const receipt = project ? await readTurnId(project.folder, engine) : undefined;
   if (active) {
@@ -107,8 +120,43 @@ export async function readChat(id: string, engine: Engine): Promise<Chat> {
     : reconcileCompaction(loaded, id, engine);
 }
 
-export function sendInteractiveChat(id: string, engine: Engine, request: InteractiveRequest) {
-  return sendChat(id, engine, "", {}, request);
+export async function sendInteractiveChat(id: string, engine: Engine, request: InteractiveRequest) {
+  if (engine !== "codex") throw new Error("Интерактивные сообщения доступны с Codex.");
+  const project = findProject(id);
+  if (!project) throw new Error("Откройте проект заново.");
+  const chat = await readChat(id, engine);
+  if (chat.running) {
+    if (request.action === applyStyleAction)
+      throw new Error("Дождитесь завершения активного запроса Codex.");
+    const asset = request.values.asset
+      ? await resolveInteractiveMaterial(
+          project.folder,
+          request.values.asset,
+          request.libraryFolder,
+        )
+      : undefined;
+    if (chat.running) {
+      enqueueInteractiveReply(chat, request, asset);
+      return chat;
+    }
+  }
+  return sendChat(id, engine, "", { messageId: request.submissionId }, request);
+}
+
+export async function cancelInteractiveChat(
+  id: string,
+  engine: Engine,
+  request: CancelInteractiveRequest,
+) {
+  const chat = await readChat(id, engine);
+  cancelInteractiveReply(chat, request);
+  return chat;
+}
+
+function resumeInteractiveQueue(id: string, engine: Engine, chat: Chat) {
+  void deliverNextInteractiveReply(chat, (request, deliveryId) =>
+    sendChat(id, engine, "", { messageId: deliveryId }, request, deliveryId),
+  );
 }
 
 export async function sendChat(
@@ -117,6 +165,7 @@ export async function sendChat(
   text: string,
   options: SendOptions,
   interactive?: InteractiveRequest,
+  deliveryId?: string,
 ) {
   if (
     options.scene &&
@@ -135,20 +184,27 @@ export async function sendChat(
     if (chat.running) throw new Error("Предыдущая правка проекта ещё выполняется.");
     if (interactive) {
       if (engine !== "codex") throw new Error("Интерактивные сообщения доступны с Codex.");
-      reply = await prepareInteractiveReply(chat, interactive, project.folder);
+      const asset = interactive.values.asset
+        ? await resolveInteractiveMaterial(
+            project.folder,
+            interactive.values.asset,
+            interactive.libraryFolder,
+          )
+        : undefined;
       const client = await workerDeck();
       const session = agentSession(await client.listSessions(), id, engine);
+      reply = prepareInteractiveReply(chat, interactive, asset, deliveryId);
       if (!sameInteractiveSession(session, reply.session))
         throw new Error("Контекст карточки изменился. Продолжите обсуждение текстом.");
       if (session?.status !== "idle" && session?.status !== "parked")
         throw new Error("Дождитесь завершения активного запроса Codex.");
-      if (reply.document !== undefined) {
+      if (reply.document !== undefined && reply.entry) {
         await applyStyleDocument(
           project.folder,
           interactive.messageId,
           reply.document,
           JSON.stringify(interactive.values),
-          reply.material,
+          asset ? await libraryMaterialCopy(project.folder, asset) : undefined,
         );
         const messages = chat.messages.slice();
         messages[reply.index] = reply.entry;
@@ -161,6 +217,8 @@ export async function sendChat(
       text = reply.text;
     }
     if (options.messageId) {
+      if (interactive && hasCanceledInteractiveReply(chat, options.messageId))
+        throw new Error("Поручение отменено.");
       if (acceptedCompaction(chat, options.messageId))
         throw new Error("Идентификатор сообщения уже использован для другого запроса.");
       const existing = chat.messages.find((entry) => entry.id === options.messageId);
@@ -187,7 +245,7 @@ export async function sendChat(
     attachments,
   };
   const messages = [...chat.messages, author];
-  if (reply) messages[reply.index] = reply.entry;
+  if (reply?.entry) messages[reply.index] = reply.entry;
   try {
     await persistChat(
       id,
@@ -204,7 +262,7 @@ export async function sendChat(
   chat.exportId = undefined;
   const previousLength = chat.messages.length;
   chat.messages = messages;
-  if (reply) trackChangedMessages(chat, [reply.index]);
+  if (reply?.entry) trackChangedMessages(chat, [reply.index]);
   trackAppendedMessages(chat, previousLength);
   chats.set(key(id, engine), chat);
   const operationLog = log.child({ projectId: id, engine });
@@ -218,7 +276,16 @@ export async function sendChat(
   const started = performance.now();
   void (async () => {
     try {
-      await runAgent(id, engine, turn, project.folder, chat, text, options, reply?.session);
+      await runAgent(
+        id,
+        engine,
+        turn,
+        project.folder,
+        chat,
+        reply?.agentText ?? text,
+        options,
+        reply?.session,
+      );
       operationLog.info({ durationMs: Math.round(performance.now() - started) }, "turn.completed");
     } catch (error) {
       chat.issue = error instanceof Error ? error.message : "Сбой агента.";
@@ -234,6 +301,7 @@ export async function sendChat(
       });
       chat.running = false;
       unlock();
+      resumeInteractiveQueue(id, engine, chat);
     }
   })();
   return chat;
@@ -278,7 +346,10 @@ export async function compactChatContext(
   engine: Engine,
   messageId: string = randomUUID(),
 ) {
-  return compactContext(await readChat(id, engine), id, engine, messageId);
+  const chat = await readChat(id, engine);
+  return compactContext(chat, id, engine, messageId, () =>
+    resumeInteractiveQueue(id, engine, chat),
+  );
 }
 
 export function interruptChat(id: string, engine: Engine) {
