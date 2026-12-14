@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./animation": "./src/animation.ts",
+    "./examples/animation": "./src/examples/animation.ts",
     "./catalog": "./src/catalog.ts",
     "./message": "./src/message.ts"
   },

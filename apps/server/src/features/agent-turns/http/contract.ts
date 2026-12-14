@@ -1,3 +1,4 @@
+import { motionDirections } from "@bestgen/interactive-chat/animation";
 import { maxCommentLength } from "@bestgen/interactive-chat/catalog";
 import { z, type OpenAPIHono } from "@hono/zod-openapi";
 import { chatFileLimit } from "@bestgen/workerdeck/attachments";
@@ -28,24 +29,40 @@ export const send = z.object({
 });
 const choiceValues = z
   .strictObject({
-    choice: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
+    choice: z.string().regex(/^[A-Za-z0-9_-]{0,80}$/),
     comment: z.string().max(maxCommentLength),
   })
   .openapi("InteractiveChoiceValues");
-const animationValues = z.strictObject({
-  duration: z.number(),
-  direction: z.enum(["left", "right", "up", "down"]),
-  smooth: z.boolean(),
-}).openapi("InteractiveAnimationValues");
+const animationValues = z
+  .strictObject({
+    duration: z.number(),
+    direction: z.enum(motionDirections),
+    smooth: z.boolean(),
+  })
+  .openapi("InteractiveAnimationValues");
 const interactiveValues = z.union([choiceValues, animationValues]);
 export const interactiveAnswer = z.strictObject({
   messageId: z.uuid(),
   action: z.string().min(1).max(100),
   values: interactiveValues,
+  shownText: z.string().max(4000).optional(),
+  submissionId: z.uuid().optional(),
+});
+export const cancelInteractiveAnswer = z.strictObject({
+  messageId: z.uuid(),
+  deliveryId: z.uuid(),
 });
 const interactiveMessage = z
   .object({
     surfaceId: z.string(),
+    closed: z.boolean().optional(),
+    delivery: z
+      .object({
+        id: z.uuid(),
+        status: z.enum(["queued", "sending", "unknown", "failed"]),
+        text: z.string(),
+      })
+      .optional(),
     session: z.object({ sessionId: z.string(), conversation: z.number().int().positive() }),
     messages: z.array(z.record(z.string(), z.unknown())).openapi({
       description: "Сообщения от агента к рендереру по протоколу A2UI v1.0.",
@@ -306,6 +323,15 @@ export function registerChatContract(api: OpenAPIHono) {
       202: jsonResponse(z.union([chatPoll, chatState]), "Ответ на карточку принят"),
       409: problem("Требуется установка агента или вход"),
       413: problem("Превышен допустимый размер ответа"),
+    },
+  });
+  api.openAPIRegistry.registerPath({
+    method: "post",
+    path: "/projects/{id}/chat/{engine}/interactive-cancel",
+    request: { params, query: historyQuery, body: jsonBody(cancelInteractiveAnswer) },
+    responses: {
+      ...failures,
+      202: jsonResponse(z.union([chatPoll, chatState]), "Поручение удалено из очереди"),
     },
   });
   api.openAPIRegistry.registerPath({

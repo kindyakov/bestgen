@@ -34,7 +34,10 @@ async function waitFor<T>(read: () => Promise<T | undefined>) {
   throw new Error("Chat fixture timed out.");
 }
 
-export async function chatFixture(provider?: Provider) {
+export async function chatFixture(
+  provider?: Provider,
+  composition = '<main data-composition-id="main"></main>',
+) {
   const root = await mkdtemp(join(tmpdir(), "bestgen-chat-narration-"));
   const state = join(root, "state");
   const folder = join(root, "project");
@@ -45,8 +48,10 @@ export async function chatFixture(provider?: Provider) {
   let canCompactContext = true;
   let sessionsAvailable = true;
   let clearRefusal: string | undefined;
+  let steer: ((text: string) => Promise<"delivered" | "unavailable" | "unknown">) | undefined;
   let action: TurnAction | undefined;
   let finalUsage: ChatState["contextUsage"];
+  let afterTurnResult: (() => void) | undefined;
   let error: unknown;
   const gateway = Bun.serve<SocketState>({
     hostname: "127.0.0.1",
@@ -116,11 +121,17 @@ export async function chatFixture(provider?: Provider) {
             type: "attached",
             session: socket.data.session,
             compactContext: canCompactContext,
+            steerOnly: true,
           }),
         );
       },
       async message(socket, message) {
         const frame = JSON.parse(String(message));
+        if (frame.type === "steer_only") {
+          const outcome = (await steer?.(frame.text)) ?? "unavailable";
+          socket.send(JSON.stringify({ type: "steer_result", id: frame.id, outcome }));
+          return;
+        }
         if (frame.type === "interrupt") {
           socket.data.interrupted();
           return;
@@ -215,6 +226,8 @@ export async function chatFixture(provider?: Provider) {
             durationMs: 1,
             totalCostUsd: 0,
           });
+          afterTurnResult?.();
+          afterTurnResult = undefined;
           if (compact) {
             if (finalUsage) emit({ type: "context_usage", usage: finalUsage });
             emit({ type: "status_changed", status: "idle" });
@@ -289,7 +302,7 @@ export async function chatFixture(provider?: Provider) {
     await rm(root, { force: true, recursive: true, maxRetries: 2 });
   }
   try {
-    await Bun.write(join(folder, "index.html"), '<main data-composition-id="main"></main>');
+    await Bun.write(join(folder, "index.html"), composition);
     await start();
     await open();
   } catch (failure) {
@@ -324,6 +337,14 @@ export async function chatFixture(provider?: Provider) {
     },
     onNextTurn(run: TurnAction) {
       action = run;
+    },
+    onSteer(run: typeof steer) {
+      steer = run;
+    },
+    nextTurnResult() {
+      const result = Promise.withResolvers<void>();
+      afterTurnResult = result.resolve;
+      return result.promise;
     },
     async send(text: string, run: TurnAction) {
       action = run;

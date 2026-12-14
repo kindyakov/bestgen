@@ -12,7 +12,7 @@ diff --git a/build/index.mjs b/build/index.mjs
  		const input = this.#buildInput(withPeerContext(text, options), attachments ?? []);
  		this.#wake();
  		const echo = () => {
-@@ -9165,6 +9169,16 @@
+@@ -9165,6 +9169,31 @@
  		if (this.#backfillPending) this.#turnChain = this.#turnChain.then(echo);
  		else echo();
  		this.#dispatch(input);
@@ -26,10 +26,25 @@ diff --git a/build/index.mjs b/build/index.mjs
 +		this.#wake();
 +		this.#queue.push({ input: [], compact: true, threadId });
 +		this.#scheduleTurn();
++	}
++	async trySteer(text) {
++		const active = this.#activeTurn;
++		if (this.core.closed || !active?.turnId || !this.#steerable(active)) return "unavailable";
++		const input = this.#buildInput(text, []);
++		this.#steering++;
++		const attempt = active.steerChain.then(() => this.#steer(active, input, true));
++		active.steerChain = attempt.then(() => {}, () => {});
++		try {
++			const outcome = await attempt;
++			if (outcome === "delivered") this.echoUser(text);
++			return outcome;
++		} finally {
++			this.#steering--;
++		}
  	}
  	#dispatch(input) {
  		const active = this.#activeTurn;
-@@ -9186,7 +9200,7 @@
+@@ -9186,14 +9215,15 @@
  		return this.#queue.length + this.#steering;
  	}
  	#steerable(active) {
@@ -37,8 +52,31 @@ diff --git a/build/index.mjs b/build/index.mjs
 +		if (active.compact || active.settled || active.interrupted || this.#clearsPending > 0) return false;
  		return !this.#connection || !this.#cannotSteer.has(this.#connection);
  	}
- 	async #steer(active, input) {
-@@ -9628,11 +9642,11 @@
+-	async #steer(active, input) {
++	async #steer(active, input, steerOnly) {
+ 		const connection = this.#connection;
+ 		const threadId = this.#sdkSessionId;
+ 		const turnId = active.turnId;
+ 		if (!connection || !threadId || !turnId || active.settled || active.interrupted || this.#cannotSteer.has(connection)) {
++			if (steerOnly) return "unavailable";
+ 			this.#enqueueTurn(input);
+ 			return;
+ 		}
+@@ -9203,8 +9233,13 @@
+ 				expectedTurnId: turnId,
+ 				input
+ 			});
++			if (steerOnly) return "delivered";
+ 		} catch (error) {
+ 			if (steerUnsupported(error)) this.#cannotSteer.add(connection);
++			if (steerOnly) {
++				if (steerUnsupported(error) || error instanceof JsonRpcError && /no (?:active|in.progress) turn|expected (?:active )?turn id|turn .*not active/i.test(error.message)) return "unavailable";
++				return "unknown";
++			}
+ 			this.#enqueueTurn(input);
+ 		}
+ 	}
+@@ -9628,11 +9663,11 @@
  	#scheduleTurn() {
  		this.#turnChain = this.#turnChain.then(() => this.#runTurn());
  	}
@@ -52,7 +90,7 @@ diff --git a/build/index.mjs b/build/index.mjs
  			this.#threadLoaded = true;
  		}
  		this.#refreshSkills(connection);
-@@ -9668,7 +9682,7 @@
+@@ -9668,7 +9703,7 @@
  		this.#workspaceWrite = await readWorkspaceWrite(connection, this.#cwd);
  		return connection;
  	}
@@ -61,7 +99,7 @@ diff --git a/build/index.mjs b/build/index.mjs
  		const policy = modePolicy(this.#permissionMode);
  		const options = {
  			cwd: this.#cwd,
-@@ -9689,8 +9703,9 @@
+@@ -9689,8 +9724,9 @@
  			...this.config.instructionScope === "cwd" ? { project_root_markers: [] } : {}
  		};
  		if (Object.keys(threadConfig).length > 0) options.config = threadConfig;
@@ -73,7 +111,7 @@ diff --git a/build/index.mjs b/build/index.mjs
  		if (typeof result?.thread?.id === "string") this.#sdkSessionId = result.thread.id;
  		if (lostThread !== void 0) {
  			this.#threadMaterialized = false;
-@@ -9718,14 +9733,14 @@
+@@ -9718,14 +9754,14 @@
  			return /* @__PURE__ */ new Set();
  		}
  	}
@@ -90,7 +128,7 @@ diff --git a/build/index.mjs b/build/index.mjs
  			return {
  				result: await connection.request("thread/start", options),
  				lostThread: resuming
-@@ -9883,6 +9898,7 @@
+@@ -9883,6 +9919,7 @@
  		this.core.setStatus("running");
  		const startedAt = Date.now();
  		const { active, outcome } = this.#newTurnState();
@@ -98,7 +136,7 @@ diff --git a/build/index.mjs b/build/index.mjs
  		this.#activeTurn = active;
  		this.#idleScope = {
  			nonce: active.nonce,
-@@ -9890,7 +9906,11 @@
+@@ -9890,7 +9927,11 @@
  			sectionIndex: /* @__PURE__ */ new Map()
  		};
  		try {
@@ -111,7 +149,7 @@ diff --git a/build/index.mjs b/build/index.mjs
  			if (mentionsSkill(turn.input)) {
  				await this.#skillsRefresh;
  				turn.input = withSkillItems(turn.input, this.#skillPaths);
-@@ -9908,7 +9928,10 @@
+@@ -9908,7 +9949,10 @@
  			if (model) params.model = model;
  			const effort = this.#reasoningEffort ?? this.#resolvedEffort;
  			if (effort) params.effort = effort;
@@ -123,7 +161,7 @@ diff --git a/build/index.mjs b/build/index.mjs
  				const started = result?.turn;
  				if (!started) return;
  				this.#adoptTurnId(active, started.id);
-@@ -10406,7 +10429,7 @@
+@@ -10406,7 +10450,7 @@
  }
  const codexAdapter = {
  	engine: "codex",

@@ -6,6 +6,7 @@ import { locateEditableScene } from "@bestgen/hyperframes/editing";
 import { agentWorkspace } from "@bestgen/workerdeck";
 import { codexQuestion, isCodexQuestion } from "@bestgen/workerdeck/codex-interactions";
 import type { ChatOperation, ChatQuestion, ChatState as Chat } from "@bestgen/workerdeck/chat";
+import { steerCodex } from "@bestgen/workerdeck/steer";
 import { errorKind, logger } from "@bestgen/logging";
 import { describeExport, startExport } from "../../exports/export.service";
 import { compositionSnapshot, renderSnapshot } from "../../compositions/composition-revisions";
@@ -17,6 +18,7 @@ import { turnTranscript } from "./turn-transcript";
 import { trackAppendedMessages } from "../history/chat-history";
 import { startAgentVoice } from "../narration/bridge";
 import { startAgentUi } from "../interactive/agent-ui";
+import { finishInteractiveSteering, startInteractiveSteering } from "../interactive/delivery";
 import { startAgentMotion } from "../motion/agent-motion";
 import { applyCodexSettings } from "../session/codex-catalog";
 import { prepareSession } from "../session/prepare-session";
@@ -139,6 +141,7 @@ export async function runAgent(
     publication.abort(new Error("Запрос остановлен. Правки в проект не применены."));
     voice?.cancel();
     ui?.cancel();
+    void finishInteractiveSteering(chat);
   };
 
   await new Promise<void>((resolve, reject) => {
@@ -245,7 +248,7 @@ export async function runAgent(
         );
       }
     });
-    handle.on("attached", ({ session: attached }) => {
+    handle.on("attached", ({ session: attached, steerOnly }) => {
       // A restored WorkerDeck session can open its socket before it accepts commands.
       if (completed || sentAt !== undefined) return;
       if (expectedSession && !sameInteractiveSession(attached, expectedSession)) {
@@ -260,11 +263,20 @@ export async function runAgent(
       sentAt = Date.now();
       timeout.refresh();
       handle.send(prompt, attachmentIds);
+      if (engine === "codex" && steerOnly) {
+        const session = { sessionId: attached.id, conversation: attached.conversation ?? 1 };
+        startInteractiveSteering(chat, {
+          id: turn,
+          session,
+          steer: (id, text) => steerCodex(handle, session.conversation, id, text),
+        });
+      }
       chat.canInterrupt = true;
     });
   }).finally(async () => {
     transcript.finish();
     finishRemoteWork(chat);
+    await finishInteractiveSteering(chat);
     if (questions) {
       questions.pending.clear();
       updateQuestion(chat, questions);

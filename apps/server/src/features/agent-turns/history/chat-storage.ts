@@ -103,7 +103,25 @@ export async function loadChat(
     pendingTurn: stored.pendingTurn,
     compaction: stored.compaction,
     [receipts]: stored.compactionReceipts,
-    messages: stored.messages,
+    messages: stored.messages.map((entry) => {
+      if (!("role" in entry) || !entry.interactive?.delivery) return entry;
+      const { delivery } = entry.interactive;
+      if (delivery.status !== "queued" && delivery.status !== "sending") return entry;
+      return {
+        ...entry,
+        interactive: {
+          ...entry.interactive,
+          delivery:
+            delivery.status === "sending"
+              ? { ...delivery, status: "unknown" }
+              : {
+                  ...delivery,
+                  status: "failed",
+                  text: "Bestgen перезапустился. Отправьте поручение снова, если оно ещё актуально.",
+                },
+        },
+      };
+    }),
     subagents: stored.subagents?.map((agent) =>
       agent.status === "running" ? { ...agent, status: "unknown" as const } : agent,
     ),

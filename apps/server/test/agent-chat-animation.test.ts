@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { chatFixture } from "./agent-chat-fixture";
-import { animationExample as animation } from "../src/features/agent-turns/interactive/animation-example";
-import { publishCard } from "./interactive-card-fixture";
+import { animationExample as animation } from "@bestgen/interactive-chat/examples/animation";
+import { animationComposition, publishCard } from "./interactive-card-fixture";
 
 test("the animation card validates its published range and delivers parameters with the target scene", async () => {
-  const fixture = await chatFixture();
+  const fixture = await chatFixture(undefined, animationComposition);
   const replyPath = `/projects/${fixture.projectId}/chat/codex/interactive`;
   const composition = Bun.file(join(fixture.folder, "index.html"));
   const original = await composition.text();
@@ -20,18 +20,32 @@ test("the animation card validates its published range and delivers parameters w
     const pending = await fixture.waitForIdle();
     const card = pending.messages.find((entry) => "role" in entry && entry.interactive);
     assert.ok(card);
-    const answer = { messageId: card.id, action: "submit", values: { duration: 1.4, direction: "left", smooth: true } };
-    await expect(fixture.request(replyPath, { ...answer, values: { ...answer.values, duration: 2.1 } })).rejects.toThrow("допустимую длительность");
-    await expect(fixture.request(replyPath, { ...answer, values: { ...answer.values, duration: 1.45 } })).rejects.toThrow("допустимую длительность");
+    const answer = {
+      messageId: card.id,
+      action: "submit",
+      values: { duration: 1.4, direction: "left", smooth: true },
+    };
+    await expect(
+      fixture.request(replyPath, { ...answer, values: { ...answer.values, duration: 2.1 } }),
+    ).rejects.toThrow("допустимую длительность");
+    await expect(
+      fixture.request(replyPath, { ...answer, values: { ...answer.values, duration: 1.45 } }),
+    ).rejects.toThrow("допустимую длительность");
     expect(await fixture.chat()).toEqual(pending);
 
     const prompts: string[] = [];
-    fixture.onNextTurn(({ prompt }) => { prompts.push(prompt); });
+    fixture.onNextTurn(async ({ prompt }) => {
+      prompts.push(prompt);
+    });
     await fixture.request(replyPath, answer);
     const complete = await fixture.waitForIdle();
     expect(prompts).toHaveLength(1);
-    expect(prompts[0]).toContain("Продолжи с выбранной анимацией.\nСцена: intro\nДлительность: 1.4 с\nНаправление: Влево (left)\nПлавность: включена");
-    expect(complete.messages.find(({ id }) => id === card.id)).toMatchObject({ interactive: { response: answer.values } });
+    expect(prompts[0]).toContain(
+      "Продолжи с выбранной анимацией.\nСцена: intro\nДлительность: 1.4 с\nНаправление: Влево (left)\nПлавность: включена",
+    );
+    expect(complete.messages.find(({ id }) => id === card.id)).toMatchObject({
+      interactive: { response: answer.values },
+    });
     expect(await composition.text()).toBe(original);
     await fixture.restart();
     expect((await fixture.chat()).messages).toEqual(complete.messages);

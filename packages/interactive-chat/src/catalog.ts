@@ -59,11 +59,15 @@ export const components = {
     schema: z
       .object({
         label,
+        final: z.boolean().optional().describe("False leaves the card active for another reply."),
         action: z
           .object({
             event: z
               .object({
-                name: z.literal("submit"),
+                name: z
+                  .string()
+                  .regex(/^[A-Za-z][A-Za-z0-9_-]{0,79}$/)
+                  .refine((name) => name !== "apply_style"),
                 userMessage: z
                   .string()
                   .trim()

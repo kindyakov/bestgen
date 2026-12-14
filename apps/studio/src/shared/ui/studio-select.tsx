@@ -13,15 +13,21 @@ export function StudioSelect<Value extends string>({
   onChange,
   options,
   className = "",
+  disabled,
 }: {
   label: string;
   value: Value;
   onChange: (value: Value) => void;
   options: readonly { value: Value; label: string }[];
   className?: string;
+  disabled?: boolean;
 }) {
   return (
-    <Select<Value> value={value} onValueChange={(next) => next !== null && onChange(next)}>
+    <Select<Value>
+      value={value}
+      disabled={disabled}
+      onValueChange={(next) => next !== null && onChange(next)}
+    >
       <SelectTrigger
         aria-label={label}
         className={`inline-flex min-h-9 max-w-full cursor-pointer items-center justify-between gap-3 rounded-md border border-edge bg-raised px-3 text-sm font-medium text-ink transition-none hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-focus after:hidden ${className}`}

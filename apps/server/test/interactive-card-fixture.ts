@@ -1,3 +1,4 @@
+import { animationExample } from "@bestgen/interactive-chat/examples/animation";
 import { join } from "node:path";
 
 export const interactiveCard = `<a2ui>
@@ -33,3 +34,13 @@ export async function publishCard(workspace: string, prompt: string, source = in
   ]);
   return { status, output: stdout + stderr };
 }
+
+export function publishAnimationCard(workspace: string, prompt: string) {
+  return publishCard(workspace, prompt, animationExample);
+}
+
+export const animationComposition = `<!doctype html><html lang="ru"><body>
+<main data-composition-id="main" data-start="0" data-duration="4" data-width="1920" data-height="1080" data-no-timeline>
+  <section id="intro" class="clip" data-bestgen-scene="Вступление" data-start="0" data-duration="2" data-track-index="0"><h1>Вступление</h1></section>
+  <section id="outro" class="clip" data-bestgen-scene="Заключение" data-start="2" data-duration="2" data-track-index="0"><h1>Заключение</h1></section>
+</main></body></html>`;

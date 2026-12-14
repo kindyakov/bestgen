@@ -1,15 +1,16 @@
 diff --git a/build/index.mjs b/build/index.mjs
 --- a/build/index.mjs
 +++ b/build/index.mjs
-@@ -6117,6 +6117,7 @@
+@@ -6117,6 +6117,8 @@
  		protocolVersion: PROTOCOL_VERSION,
  		session: ctx.projects.withProject(runner.info()),
  		replayingFrom: afterSeq,
 +		...typeof runner.tryCompactContext === "function" ? { compactContext: true } : {},
++		...typeof runner.trySteer === "function" ? { steerOnly: true } : {},
  		...shellPermitted(ctx.shells, runner, access.operator) ? { shell: true } : {},
  		...ctx.pricingOverrides ? { pricingOverrides: ctx.pricingOverrides } : {}
  	});
-@@ -6318,6 +6319,15 @@
+@@ -6318,6 +6320,22 @@
  		return;
  	}
  	switch (frame.type) {
@@ -20,6 +21,13 @@ diff --git a/build/index.mjs b/build/index.mjs
 +			const refusal = runner.tryCompactContext(frame.expectedSdkSessionId);
 +			if (refusal) throw new NotDelivered(refusal);
 +			client.send({ type: "context_compaction_accepted" });
++			return;
++		}
++		case "steer_only": {
++			if (typeof frame.id !== "string" || frame.id.length > CLIENT_ID_MAX || typeof frame.text !== "string" || frame.text.length > 5000) throw new NotDelivered("Invalid steer request");
++			const locked = refuseJobInput(runner.info(), ctx.options.disableBypassPermissions);
++			const outcome = !locked && typeof runner.trySteer === "function" ? await runner.trySteer(frame.text) : "unavailable";
++			client.send({ type: "steer_result", id: frame.id, outcome });
 +			return;
 +		}
  		case "user_message": {

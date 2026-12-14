@@ -1,5 +1,7 @@
 "use client";
 import { components } from "@bestgen/interactive-chat/catalog";
+import { readAnimationValues } from "@bestgen/interactive-chat/animation";
+import { animationExample } from "@bestgen/interactive-chat/examples/animation";
 import type { InteractiveMessage, InteractiveRequest } from "@bestgen/interactive-chat/message";
 import { useCallback, useEffect, useState } from "react";
 import { InteractiveCard } from "../interactive/interactive-card";
@@ -25,6 +27,11 @@ const examples: { name: string; components: string[]; source: string }[] = [
     name: "Выбор оформления",
     components: ["Column", "Card", "Text", "RadioGroup", "TextArea", "Button"],
     source: example,
+  },
+  {
+    name: "Настройка анимации",
+    components: ["Row", "Slider", "NumberField", "Select", "Switch"],
+    source: animationExample,
   },
 ];
 
@@ -60,6 +67,10 @@ export function InteractiveStand() {
   const respond = useCallback(async (value: InteractiveRequest) => {
     setReply(value);
   }, []);
+  const initialData = message?.messages.find((wire) => "updateDataModel" in wire)?.updateDataModel
+    .value;
+  const answered = reply?.values ??
+    readAnimationValues(initialData) ?? { choice: "atlas", comment: "Пример ответа" };
   return (
     <main data-theme={theme} data-stand-theme={theme} className="min-h-screen bg-base p-6 text-ink">
       <h1 className="text-xl font-semibold">Стенд A2UI</h1>
@@ -174,11 +185,7 @@ export function InteractiveStand() {
             {message && (
               <InteractiveCard
                 id="demo"
-                message={
-                  state === "answered"
-                    ? { ...message, response: { choice: "atlas", comment: "Пример ответа" } }
-                    : message
-                }
+                message={state === "answered" ? { ...message, response: answered } : message}
                 disabled={state === "disabled"}
                 onReply={respond}
               />
