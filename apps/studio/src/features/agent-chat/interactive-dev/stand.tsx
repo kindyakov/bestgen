@@ -3,6 +3,7 @@ import { components } from "@bestgen/interactive-chat/catalog";
 import { readAnimationValues } from "@bestgen/interactive-chat/animation";
 import { animationExample } from "@bestgen/interactive-chat/examples/animation";
 import { reviewExample } from "@bestgen/interactive-chat/examples/review";
+import { reviewValues } from "@bestgen/interactive-chat/review";
 import type { InteractiveMessage, InteractiveRequest } from "@bestgen/interactive-chat/message";
 import { useCallback, useEffect, useState } from "react";
 import { InteractiveCard } from "../interactive/interactive-card";
@@ -78,7 +79,8 @@ export function InteractiveStand() {
   const initialData = message?.messages.find((wire) => "updateDataModel" in wire)?.updateDataModel
     .value;
   const answered = reply?.values ??
-    readAnimationValues(initialData) ?? { choice: "atlas", comment: "Пример ответа" };
+    readAnimationValues(initialData) ??
+    reviewValues.safeParse(initialData).data ?? { choice: "atlas", comment: "Пример ответа" };
   return (
     <main data-theme={theme} data-stand-theme={theme} className="min-h-screen bg-base p-6 text-ink">
       <h1 className="text-xl font-semibold">Стенд A2UI</h1>
