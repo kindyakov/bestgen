@@ -38,7 +38,11 @@ function remove(chat: ChatState, pending: PendingReply) {
   if (index >= 0) queue?.splice(index, 1);
 }
 
-export function enqueueInteractiveReply(chat: ChatState, request: InteractiveRequest) {
+export function enqueueInteractiveReply(
+  chat: ChatState,
+  request: InteractiveRequest,
+  asset?: Parameters<typeof prepareInteractiveReply>[2],
+) {
   if (
     request.submissionId &&
     (hasCanceledInteractiveReply(chat, request.submissionId) ||
@@ -46,7 +50,7 @@ export function enqueueInteractiveReply(chat: ChatState, request: InteractiveReq
       queues.get(chat)?.some(({ id }) => id === request.submissionId))
   )
     throw new Error("Это поручение уже обработано.");
-  const reply = prepareInteractiveReply(chat, request);
+  const reply = prepareInteractiveReply(chat, request, asset);
   const turn = liveTurns.get(chat);
   if (
     turn &&
@@ -79,11 +83,18 @@ export function enqueueInteractiveReply(chat: ChatState, request: InteractiveReq
     }
     const index = chat.messages.findIndex(({ id }) => id === request.messageId);
     const current = chat.messages[index];
-    const response = reply.entry?.interactive?.response;
+    const response = reply.entry?.interactive;
     if (current && "role" in current && current.interactive) {
       chat.messages[index] = {
         ...current,
-        interactive: { ...current.interactive, delivery: undefined, ...(response && { response }) },
+        interactive: {
+          ...current.interactive,
+          delivery: undefined,
+          ...(response?.response && {
+            response: response.response,
+            responseAssetLabel: response.responseAssetLabel,
+          }),
+        },
       };
       trackChangedMessages(chat, [index]);
     }

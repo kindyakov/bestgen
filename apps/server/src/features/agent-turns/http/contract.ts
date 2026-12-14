@@ -1,4 +1,5 @@
-import { maxCommentLength } from "@bestgen/interactive-chat/catalog";
+import { motionDirections } from "@bestgen/interactive-chat/animation";
+import { hexPattern, maxCommentLength } from "@bestgen/interactive-chat/catalog";
 import { z, type OpenAPIHono } from "@hono/zod-openapi";
 import { chatFileLimit } from "@bestgen/workerdeck/attachments";
 import { binary, jsonBody, jsonResponse, problem } from "../../../infrastructure/openapi";
@@ -30,13 +31,24 @@ const choiceValues = z
   .strictObject({
     choice: z.string().regex(/^[A-Za-z0-9_-]{0,80}$/),
     comment: z.string().max(maxCommentLength),
+    color: z.string().regex(hexPattern).optional(),
+    asset: z.string().max(512).optional(),
   })
   .openapi("InteractiveChoiceValues");
+const animationValues = z
+  .strictObject({
+    duration: z.number(),
+    direction: z.enum(motionDirections),
+    smooth: z.boolean(),
+  })
+  .openapi("InteractiveAnimationValues");
+const interactiveValues = z.union([choiceValues, animationValues]);
 export const interactiveAnswer = z.strictObject({
   messageId: z.uuid(),
   action: z.string().min(1).max(100),
-  values: choiceValues,
-  shownText: z.string().max(4000).optional(),
+  values: interactiveValues,
+  libraryFolder: z.string().min(1).max(2048).optional(),
+  shownText: z.string().max(8000).optional(),
   submissionId: z.uuid().optional(),
 });
 export const cancelInteractiveAnswer = z.strictObject({
@@ -59,7 +71,18 @@ const interactiveMessage = z
     messages: z.array(z.record(z.string(), z.unknown())).openapi({
       description: "Сообщения от агента к рендереру по протоколу A2UI v1.0.",
     }),
-    response: choiceValues.optional(),
+    response: interactiveValues.optional(),
+    responseAction: z.string().optional(),
+    responseAssetLabel: z.string().optional(),
+    snapshots: z
+      .record(
+        z.string(),
+        z.union([
+          z.object({ mediaId: z.string(), kind: z.enum(["image", "html"]) }),
+          z.object({ unavailable: z.literal(true) }),
+        ]),
+      )
+      .optional(),
   })
   .openapi("InteractiveChatMessage");
 export const permission = z.object({ permission: z.string(), allow: z.boolean() });

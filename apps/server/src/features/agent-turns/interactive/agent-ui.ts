@@ -5,6 +5,7 @@ import { errorKind, logger } from "@bestgen/logging";
 import type { InteractiveSession } from "@bestgen/interactive-chat/message";
 import type { ChatState } from "@bestgen/workerdeck/chat";
 import { writeProjectFile } from "../../projects/project-files";
+import { captureInteractiveMedia } from "./media-snapshots";
 import { trackAppendedMessages, trackChangedMessages } from "../history/chat-history";
 import { compileSurface, interactiveHelp } from "./compile-surface";
 import { closeInteractiveCard } from "./close-card";
@@ -18,6 +19,7 @@ export async function startAgentUi(
   turn: string,
   session: InteractiveSession,
   chat: ChatState,
+  historyDirectory: string,
   save: () => Promise<void>,
 ) {
   const directory = `.bestgen-ui-${turn}`;
@@ -72,16 +74,35 @@ export async function startAgentUi(
       active.map(({ card }) => card),
     );
     const target = active.find(({ card }) => card.surfaceId === surface.surfaceId);
+    if (!target && entries.some(({ card }) => card.surfaceId === surface.surfaceId))
+      throw new Error("Эта поверхность уже есть в чате и недоступна для обновления.");
+    const snapshots = await captureInteractiveMedia(
+      workspace,
+      historyDirectory,
+      surface.messages,
+      target?.card.snapshots,
+    );
+    controller.signal.throwIfAborted();
     if (target) {
-      chat.messages[target.index] = {
-        ...target.entry,
-        interactive: { ...target.card, ...surface },
+      const current = chat.messages[target.index];
+      if (
+        !current ||
+        !("role" in current) ||
+        !current.interactive ||
+        current.interactive.response ||
+        current.interactive.closed
+      )
+        throw new Error("Эта поверхность уже недоступна для обновления.");
+      const updated = {
+        ...current,
+        interactive: { ...current.interactive, ...surface, snapshots },
       };
+      chat.messages[target.index] = updated;
       try {
         await save();
       } catch (error) {
-        if (chat.messages[target.index]?.id === target.entry.id) {
-          chat.messages[target.index] = target.entry;
+        if (chat.messages[target.index] === updated) {
+          chat.messages[target.index] = current;
           trackChangedMessages(chat, [target.index]);
         }
         throw error;
@@ -89,8 +110,6 @@ export async function startAgentUi(
       trackChangedMessages(chat, [target.index]);
       return { surfaceId: surface.surfaceId };
     }
-    if (entries.some(({ card }) => card.surfaceId === surface.surfaceId))
-      throw new Error("Эта поверхность уже есть в чате и недоступна для обновления.");
     const previousLength = chat.messages.length;
     const entry = {
       id: randomUUID(),
@@ -98,7 +117,7 @@ export async function startAgentUi(
       text: "",
       turn,
       createdAt: Date.now(),
-      interactive: { ...surface, session },
+      interactive: { ...surface, session, ...(snapshots && { snapshots }) },
     };
     chat.messages.push(entry);
     try {

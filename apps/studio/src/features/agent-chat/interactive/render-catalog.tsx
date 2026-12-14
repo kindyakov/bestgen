@@ -2,6 +2,7 @@ import { createComponentImplementation, useSignalValue } from "@a2ui/react";
 import { Catalog } from "@a2ui/web_core";
 import {
   catalog,
+  applyStyleAction,
   components,
   choicePath,
   commentPath,
@@ -11,16 +12,17 @@ import { choiceReplyText } from "@bestgen/interactive-chat/message";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { createContext, useContext, useId } from "react";
+import { useContext, useId } from "react";
 import { ActionButton } from "@/shared/ui/action-button";
+import { animationImplementations, useAnimationValues } from "./animation-components";
+import { styleImplementations } from "./render-style-catalog";
+import { SurfaceInteraction, useChoiceValues } from "./surface-interaction";
 
-export const SurfaceInteraction = createContext<{
-  disabled: boolean;
-  readOnly: boolean;
-  labels: ReadonlyMap<string, string>;
-}>({ disabled: true, readOnly: false, labels: new Map() });
+export { SurfaceInteraction } from "./surface-interaction";
 
 const implementations = {
+  ...animationImplementations,
+  ...styleImplementations,
   Column: createComponentImplementation(components.Column, ({ props, buildChild }) => (
     <div className="grid min-w-0 gap-4">
       {props.children.map((child) => (
@@ -43,7 +45,7 @@ const implementations = {
     ),
   ),
   RadioGroup: createComponentImplementation(components.RadioGroup, ({ props, context }) => {
-    const { disabled, readOnly } = useContext(SurfaceInteraction);
+    const { disabled, readOnly, rich } = useContext(SurfaceInteraction);
     const model = context.dataContext.dataModel;
     const value = useSignalValue(model.getSignal<string>(choicePath)) ?? "";
     return (
@@ -66,7 +68,11 @@ const implementations = {
             value={value || null}
             onValueChange={(next) => model.set(choicePath, next ?? "")}
             disabled={disabled}
-            className="grid gap-1.5"
+            className={
+              rich
+                ? "grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-1.5"
+                : "grid gap-1.5"
+            }
           >
             {props.options.map((option) => (
               <label
@@ -110,16 +116,39 @@ const implementations = {
     );
   }),
   Button: createComponentImplementation(components.Button, ({ props, context }) => {
-    const { disabled, readOnly, labels } = useContext(SurfaceInteraction);
+    const {
+      disabled,
+      readOnly,
+      labels,
+      motion,
+      assets,
+      selectedAssetImage,
+      responseAssetLabel,
+      responseAction,
+    } = useContext(SurfaceInteraction);
     const previewId = useId();
     const model = context.dataContext.dataModel;
-    const choice = useSignalValue(model.getSignal<string>(choicePath)) ?? "";
-    const comment = useSignalValue(model.getSignal<string>(commentPath)) ?? "";
+    const values = useChoiceValues(model);
+    const animation = useAnimationValues(model);
     const { action } = components.Button.schema.pick({ action: true }).parse({
       action: context.componentModel.properties.action,
     });
-    const label = labels.get(choice);
-    const text = choiceReplyText(action.event.userMessage, label, { choice, comment });
+    const label = labels.get(values.choice);
+    const material =
+      responseAssetLabel ?? assets?.find(({ value }) => value === values.asset)?.label;
+    let text = choiceReplyText(action.event.userMessage, label, values, material);
+    let valid = Boolean(label) || props.final === false;
+    if (motion) {
+      try {
+        text = motion.replyText(action.event.userMessage, animation);
+        valid = true;
+      } catch {
+        text = "Проверьте параметры анимации.";
+        valid = false;
+      }
+    }
+
+    if (readOnly && responseAction === applyStyleAction) return null;
     return (
       <div className="grid min-w-0 gap-2.5 border-t border-edge pt-3">
         <div id={previewId} className="min-w-0 text-xs leading-5 text-subtle">
@@ -132,7 +161,7 @@ const implementations = {
             intent="primary"
             aria-describedby={previewId}
             data-agent-confirm={text}
-            disabled={disabled || (props.final !== false && !label)}
+            disabled={disabled || !valid || Boolean(values.asset && !selectedAssetImage)}
             onClick={() =>
               context.dataContext.surface?.dispatchAction(
                 context.dataContext.resolveAction(

@@ -34,7 +34,10 @@ async function waitFor<T>(read: () => Promise<T | undefined>) {
   throw new Error("Chat fixture timed out.");
 }
 
-export async function chatFixture(provider?: Provider) {
+export async function chatFixture(
+  provider?: Provider,
+  composition = '<main data-composition-id="main"></main>',
+) {
   const root = await mkdtemp(join(tmpdir(), "bestgen-chat-narration-"));
   const state = join(root, "state");
   const folder = join(root, "project");
@@ -300,7 +303,7 @@ export async function chatFixture(provider?: Provider) {
     await rm(root, { force: true, recursive: true, maxRetries: 2 });
   }
   try {
-    await Bun.write(join(folder, "index.html"), '<main data-composition-id="main"></main>');
+    await Bun.write(join(folder, "index.html"), composition);
     await start();
     await open();
   } catch (failure) {

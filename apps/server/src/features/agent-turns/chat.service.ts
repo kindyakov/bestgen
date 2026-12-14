@@ -39,6 +39,9 @@ import {
 export type { Engine } from "./session/chat-session";
 import { prepareInteractiveReply } from "./interactive/reply";
 import { closeInteractiveCard } from "./interactive/close-card";
+import { applyStyleDocument } from "../video-brief/style-application";
+import { applyStyleAction } from "@bestgen/interactive-chat/catalog";
+import { libraryMaterialCopy, resolveInteractiveMaterial } from "./interactive/materials";
 import {
   cancelInteractiveReply,
   deliverNextInteractiveReply,
@@ -121,10 +124,24 @@ export async function readChat(id: string, engine: Engine): Promise<Chat> {
 
 export async function sendInteractiveChat(id: string, engine: Engine, request: InteractiveRequest) {
   if (engine !== "codex") throw new Error("Интерактивные сообщения доступны с Codex.");
+  const project = findProject(id);
+  if (!project) throw new Error("Откройте проект заново.");
   const chat = await readChat(id, engine);
   if (chat.running) {
-    enqueueInteractiveReply(chat, request);
-    return chat;
+    if (request.action === applyStyleAction)
+      throw new Error("Дождитесь завершения активного запроса Codex.");
+    const asset =
+      "asset" in request.values && request.values.asset
+        ? await resolveInteractiveMaterial(
+            project.folder,
+            request.values.asset,
+            request.libraryFolder,
+          )
+        : undefined;
+    if (chat.running) {
+      enqueueInteractiveReply(chat, request, asset);
+      return chat;
+    }
   }
   return sendChat(id, engine, "", { messageId: request.submissionId }, request);
 }
@@ -184,9 +201,17 @@ export async function sendChat(
     if (chat.running) throw new Error("Предыдущая правка проекта ещё выполняется.");
     if (interactive) {
       if (engine !== "codex") throw new Error("Интерактивные сообщения доступны с Codex.");
+      const asset =
+        "asset" in interactive.values && interactive.values.asset
+          ? await resolveInteractiveMaterial(
+              project.folder,
+              interactive.values.asset,
+              interactive.libraryFolder,
+            )
+          : undefined;
       const client = await workerDeck();
       const session = agentSession(await client.listSessions(), id, engine);
-      reply = prepareInteractiveReply(chat, interactive, deliveryId);
+      reply = prepareInteractiveReply(chat, interactive, asset, deliveryId);
       const current = sameInteractiveSession(session, reply.session);
       if (!current && session?.id === reply.session.sessionId)
         throw new Error("Контекст карточки изменился. Продолжите обсуждение текстом.");
@@ -195,6 +220,22 @@ export async function sendChat(
       if (session)
         expectedSession = { sessionId: session.id, conversation: session.conversation ?? 1 };
       if (!current) reply.agentText += `\n\n${reply.recoveredContext}`;
+      if (reply.document !== undefined && reply.entry) {
+        await applyStyleDocument(
+          project.folder,
+          interactive.messageId,
+          reply.document,
+          JSON.stringify(interactive.values),
+          asset ? await libraryMaterialCopy(project.folder, asset) : undefined,
+        );
+        const messages = chat.messages.slice();
+        messages[reply.index] = reply.entry;
+        await persistChat(id, engine, { ...chat, messages }, { durable: true });
+        chat.messages = messages;
+        trackChangedMessages(chat, [reply.index]);
+        unlock();
+        return chat;
+      }
       text = reply.text;
     }
     if (options.messageId) {

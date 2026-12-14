@@ -53,9 +53,10 @@ export async function checkChatInteractiveHistory(studio: Studio) {
         await page.locator(comment(first)).fill("Черновик копии");
         await page.locator('header button[title="Основной"]').click();
         await page.waitForSelector(expand(first), { visible: true });
+        await page.goto("about:blank");
         await fixture.restart();
         await fixture.request("/projects/open", { folder: duplicate.folder });
-        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
         await page.waitForSelector(expand(first), { visible: true });
         assert.equal(await page.$(comment(first)), null);
         assert.match(
@@ -63,10 +64,13 @@ export async function checkChatInteractiveHistory(studio: Studio) {
           /Старая текстовая переписка/,
         );
         await page.locator(expand(first)).click();
-        assert.equal(await page.$eval(comment(first), (input) => input.value), "Основной черновик");
+        assert.equal(
+          await page.$eval(comment(first), (input) => (input as HTMLTextAreaElement).value),
+          "Основной черновик",
+        );
         assert.ok(await page.$(`${first} [role="radio"][aria-checked="true"]`));
         assert.equal(
-          await page.$eval(comment(second), (input) => input.value),
+          await page.$eval(comment(second), (input) => (input as HTMLTextAreaElement).value),
           "Второй черновик в основном",
         );
         await page.locator(close(second)).click();

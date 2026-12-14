@@ -1,6 +1,7 @@
-import type { ChoiceValues, InteractiveMessage } from "@bestgen/interactive-chat/message";
+import { readAnimationValues } from "@bestgen/interactive-chat/animation";
+import type { InteractiveMessage, InteractiveValues } from "@bestgen/interactive-chat/message";
 
-type CardDraft = { folded?: boolean; values?: ChoiceValues };
+type CardDraft = { folded?: boolean; values?: InteractiveValues };
 const latest = new Map<string, CardDraft>();
 
 export function interactiveDraftKey(
@@ -19,16 +20,31 @@ export function readCardDraft(key: string): CardDraft {
     const stored: CardDraft | null = JSON.parse(localStorage.getItem(key) ?? "null");
     const draft: CardDraft = {
       folded: stored?.folded === true,
-      values:
-        typeof stored?.values?.choice === "string" && typeof stored.values.comment === "string"
-          ? stored.values
-          : undefined,
+      values: readValues(stored?.values),
     };
     latest.set(key, draft);
     return draft;
   } catch {
     return {};
   }
+}
+
+function readValues(values: InteractiveValues | undefined) {
+  if (
+    values &&
+    "choice" in values &&
+    typeof values.choice === "string" &&
+    typeof values.comment === "string"
+  ) {
+    const { choice, comment, color, asset } = values;
+    return {
+      choice,
+      comment,
+      ...(typeof color === "string" && { color }),
+      ...(typeof asset === "string" && { asset }),
+    };
+  }
+  return readAnimationValues(values);
 }
 
 export function saveCardDraft(key: string, change: CardDraft) {
