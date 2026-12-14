@@ -459,11 +459,7 @@ export function ProjectHeader({
             <AlertDialogClose disabled={saving} render={<ActionButton intent="quiet" />}>
               Отмена
             </AlertDialogClose>
-            <ActionButton
-              intent="danger"
-              disabled={saving}
-              onClick={() => void submit()}
-            >
+            <ActionButton intent="danger" disabled={saving} onClick={() => void submit()}>
               {saving && (
                 <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />
               )}

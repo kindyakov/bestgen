@@ -26,9 +26,20 @@ Swiss Grid основан на [примере из реестра HyperFrames](
 Если сцена состоит из нескольких соседних клипов, задайте им общий `data-bestgen-group`, уникальный для сцены. На одном клипе укажите начало и длительность всей сцены. В этом примере сцена занимает секунды 10–20, фон виден всё время, а формула появляется через две секунды и остаётся на экране шесть секунд.
 
 ```html
-<div class="clip" data-bestgen-group="intro" data-bestgen-scene-start="10" data-bestgen-scene-duration="10"
-     data-start="10" data-duration="10" data-track-index="0">Фон</div>
-<p class="clip" data-bestgen-group="intro" data-start="12" data-duration="6" data-track-index="1">Формула</p>
+<div
+  class="clip"
+  data-bestgen-group="intro"
+  data-bestgen-scene-start="10"
+  data-bestgen-scene-duration="10"
+  data-start="10"
+  data-duration="10"
+  data-track-index="0"
+>
+  Фон
+</div>
+<p class="clip" data-bestgen-group="intro" data-start="12" data-duration="6" data-track-index="1">
+  Формула
+</p>
 ```
 
 В ответе `list_scenes` у формулы будет `offset: 2`. В HTML `data-start` отсчитывается от начала композиции. У клипов вложенной композиции в ответе есть поле `clock` с её идентификатором. При вставке или удалении сцен смещения сохраняются. Изменение длительности сцены растягивает или сокращает клипы, которые занимали всю сцену. Если новый конец обрежет отдельный клип, команда вернёт ошибку до записи. При копировании сцены замените ключ группы и идентификаторы клипов.

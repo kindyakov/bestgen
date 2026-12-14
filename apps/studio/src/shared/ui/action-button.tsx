@@ -5,7 +5,8 @@ const intents = {
   primary:
     "border-transparent bg-action text-on-action enabled:hover:bg-action-hover enabled:active:brightness-90",
   secondary: "border-edge bg-raised text-ink enabled:hover:bg-control-hover enabled:active:bg-edge",
-  danger: "border-transparent bg-[#a82d3d] text-white enabled:hover:bg-[#902637] enabled:active:brightness-90",
+  danger:
+    "border-transparent bg-[#a82d3d] text-white enabled:hover:bg-[#902637] enabled:active:brightness-90",
   quiet:
     "border-transparent bg-transparent text-ink enabled:hover:bg-control-hover enabled:active:bg-edge",
 };
