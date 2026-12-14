@@ -9,6 +9,12 @@ import { Check, MessageCircleQuestion } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { apiRequest } from "@/shared/api/request";
 import { ActionButton } from "@/shared/ui/action-button";
+import {
+  clearQuestionDraft,
+  readQuestionDraft,
+  saveQuestionDraft,
+  type QuestionDraft,
+} from "./question-drafts";
 
 const custom = "custom";
 const optionValue = (label: string) => `option:${label}`;
@@ -18,8 +24,7 @@ const controlClass =
   "mt-0.5 flex size-4 shrink-0 items-center justify-center border border-subtle text-focus";
 
 type Question = ChatQuestion["questions"][number];
-type Draft = { selected: string[]; text: string };
-const emptyDraft: Draft = { selected: [], text: "" };
+const emptyDraft: QuestionDraft = { selected: [], text: "" };
 
 function QuestionFields({
   question,
@@ -28,9 +33,9 @@ function QuestionFields({
   onChange,
 }: {
   question: Question;
-  draft: Draft;
+  draft: QuestionDraft;
   disabled: boolean;
-  onChange: (draft: Draft) => void;
+  onChange: (draft: QuestionDraft) => void;
 }) {
   const label = useId();
   const options = [
@@ -96,7 +101,6 @@ function QuestionFields({
             aria-describedby={label}
             value={draft.text}
             onValueChange={(text) => onChange({ ...draft, text })}
-            maxLength={10_000}
             rows={2}
             className="w-full rounded-md border border-edge bg-panel px-2.5 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-focus"
           />
@@ -117,7 +121,7 @@ export function QuestionPrompt({
   disabled?: boolean;
   onResolved: () => void;
 }) {
-  const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+  const [drafts, setDrafts] = useState(() => readQuestionDraft(path, question.id));
   const [submitting, setSubmitting] = useState<"reply" | "dismiss">();
   const sent = useRef(false);
   const [expired, setExpired] = useState(false);
@@ -154,6 +158,7 @@ export function QuestionPrompt({
         requestId: question.id,
         ...(action === "reply" && { answers }),
       });
+      clearQuestionDraft(path, question.id);
       onResolved();
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Не удалось ответить Codex.");
@@ -177,7 +182,7 @@ export function QuestionPrompt({
             question={item}
             draft={drafts[index] ?? emptyDraft}
             disabled={locked}
-            onChange={(draft) => setDrafts((existing) => ({ ...existing, [index]: draft }))}
+            onChange={(draft) => setDrafts(saveQuestionDraft(path, question, index, draft))}
           />
         ))}
       </div>

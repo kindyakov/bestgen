@@ -2,12 +2,12 @@ import type { SessionHandleEvents } from "@workerdeck/client";
 import type { ChatSubagent } from "./chat";
 
 type Event = SessionHandleEvents["event"];
-type AgentRecord = ChatSubagent & { threadId: string };
+type AgentRecord = ChatSubagent & { threadId?: string };
 
 export const isCodexSubagentTool = (name: string) => name === "CodexAgent";
 
-export function trackCodexSubagents(turn: string) {
-  const agents = new Map<string, AgentRecord>();
+export function trackCodexSubagents(turn: string, previous: readonly ChatSubagent[] = []) {
+  const agents = new Map<string, AgentRecord>(previous.map((agent) => [agent.id, { ...agent }]));
   const tasks = new Map<string, string>();
 
   function observe(event: Event) {
@@ -25,12 +25,14 @@ export function trackCodexSubagents(turn: string) {
           const current = agents.get(part.id);
           const name =
             typeof input.subagent_type === "string" ? input.subagent_type : current?.name;
-          if (current && current.name === name) continue;
+          if (current && current.name === name && current.threadId === input.agentThreadId)
+            continue;
           agents.set(part.id, {
             id: part.id,
             turn,
             status: "running",
-            ...(current ?? { threadId: input.agentThreadId }),
+            ...current,
+            threadId: current?.threadId ?? input.agentThreadId,
             name,
           });
           updated = true;
@@ -74,7 +76,7 @@ export function trackCodexSubagents(turn: string) {
   function snapshot() {
     return Array.from(agents.values(), ({ threadId, ...agent }) => ({
       ...agent,
-      task: tasks.get(threadId),
+      task: (threadId && tasks.get(threadId)) || agent.task,
     }));
   }
 

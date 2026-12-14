@@ -54,7 +54,7 @@ export function WorkerDeckComposer({
   chatKey: string;
   focusRequest?: { id: string };
   running: boolean;
-  onSend: (text: string, files: File[]) => Promise<"keep-files" | void>;
+  onSend: (text: string, files: File[], messageId: string) => Promise<"keep-files" | void>;
   onInterrupt: () => void;
   accepts: string[];
   models: ModelSelectProps["models"];
@@ -82,7 +82,7 @@ export function WorkerDeckComposer({
     (text: string) =>
       update(chatKey, (current) =>
         current.version === version && !current.sending && current.text !== text
-          ? { ...current, text }
+          ? { ...current, text, messageId: undefined }
           : current,
       ),
     [chatKey, update, version],
@@ -134,7 +134,11 @@ export function WorkerDeckComposer({
         }
       }
       setAttachmentError(rejected.join(" "));
-      update(chatKey, (draft) => ({ ...draft, files: combined }));
+      update(chatKey, (draft) => ({
+        ...draft,
+        files: combined,
+        messageId: combined.length === draft.files.length ? draft.messageId : undefined,
+      }));
     },
     [accepts, chatKey, update],
   );
@@ -145,14 +149,16 @@ export function WorkerDeckComposer({
     const current = useChatDrafts.getState().drafts[chatKey] ?? emptyDraft;
     if (current.sending) return;
     const files = current.files.map(({ file }) => file);
+    const messageId = current.messageId ?? crypto.randomUUID();
     update(chatKey, (draft) => ({
       ...draft,
+      messageId,
       text: draft.text.trim() === text ? draft.text : text,
       sending: true,
       error: undefined,
     }));
     try {
-      const result = await onSend(text, files);
+      const result = await onSend(text, files, messageId);
       update(chatKey, (draft) => ({
         text: "",
         files: result === "keep-files" ? draft.files : [],
@@ -257,7 +263,7 @@ export function WorkerDeckComposer({
       <div
         ref={composer}
         data-slot="composer"
-        className="rounded-lg border border-edge bg-canvas focus-within:border-focus"
+        className="rounded-xl border border-edge bg-canvas shadow-sm transition-colors focus-within:border-focus/70 focus-within:ring-2 focus-within:ring-focus/10"
       >
         {staged.length > 0 && (
           <ChatImageGallery images={images}>
@@ -286,6 +292,7 @@ export function WorkerDeckComposer({
                       update(chatKey, (current) => ({
                         ...current,
                         files: current.files.filter((item) => item.key !== key),
+                        messageId: undefined,
                       }))
                     }
                   >
@@ -335,7 +342,7 @@ export function WorkerDeckComposer({
               </>
             )}
             {actions}
-            <div className="flex min-w-0 items-center gap-1">
+            <div className="chat-model flex min-w-0 items-center gap-1">
               {models.length > 0 && (
                 <ModelSelect
                   models={models.map((option) => ({
@@ -480,7 +487,7 @@ function ComposerEntry({
           </span>
         </div>
       )}
-      <div className="flex items-center justify-between gap-2 px-2 pb-2">
+      <div className="chat-toolbar mx-2 mt-1 flex items-center justify-between gap-2 border-t border-edge/60 py-1.5">
         {children}
         <ActionButton
           intent={interrupt ? "secondary" : "primary"}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OpenProject } from "@/shared/api/projects";
-import { apiRequest } from "@/shared/api/request";
+import { apiRequest, ApiResponseError } from "@/shared/api/request";
+import { useChatDrafts, emptyDraft } from "./draft-store";
 import { applyChatResponse, pollChat, type Chat, type ChatResponse } from "./chat-poll";
 
 type Snapshot = { data?: Chat; cursor: string; etag?: string };
@@ -13,13 +14,36 @@ export function useChatConnection(
 ) {
   const [data, setData] = useState<Chat>();
   const [offline, setOffline] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
   const [attempt, setAttempt] = useState(0);
   const latest = useRef<Snapshot>({ cursor: "" });
   const seen = useRef<string | undefined>(undefined);
   const pending = useRef(false);
   const generation = useRef(0);
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const retry = useCallback(() => {
+    setChecking(true);
+    setAttempt((n) => n + 1);
+  }, []);
+  const pendingId = useChatDrafts((state) =>
+    state.drafts[path]?.sending ? undefined : state.drafts[path]?.messageId,
+  );
+  useEffect(() => {
+    if (
+      !pendingId ||
+      !data?.messages.some(
+        (entry) => entry.id === pendingId && "role" in entry && entry.role === "author",
+      )
+    )
+      return;
+    useChatDrafts
+      .getState()
+      .update(path, (draft) =>
+        draft.messageId === pendingId && !draft.sending
+          ? { ...emptyDraft, version: draft.version + 1 }
+          : draft,
+      );
+  }, [pendingId, data?.messages, path]);
 
   const accept = useCallback((response: ChatResponse, etag?: string) => {
     const value = applyChatResponse(latest.current.data, response);
@@ -69,6 +93,7 @@ export function useChatConnection(
           onStartupPart("chat");
         }
       } finally {
+        if (current()) setChecking(false);
         if (!controller.signal.aborted)
           timer = setTimeout(refresh, latest.current.data?.running ? 700 : 3000);
       }
@@ -89,9 +114,16 @@ export function useChatConnection(
     generation.current++;
     setNotice("");
     try {
-      accept(await apiRequest<ChatResponse>(`${path}/send?${query}`, "POST", body));
+      accept(
+        await apiRequest<ChatResponse>(
+          `${path}/send?${query}`,
+          "POST",
+          body,
+          AbortSignal.timeout(15000),
+        ),
+      );
     } catch (error) {
-      if (error instanceof TypeError || error instanceof SyntaxError) {
+      if (!(error instanceof ApiResponseError) || error.status >= 500) {
         setOffline(true);
         throw new Error("Нет подтверждения отправки. Проверьте историю перед повтором.", {
           cause: error,
@@ -109,5 +141,5 @@ export function useChatConnection(
     accept(chat);
     retry();
   }
-  return { data, offline, retry, submit, replace, notice };
+  return { data, offline, checking, retry, submit, replace, notice };
 }

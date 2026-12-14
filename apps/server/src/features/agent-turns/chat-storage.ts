@@ -4,7 +4,7 @@ import type { ChatState } from "@bestgen/workerdeck/chat";
 import { stateDirectory } from "@bestgen/workerdeck";
 import { writeProjectFile } from "../projects/project-files";
 import { findExport } from "../exports/export.service";
-import type { Engine } from "./chat.service";
+import type { Engine } from "./chat-session";
 
 type StoredChat = Pick<ChatState, "messages" | "undo" | "exportId" | "subagents"> & {
   pendingTurn?: string;
@@ -45,7 +45,7 @@ export async function loadChat(
   id: string,
   engine: Engine,
   receipt: string | null | undefined,
-): Promise<ChatState> {
+): Promise<ChatState & { pendingTurn?: string }> {
   const serialized = await readFile(
     join(conversationDirectory(id, engine), "messages.json"),
     "utf8",
@@ -55,15 +55,14 @@ export async function loadChat(
   });
   const stored: StoredChat = serialized ? JSON.parse(serialized) : { messages: [] };
   return {
+    pendingTurn: stored.pendingTurn,
     messages: stored.messages,
     subagents: stored.subagents?.map((agent) =>
       agent.status === "running" ? { ...agent, status: "unknown" as const } : agent,
     ),
-    issue: stored.pendingTurn
-      ? "Сервер перезапущен. Итог последнего запроса неизвестен. Проверьте проект и историю перед повторной отправкой."
-      : stored.failed
-        ? "Последний запрос завершился с ошибкой. Проверьте результат перед повторной отправкой."
-        : undefined,
+    issue: stored.failed
+      ? "Последний запрос завершился с ошибкой. Проверьте результат перед повторной отправкой."
+      : undefined,
     undo: receipt === undefined ? stored.undo : (receipt ?? undefined),
     exportId: stored.exportId && findExport(stored.exportId) ? stored.exportId : undefined,
     running: false,

@@ -5076,6 +5076,8 @@ export interface paths {
       requestBody: {
         content: {
           "application/json": {
+            /** Format: uuid */
+            messageId?: string;
             text: string;
             render?: boolean;
             /** @enum {string} */

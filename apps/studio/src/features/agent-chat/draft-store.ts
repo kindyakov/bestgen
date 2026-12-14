@@ -3,6 +3,7 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
 
 type Attachment = { key: string; file: File };
 type Draft = {
+  messageId?: string;
   text: string;
   files: Attachment[];
   sending: boolean;
@@ -43,6 +44,11 @@ export const useChatDrafts = create<DraftStore>()(
       name: "bestgen.chat-drafts",
       storage: createJSONStorage(() => localDraftStorage),
       partialize: ({ drafts }) => ({
+        pending: Object.fromEntries(
+          Object.entries(drafts).flatMap(([chat, draft]) =>
+            draft?.messageId ? [[chat, draft.messageId]] : [],
+          ),
+        ),
         texts: Object.fromEntries(
           Object.entries(drafts).flatMap(([chat, draft]) =>
             draft?.text ? [[chat, draft.text]] : [],
@@ -51,13 +57,22 @@ export const useChatDrafts = create<DraftStore>()(
       }),
       merge(stored, current) {
         const texts = (stored as { texts?: unknown } | undefined)?.texts;
+        const pending = (stored as { pending?: Record<string, unknown> } | undefined)?.pending;
         if (!texts || typeof texts !== "object") return current;
         return {
           ...current,
           drafts: Object.fromEntries(
-            Object.entries(texts).flatMap(([chat, text]) =>
-              typeof text === "string" ? [[chat, { ...emptyDraft, text }]] : [],
-            ),
+            Object.entries(texts).flatMap(([chat, text]) => {
+              const id = pending?.[chat];
+              return typeof text === "string"
+                ? [
+                    [
+                      chat,
+                      { ...emptyDraft, text, messageId: typeof id === "string" ? id : undefined },
+                    ],
+                  ]
+                : [];
+            }),
           ),
         };
       },

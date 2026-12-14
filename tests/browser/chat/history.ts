@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { Page } from "puppeteer-core";
 import type { ChatMessage } from "../../../packages/workerdeck/src/chat";
 import { chatImageFixture, idleChat } from "../fixtures/requests";
 import { loader, transcript } from "../fixtures/selectors";
@@ -8,6 +9,8 @@ import { confirmTemplate } from "../projects/templates";
 const search = 'input[aria-label="Поиск по чату"]';
 const navigator = 'button[aria-label="Навигатор запросов"]';
 const find = (label: string) => `button[aria-label="${label}"]`;
+const waitForStudio = (page: Page) =>
+  page.waitForSelector(loader, { hidden: true, timeout: 30_000 });
 const mainHistory = Array.from({ length: 60 }, (_, index): ChatMessage => ({
   id: `message-${index}`,
   role: index % 2 === 0 ? "author" : "agent",
@@ -20,8 +23,21 @@ export async function checkChatHistory({ check, origin }: Studio) {
     async (page) => {
       await page.setViewport({ width: 1060, height: 900 });
       await page.goto(origin, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudio(page);
       await page.waitForSelector(navigator, { visible: true });
+      const rail = await page.$eval(navigator, (button) => {
+        const log = document.querySelector<HTMLElement>('[aria-label="История чата"]')!;
+        return {
+          markers: button.querySelectorAll("[data-request-id]").length,
+          clearOfScrollbar:
+            button.getBoundingClientRect().right <=
+            log.getBoundingClientRect().left + log.clientWidth,
+        };
+      });
+      assert.deepEqual(rail, {
+        markers: mainHistory.filter((message) => message.role === "author").length,
+        clearOfScrollbar: true,
+      });
       await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
       await page.keyboard.down("Control");
       await page.keyboard.press("f");
@@ -34,7 +50,14 @@ export async function checkChatHistory({ check, origin }: Studio) {
       await page.locator(search).fill("точка перехода");
       const closesWithinChat = await page.$eval(find("Закрыть поиск"), (button) => {
         const chat = button.closest("[data-agent-chat]")?.getBoundingClientRect();
-        return !!chat && chat.width <= 300 && button.getBoundingClientRect().right <= chat.right;
+        const toolbar = button.parentElement?.getBoundingClientRect();
+        return (
+          !!chat &&
+          !!toolbar &&
+          chat.width <= 300 &&
+          toolbar.left >= chat.left &&
+          toolbar.right <= chat.right
+        );
       });
       assert.equal(closesWithinChat, true, "Search controls should fit the narrow chat panel");
       const activeMatch = () =>
@@ -46,6 +69,7 @@ export async function checkChatHistory({ check, origin }: Studio) {
         });
       await page.waitForFunction(() => CSS.highlights.get("bestgen-chat-active-match")?.size === 1);
       assert.match((await activeMatch()) ?? "", /запись 1/);
+      await page.waitForSelector(`${navigator} [data-request-id="message-0"][aria-current="true"]`);
       await page.keyboard.press("Enter");
       assert.match((await activeMatch()) ?? "", /запись 2/);
       await page.keyboard.down("Shift");
@@ -61,6 +85,19 @@ export async function checkChatHistory({ check, origin }: Studio) {
 
       await page.keyboard.press("Enter");
       const filter = 'input[aria-label="Фильтр запросов"]';
+      await page.waitForSelector('button[aria-label^="Запрос 1."][aria-current="true"]', {
+        visible: true,
+      });
+      const dimmed = (open: boolean) =>
+        page.waitForFunction(
+          (open) => {
+            const chat = document.querySelector("[data-agent-chat]")!;
+            return getComputedStyle(chat, "::after").opacity === (open ? "1" : "0");
+          },
+          {},
+          open,
+        );
+      await dimmed(true);
       await page.locator(filter).fill("без совпадений");
       await page.waitForFunction(() => document.body.textContent?.includes("Запросы не найдены"));
       await page.locator(filter).fill("Монтажная запись 17");
@@ -69,6 +106,10 @@ export async function checkChatHistory({ check, origin }: Studio) {
       });
       assert.ok(prompt);
       await prompt.click();
+      await dimmed(false);
+      await page.waitForSelector(
+        `${navigator} [data-request-id="message-16"][aria-current="true"]`,
+      );
       await page.waitForFunction(
         (selector) => {
           const viewport = document.querySelector(selector)?.parentElement?.getBoundingClientRect();
@@ -90,6 +131,30 @@ export async function checkChatHistory({ check, origin }: Studio) {
         await page.$eval(navigator, (element) => element === document.activeElement),
         true,
       );
+
+      await page.setViewport({ width: 320, height: 900 });
+      await page.$eval(navigator, (button) => {
+        button.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "а",
+            code: "KeyF",
+            ctrlKey: true,
+            cancelable: true,
+            bubbles: true,
+          }),
+        );
+      });
+      await page.locator(search).fill("такой фразы нет");
+      assert.equal(
+        await page.$eval(find("Закрыть поиск"), (button) => {
+          const chat = button.closest("[data-agent-chat]")?.getBoundingClientRect();
+          const toolbar = button.parentElement?.getBoundingClientRect();
+          return !!chat && !!toolbar && toolbar.left >= chat.left && toolbar.right <= chat.right;
+        }),
+        true,
+      );
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(search, { hidden: true });
     },
     { chat: { ...idleChat, messages: mainHistory } },
   );
@@ -101,6 +166,7 @@ export async function checkChatHistory({ check, origin }: Studio) {
     async (page) => {
       await page.goto(origin, { waitUntil: "domcontentloaded" });
       await page.waitForSelector(navigator, { visible: true });
+      await waitForStudio(page);
       const scroller = `[aria-label="История чата"]`;
       const latest = find("К последнему сообщению");
       const unread = (count: number) => find(`К непрочитанным сообщениям, новых: ${count}`);
@@ -110,14 +176,17 @@ export async function checkChatHistory({ check, origin }: Studio) {
       await page.waitForSelector(latest, { visible: true });
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.waitForSelector(navigator, { visible: true });
+      await waitForStudio(page);
       assert.equal(await page.$eval(scroller, (element) => element.scrollTop), 500);
 
       await page.locator(find("Создать вариант")).click();
-      await page.locator('[role="dialog"] input').fill("Соседний вариант");
-      await page.locator('[role="dialog"] button[aria-label="Выбрать шаблон"]').click();
+      const variantDialog =
+        '[role="dialog"][data-open]:has(input[placeholder="Например, короткая версия"])';
+      await page.locator(`${variantDialog} input`).fill("Соседний вариант");
+      await page.locator(`${variantDialog} ${find("Выбрать шаблон")}`).click();
       await page.locator(find("Цифры")).click();
       await confirmTemplate(page);
-      await page.locator('[role="dialog"] button[type="submit"]').click();
+      await page.locator(`${variantDialog} button[type="submit"]`).click();
       await page.waitForFunction(
         (selector) =>
           document.querySelector(selector)?.textContent?.includes("Переписка другого варианта"),
@@ -129,6 +198,7 @@ export async function checkChatHistory({ check, origin }: Studio) {
         await page.$eval(transcript, (element) => element.textContent ?? ""),
         /Монтажная запись/,
       );
+      await waitForStudio(page);
       await page.locator('header button[title="Основной"]').click();
       await page.waitForFunction(
         (selector) => document.querySelector(selector)?.textContent?.includes("Монтажная запись"),
@@ -177,6 +247,60 @@ export async function checkChatHistory({ check, origin }: Studio) {
       await page.locator(latest).click();
       await page.waitForSelector(latest, { hidden: true });
       assert.equal(await page.$(unread(1)), null);
+      await page.goto("about:blank");
+      liveChat.messages.push(
+        {
+          id: "missed-start",
+          role: "agent",
+          text: "Начало ответа после закрытия чата. ".repeat(120),
+        },
+        { id: "missed-end", role: "agent", text: "Конец ответа после закрытия чата." },
+      );
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(unread(2), { visible: true });
+      await waitForStudio(page);
+      await page.locator(unread(2)).click();
+      await page.waitForSelector(unread(1), { visible: true });
+      await page.locator(latest).click();
+      await page.waitForSelector(latest, { hidden: true });
+
+      const setHidden = (hidden: boolean) =>
+        page.evaluate((value) => {
+          Object.defineProperty(document, "hidden", { configurable: true, value });
+          document.dispatchEvent(new Event("visibilitychange"));
+        }, hidden);
+      await setHidden(true);
+      const beforeHidden = await page.$eval(scroller, (element) => element.scrollTop);
+      const hiddenMessage = "Сообщение в скрытой вкладке";
+      liveChat.messages.push({ id: "hidden", role: "agent", text: hiddenMessage });
+      await page.waitForFunction(
+        (selector, text) => document.querySelector(selector)?.textContent?.includes(text),
+        {},
+        transcript,
+        hiddenMessage,
+      );
+      assert.equal(await page.$eval(scroller, (element) => element.scrollTop), beforeHidden);
+      await setHidden(false);
+      await page.waitForSelector(unread(1), { visible: true });
+      await page.locator(latest).click();
+      await page.waitForSelector(latest, { hidden: true });
+
+      const activeMessage = "Ответ в активной вкладке";
+      liveChat.messages.push({ id: "active", role: "agent", text: activeMessage });
+      await page.waitForFunction(
+        (selector, text) => {
+          const viewport = document.querySelector(selector);
+          return (
+            !!viewport &&
+            viewport.textContent?.includes(text) &&
+            viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 2
+          );
+        },
+        {},
+        scroller,
+        activeMessage,
+      );
+      assert.equal(await page.$(unread(1)), null);
     },
     {
       desktopUpdate: {
@@ -194,6 +318,72 @@ export async function checkChatHistory({ check, origin }: Studio) {
                 { id: "another-chat", role: "author", text: "Переписка другого варианта" },
               ],
             };
+      },
+    },
+  );
+
+  await check(
+    "Chat preserves its position when expansion fits history and remembers a seen streaming reply",
+    async (page) => {
+      await page.setViewport({ width: 1060, height: 900 });
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(navigator, { visible: true });
+      await waitForStudio(page);
+      const scroller = '[aria-label="История чата"]';
+      const latest = find("К последнему сообщению");
+      const at = (top: number) =>
+        page.waitForFunction(
+          (selector, offset) => document.querySelector(selector)?.scrollTop === offset,
+          {},
+          scroller,
+          top,
+        );
+      await page.waitForFunction(
+        (selector) => {
+          const element = document.querySelector(selector);
+          return (
+            !!element &&
+            element.scrollTop > 100 &&
+            element.scrollHeight - element.clientHeight - element.scrollTop < 2
+          );
+        },
+        {},
+        scroller,
+      );
+      await page.$eval(scroller, (element) => {
+        element.scrollTop = 100;
+      });
+      await page.waitForSelector(latest, { visible: true });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForSelector(navigator, { visible: true });
+      await waitForStudio(page);
+      await at(100);
+      assert.equal(await page.$('button[aria-label^="К непрочитанным сообщениям"]'), null);
+
+      await page.locator(find("Развернуть чат")).click();
+      await page.waitForFunction(
+        (selector) => {
+          const element = document.querySelector(selector);
+          return (
+            !!element && element.clientWidth > 900 && element.clientHeight === element.scrollHeight
+          );
+        },
+        {},
+        scroller,
+      );
+      await at(0);
+      await page.locator(find("Свернуть чат")).click();
+      await at(100);
+    },
+    {
+      chat: {
+        ...idleChat,
+        messages: [
+          { id: "expand-author", role: "author", text: "Разберём монтажную сцену." },
+          { id: "expand-agent", role: "agent", text: "Содержание записи. ".repeat(76) },
+        ],
+        running: true,
+        streamingText: "Часть уже прочитанного ответа.",
       },
     },
   );
@@ -222,7 +412,7 @@ export async function checkChatHistory({ check, origin }: Studio) {
         {},
         copy,
       );
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudio(page);
       const [copyAuthor, copyAgent] = await page.$$(copy);
       assert.ok(copyAuthor && copyAgent);
       await copyAuthor.focus();
@@ -234,6 +424,11 @@ export async function checkChatHistory({ check, origin }: Studio) {
       );
       await copyAgent.click();
       await page.locator(find("Копировать код")).click();
+      await page.waitForFunction(() =>
+        document
+          .querySelector('[data-search-message="agent"] [role="status"]')
+          ?.textContent?.includes("Скопировано"),
+      );
       assert.deepEqual(copied, [author, agent, code]);
       await page.evaluate(() => {
         Object.defineProperty(navigator, "clipboard", {
@@ -282,7 +477,7 @@ export async function checkChatHistory({ check, origin }: Studio) {
       await page.goto(origin, { waitUntil: "domcontentloaded" });
       const first = find("Открыть изображение сцена.png");
       await page.waitForSelector(first, { visible: true });
-      await page.waitForSelector(loader, { hidden: true });
+      await waitForStudio(page);
       const log = '[aria-label="История чата"]';
       const scrollTop = await page.$eval(log, (element) => element.scrollTop);
       await page.locator(first).click();

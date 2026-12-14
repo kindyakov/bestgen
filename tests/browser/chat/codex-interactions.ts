@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
 import type { ElementHandle, Page } from "puppeteer-core";
 import { idleChat } from "../fixtures/requests";
 import { loader } from "../fixtures/selectors";
@@ -10,6 +11,8 @@ const freeAnswer = 'textarea[data-slot="textarea"]';
 const menuItem = '[role="menuitem"]';
 const clear = "Очистить контекст";
 const question = "Codex ждёт ответа";
+const dialog = '[role="alertdialog"]';
+const actionTrigger = 'button[aria-label="Добавить действие"]';
 
 async function waitForText(page: Page, selector: string, text: string) {
   const found = await page.waitForFunction(
@@ -26,10 +29,11 @@ async function waitForText(page: Page, selector: string, text: string) {
   return element as ElementHandle<HTMLElement>;
 }
 
-export async function checkChatCodexInteractions({ check, origin }: Studio) {
+export async function checkChatCodexInteractions({ check, origin, folder }: Studio) {
   for (const desktop of [false, true]) {
     let activePath: string | undefined;
     let answersSent = 0;
+    let clearAttempts = 0;
     let clears = 0;
     let questionPending = true;
     let contextCleared = false;
@@ -45,7 +49,7 @@ export async function checkChatCodexInteractions({ check, origin }: Studio) {
         await page.waitForSelector(strip, { visible: true });
         assert.match(await page.$eval(strip, (region) => region.textContent ?? ""), /В работе/);
 
-        await page.locator('button[aria-label="Добавить действие"]').click();
+        await page.locator(actionTrigger).click();
         const disabled = await waitForText(page, menuItem, clear);
         assert.ok(
           await disabled?.evaluate(
@@ -62,7 +66,28 @@ export async function checkChatCodexInteractions({ check, origin }: Studio) {
         await page.keyboard.type("Старт");
         await (await waitForText(page, "label", "Логотип")).click();
         await (await waitForText(page, "label", "Подложка")).click();
+        await page.locator('button[aria-label="Создать вариант"]').click();
+        await page.locator('input[placeholder="Например, короткая версия"]').fill(variantName);
+        await page.locator('[role="dialog"] button[type="submit"]').click();
+        await page.waitForSelector('[role="dialog"]', { hidden: true });
+        await page.waitForSelector(`header button[title="${variantName}"][aria-pressed="true"]`);
+        await page.waitForSelector(composer);
+        assert.equal(await page.$(freeAnswer), null);
+        await page.locator('header button[title="Основной"]').click();
+        await waitForText(page, "h3", question);
+        assert.equal(await page.$eval(freeAnswer, (element) => element.value), "Старт");
         const answer = 'button[data-agent-confirm^="Отправляет уточнение"]';
+        await page.waitForFunction(
+          (selector) => {
+            const button = document.querySelector<HTMLButtonElement>(selector);
+            if (!button || button.disabled) return false;
+            button.scrollIntoView({ block: "nearest" });
+            const { x, y, width, height } = button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+          },
+          {},
+          answer,
+        );
         await page.locator(answer).click();
         await waitForText(page, '[role="alert"]', "Ответ временно недоступен");
         assert.equal(await page.$eval(freeAnswer, (element) => element.value), "Старт");
@@ -85,21 +110,37 @@ export async function checkChatCodexInteractions({ check, origin }: Studio) {
 
         await page.locator(composer).fill("Черновик варианта");
         const openClear = async () => {
-          await page.locator('button[aria-label="Добавить действие"]').click();
+          await page.locator(actionTrigger).click();
           await (await waitForText(page, menuItem, clear)).click();
-          await page.waitForSelector('[role="dialog"]', { visible: true });
+          await page.waitForSelector(dialog, { visible: true });
         };
+        const checkReturnedFocus = () =>
+          page.waitForFunction(
+            (selector) => document.activeElement?.matches(selector),
+            {},
+            actionTrigger,
+          );
         await openClear();
         assert.match(
-          await page.$eval('[role="dialog"]', (dialog) => dialog.textContent ?? ""),
+          await page.$eval(dialog, (dialog) => dialog.textContent ?? ""),
           /Сообщения .*останутся видны/,
         );
-        await (await waitForText(page, '[role="dialog"] button', "Отмена")).click();
-        await page.waitForSelector('[role="dialog"]', { hidden: true });
+        await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Отмена");
+        await page.keyboard.press("Escape");
+        await page.waitForSelector(dialog, { hidden: true });
+        await checkReturnedFocus();
+        await openClear();
+        await (await waitForText(page, `${dialog} button`, "Отмена")).click();
+        await page.waitForSelector(dialog, { hidden: true });
+        await checkReturnedFocus();
         assert.equal(clears, 0);
         await openClear();
-        await (await waitForText(page, '[role="dialog"] button', "Подтвердить очистку")).click();
-        await page.waitForSelector('[role="dialog"]', { hidden: true });
+        await (await waitForText(page, `${dialog} button`, "Подтвердить очистку")).click();
+        await waitForText(page, `${dialog} [role="alert"]`, "Очистка временно недоступна");
+        assert.equal(clears, 0);
+        await (await waitForText(page, `${dialog} button`, "Подтвердить очистку")).click();
+        await page.waitForSelector(dialog, { hidden: true });
+        await checkReturnedFocus();
         assert.equal(clears, 1);
         await page.waitForFunction(() =>
           document
@@ -111,9 +152,7 @@ export async function checkChatCodexInteractions({ check, origin }: Studio) {
           "Черновик варианта",
         );
 
-        await page.locator('button[aria-label="Создать вариант"]').click();
-        await page.locator('input[placeholder="Например, короткая версия"]').fill(variantName);
-        await page.locator('[role="dialog"] button[type="submit"]').click();
+        await page.locator(`header button[title="${variantName}"]`).click();
         await page.waitForSelector(`header button[title="${variantName}"][aria-pressed="true"]`);
         await page.waitForFunction(
           (field, agents) =>
@@ -122,7 +161,7 @@ export async function checkChatCodexInteractions({ check, origin }: Studio) {
           composer,
           strip,
         );
-        await page.locator('button[aria-label="Добавить действие"]').click();
+        await page.locator(actionTrigger).click();
         await page.waitForSelector('[role="menu"]', { visible: true });
         assert.equal(
           await page.$eval(
@@ -135,13 +174,16 @@ export async function checkChatCodexInteractions({ check, origin }: Studio) {
         await page.keyboard.press("Escape");
         await page.locator('header button[title="Основной"]').click();
         await page.waitForSelector(strip, { visible: true });
-        assert.equal(
-          await page.$eval(composer, (element) => element.textContent),
-          "Черновик варианта",
+        await page.waitForFunction(
+          (field) => document.querySelector(field)?.textContent === "Черновик варианта",
+          {},
+          composer,
         );
         assert.equal((await page.$$(strip)).length, 1);
       },
       {
+        freshFolder: await mkdtemp(`${folder}-codex-`),
+        restoreFolder: true,
         ...(desktop && {
           desktopUpdate: {
             installedVersion: "0.1.0",
@@ -213,6 +255,8 @@ export async function checkChatCodexInteractions({ check, origin }: Studio) {
           if (path.endsWith("/clear")) {
             assert.equal(questionPending, false);
             assert.deepEqual(JSON.parse((await request.fetchPostData()) ?? "{}"), {});
+            if (++clearAttempts === 1)
+              return Response.json({ message: "Очистка временно недоступна" }, { status: 422 });
             clears++;
             contextCleared = true;
             return Response.json(state());

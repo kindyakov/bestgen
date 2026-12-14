@@ -1,6 +1,76 @@
 import { expect, test } from "bun:test";
 import { chatFixture } from "./agent-chat-fixture";
 
+test("Codex skips a question request whose answers cannot be distinguished", async () => {
+  const fixture = await chatFixture();
+  try {
+    await fixture.send("Уточни композицию", async ({ ask }) => {
+      expect(
+        await ask({
+          id: "ambiguous",
+          input: {
+            questions: [
+              { question: "Как оформить?", options: [{ label: "Ярко" }] },
+              { question: "Как оформить?", options: [{ label: "Сдержанно" }] },
+            ],
+          },
+        }),
+      ).toEqual({
+        behavior: "deny",
+        message: "Не удалось показать уточнение Codex. Задайте различимые вопросы.",
+      });
+    });
+    const settled = await fixture.waitForIdle();
+    expect(settled.question).toBeUndefined();
+    expect(settled.messages).toContainEqual(expect.objectContaining({ text: "Готово" }));
+  } finally {
+    await fixture.close();
+  }
+}, 25_000);
+
+test("an expired Codex question does not hide a later question or accept an answer", async () => {
+  const fixture = await chatFixture();
+  const path = `/projects/${fixture.projectId}/chat/codex`;
+  const nextId = "q".repeat(220);
+  const answer = "а".repeat(10_001);
+  const questions = Array.from({ length: 31 }, (_, index) => ({
+    question: `Вопрос ${index + 1}`,
+    options: [],
+  }));
+  try {
+    await fixture.send("Уточни детали", async ({ ask, emit }) => {
+      void ask({
+        id: "expires",
+        expiresAt: Date.now() + 1_000,
+        input: { questions: [{ question: "Одно уточнение?", options: [] }] },
+      });
+      expect(await ask({ id: nextId, input: { questions } })).toEqual({
+        behavior: "allow",
+        updatedInput: {
+          answers: Object.fromEntries(questions.map(({ question }) => [question, answer])),
+        },
+      });
+      emit({ type: "permission_resolved", requestId: "expires", resolvedBy: "timeout" });
+    });
+    await fixture.waitFor(async () => {
+      if ((await fixture.chat()).question?.id === "expires") return true;
+    });
+    await fixture.waitFor(async () => {
+      if ((await fixture.chat()).question?.id === nextId) return true;
+    });
+    await expect(
+      fixture.request(`${path}/question`, { requestId: "expires", answers: [["Поздно"]] }),
+    ).rejects.toThrow("уже завершён");
+    await fixture.request(`${path}/question`, {
+      requestId: nextId,
+      answers: questions.map(() => [answer]),
+    });
+    expect((await fixture.waitForIdle()).question).toBeUndefined();
+  } finally {
+    await fixture.close();
+  }
+}, 25_000);
+
 test("a WorkerDeck Codex question accepts a choice and free text in the original turn", async () => {
   const fixture = await chatFixture();
   const requestId = "codex-clarification";

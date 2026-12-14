@@ -3,12 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatState } from "@bestgen/workerdeck/chat";
 
-type Session = { id: string; cwd: string; profile: string; conversation: number; status: "idle" };
+type Session = {
+  id: string;
+  cwd: string;
+  profile: string;
+  conversation: number;
+  status: "idle" | "running";
+};
 type Turn = {
   workspace: string;
   conversation: number;
   interrupted: Promise<void>;
-  ask(request: { id: string; input: object }): Promise<unknown>;
+  ask(request: { id: string; input: object; expiresAt?: number }): Promise<unknown>;
   emit(event: { type: string; [key: string]: unknown }): void;
   voice<T>(input: object): Promise<T>;
 };
@@ -95,6 +101,13 @@ export async function chatFixture(provider?: Provider) {
         const frame = JSON.parse(String(message));
         if (frame.type === "interrupt") {
           socket.data.interrupted();
+          return;
+        }
+        if (frame.type === "permission_decision") {
+          questions.get(`${socket.data.session.id}:${frame.requestId}`)?.({
+            behavior: frame.behavior,
+            message: frame.message,
+          });
           return;
         }
         if (frame.type !== "user_message") return;
@@ -250,6 +263,9 @@ export async function chatFixture(provider?: Provider) {
     folder,
     get projectId() {
       return projectId;
+    },
+    setSessionStatus(status: Session["status"]) {
+      sessions.at(-1)!.status = status;
     },
     request,
     open,

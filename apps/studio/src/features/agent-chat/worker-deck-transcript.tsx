@@ -277,7 +277,12 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
         </div>
       </div>
       <ChatSearch content={reading.content} active={Boolean(chat)} jump={reading.jump} />
-      <ChatNavigator messages={messages} progress={reading.progress} jump={reading.jump} />
+      <ChatNavigator
+        messages={messages}
+        activeRequest={reading.activeRequest}
+        scrollbarWidth={reading.scrollbarWidth}
+        jump={reading.jump}
+      />
       <ChatReadingActions
         progress={reading.progress}
         unread={reading.unread}

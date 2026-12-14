@@ -44,7 +44,8 @@ export { persistChat } from "./chat-storage";
 import { readTurnId } from "./turn-receipt";
 import { beginTurnEdit, restoreTurnEdit } from "./turn-edit";
 
-export type Engine = "codex" | "claude";
+import { agentSession, reconcileTurn, type Engine } from "./chat-session";
+export type { Engine } from "./chat-session";
 type Client = Awaited<ReturnType<typeof workerDeck>>;
 type AgentHandle = ReturnType<Client["attach"]>;
 type Chat = ChatState;
@@ -56,6 +57,7 @@ type Publish = {
   replaceId?: string;
 };
 export type SendOptions = {
+  messageId?: string;
   operation?: ChatOperation;
   scene?: { id: string; revision: string };
   render?: boolean;
@@ -70,10 +72,14 @@ const chats = new Map<string, Chat>();
 const handles = new Map<string, AgentHandle>();
 const interruptions = new Set<string>();
 const narrationCancellations = new Map<string, { stop: () => void; local?: true }>();
-const questionContexts = new Map<
-  string,
-  { sessionId: string; client: Client; pending: Map<string, ChatQuestion>; answering: Set<string> }
->();
+type QuestionContext = {
+  sessionId: string;
+  client: Client;
+  pending: Map<string, ChatQuestion>;
+  answering: Set<string>;
+  expiration?: ReturnType<typeof setTimeout>;
+};
+const questionContexts = new Map<string, QuestionContext>();
 const turnIdleMs = 12 * 60 * 1000;
 const turnActivity = new Set([
   "assistant_message",
@@ -94,15 +100,27 @@ const turnActivity = new Set([
 const log = logger("agent-turns");
 const key = (id: string, engine: Engine) => `${id}-${engine}`;
 
-function agentSession(
-  sessions: Awaited<ReturnType<Client["listSessions"]>>,
-  id: string,
-  engine: Engine,
-) {
-  const workspace = agentWorkspace(id, engine).toLowerCase();
-  return sessions.find(
-    (session) => session.profile === engine && session.cwd.toLowerCase() === workspace,
-  );
+function updateQuestion(chat: Chat, context: QuestionContext, resolvedId?: string) {
+  if (resolvedId !== undefined) context.pending.delete(resolvedId);
+  clearTimeout(context.expiration);
+  context.expiration = undefined;
+  chat.question = undefined;
+  const now = Date.now();
+  for (const question of context.pending.values()) {
+    const expiresAt = question.expiresAt;
+    if (expiresAt !== undefined && expiresAt <= now) {
+      context.pending.delete(question.id);
+      continue;
+    }
+    chat.question = question;
+    if (expiresAt !== undefined) {
+      context.expiration = setTimeout(
+        () => updateQuestion(chat, context),
+        Math.min(expiresAt - now, 2_147_483_647),
+      );
+    }
+    break;
+  }
 }
 
 function contextReading(usage: Omit<ChatContextUsage, "model"> | undefined, model?: string) {
@@ -155,20 +173,20 @@ export async function readChat(id: string, engine: Engine): Promise<Chat> {
   const identity = key(id, engine);
   const project = findProject(id);
   const active = chats.get(identity);
-  if (active?.running) return active;
+  if (active?.running) return reconcileTurn(active, id, engine);
   const receipt = project ? await readTurnId(project.folder, engine) : undefined;
   if (active) {
     if (!active.running && receipt !== undefined && active.undo !== (receipt ?? undefined)) {
       active.undo = receipt ?? undefined;
       active.reload = receipt ?? randomUUID();
     }
-    return active;
+    return reconcileTurn(active, id, engine);
   }
-  const loaded = await loadChat(id, engine, receipt);
+  const { pendingTurn, ...loaded } = await loadChat(id, engine, receipt);
   const current = chats.get(identity);
-  if (current) return current;
+  if (current) return reconcileTurn(current, id, engine);
   chats.set(identity, loaded);
-  return loaded;
+  return reconcileTurn(loaded, id, engine, pendingTurn);
 }
 
 async function runAgent(
@@ -282,12 +300,11 @@ async function runAgent(
   log.info({ projectId: id, engine, turnId: turn, resumed: Boolean(previous) }, "turn.attached");
   const identity = key(id, engine);
   const publication = new AbortController();
-  const subagents = engine === "codex" ? trackCodexSubagents(turn) : undefined;
-  const earlierSubagents = chat.subagents ?? [];
+  const subagents = engine === "codex" ? trackCodexSubagents(turn, chat.subagents) : undefined;
   function showSubagents(current: ChatSubagent[]) {
-    if (current.length) chat.subagents = [...earlierSubagents, ...current];
+    if (current.length) chat.subagents = current;
   }
-  const questions =
+  const questions: QuestionContext | undefined =
     engine === "codex"
       ? {
           client,
@@ -419,10 +436,17 @@ async function runAgent(
       }
       if (event.type === "permission_requested") {
         if (questions && isCodexQuestion(event)) {
-          const question = codexQuestion(event);
-          if (question && !interruptions.has(identity)) {
-            questions.pending.set(question.id, question);
-            chat.question ??= question;
+          if (!event.byPolicy && !interruptions.has(identity)) {
+            const question = codexQuestion(event);
+            if (question) {
+              questions.pending.set(question.id, question);
+              updateQuestion(chat, questions);
+            } else {
+              handle.deny(
+                event.request.id,
+                "Не удалось показать уточнение Codex. Задайте различимые вопросы.",
+              );
+            }
           }
         } else {
           chat.permission = {
@@ -434,10 +458,7 @@ async function runAgent(
       }
       if (event.type === "permission_resolved") {
         if (chat.permission?.id === event.requestId) chat.permission = undefined;
-        if (questions) {
-          questions.pending.delete(event.requestId);
-          chat.question = questions.pending.values().next().value;
-        }
+        if (questions) updateQuestion(chat, questions, event.requestId);
       }
       if (event.type === "session_error") finish(new Error(event.message));
       if (event.type === "session_closed") finish(new Error("WorkerDeck завершил сеанс."));
@@ -493,7 +514,10 @@ async function runAgent(
     if (subagents) showSubagents(subagents.finish());
     narrationCancellations.set(identity, { stop, local: true });
     chat.streamingText = undefined;
-    chat.question = undefined;
+    if (questions) {
+      questions.pending.clear();
+      updateQuestion(chat, questions);
+    }
     questionContexts.delete(identity);
     const changed: number[] = [];
     for (const [index, entry] of chat.messages.entries()) {
@@ -575,6 +599,16 @@ export async function sendChat(id: string, engine: Engine, text: string, options
   let attachments: ChatAttachment[] | undefined;
   try {
     chat = await readChat(id, engine);
+    if (chat.running) throw new Error("Предыдущая правка проекта ещё выполняется.");
+    if (options.messageId) {
+      const existing = chat.messages.find((entry) => entry.id === options.messageId);
+      if (existing) {
+        if (!("role" in existing) || existing.role !== "author" || existing.text !== text)
+          throw new Error("Идентификатор сообщения уже использован для другого запроса.");
+        unlock();
+        return chat;
+      }
+    }
     if (options.files?.length)
       attachments = await saveChatAttachments(conversationDirectory(id, engine), options.files);
   } catch (error) {
@@ -583,7 +617,7 @@ export async function sendChat(id: string, engine: Engine, text: string, options
   }
   const turn = randomUUID();
   const author = {
-    id: randomUUID(),
+    id: options.messageId ?? randomUUID(),
     role: "author" as const,
     turn,
     createdAt: Date.now(),
@@ -664,11 +698,11 @@ export async function answerQuestion(
   const identity = key(id, engine);
   const chat = chats.get(identity);
   const context = questionContexts.get(identity);
-  const request = chat?.question;
   const expired = () => new Error("Запрос уточнения уже завершён.");
-  if (!request || request.id !== requestId || !context || interruptions.has(identity))
-    throw expired();
-  if (request.expiresAt !== undefined && request.expiresAt <= Date.now()) throw expired();
+  if (!chat || !context || interruptions.has(identity)) throw expired();
+  updateQuestion(chat, context);
+  const request = chat.question;
+  if (!request || request.id !== requestId) throw expired();
   if (context.answering.has(requestId)) throw new Error("Ответ уже отправляется.");
   context.answering.add(requestId);
   try {
@@ -678,8 +712,7 @@ export async function answerQuestion(
       request,
       answers,
     );
-    context.pending.delete(requestId);
-    if (chat.question?.id === requestId) chat.question = context.pending.values().next().value;
+    updateQuestion(chat, context, requestId);
     if (!resolved) throw expired();
   } finally {
     context.answering.delete(requestId);
@@ -696,6 +729,7 @@ export async function clearChatContext(id: string, engine: Engine) {
     if (profile.capabilities?.clearContext !== true)
       throw new Error("Этот агент не поддерживает очистку контекста.");
     const chat = await readChat(id, engine);
+    if (chat.running) throw new Error("Дождитесь завершения активного запроса.");
     const previous = agentSession(await client.listSessions(), id, engine);
     if (!previous) throw new Error("В этом варианте ещё нет контекста Codex.");
     const session = await clearCodexContext(client, previous);
@@ -713,8 +747,11 @@ export function interruptChat(id: string, engine: Engine) {
   if (!chat?.canInterrupt || !handle) throw new Error("Агент уже завершил выполнение.");
   interruptions.add(identity);
   chat.canInterrupt = false;
-  chat.question = undefined;
-  questionContexts.get(identity)?.pending.clear();
+  const questions = questionContexts.get(identity);
+  if (questions) {
+    questions.pending.clear();
+    updateQuestion(chat, questions);
+  }
   const narration = narrationCancellations.get(identity);
   narration?.stop();
   if (!narration?.local) handle.interrupt();
@@ -727,6 +764,7 @@ export async function undoTurn(id: string, engine: Engine, turn: string, force: 
   if (!unlock) throw new Error("Дождитесь завершения активной правки.");
   try {
     const chat = await readChat(id, engine);
+    if (chat.running) throw new Error("Дождитесь завершения активного запроса.");
     if (chat.undo !== turn) throw new Error("Эта правка уже отменена или появилась более новая.");
     const { conflicts, savingAt, savedAt } = await restoreTurnEdit(
       project.folder,

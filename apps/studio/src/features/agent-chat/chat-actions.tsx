@@ -2,6 +2,7 @@ import type { ChatOperation } from "@bestgen/workerdeck/chat";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { BookmarkPlus, Plus, Undo2, Eraser } from "lucide-react";
 import { ActionButton } from "@/shared/ui/action-button";
+import type { Ref } from "react";
 
 export const operations = [
   { value: "narrate", label: "Озвучка", description: "Подготовить озвучку" },
@@ -19,6 +20,7 @@ export function ChatActions({
   canUndo,
   clearContext,
   clearDisabled,
+  triggerRef,
   onPublish,
   onUndo,
   onOperation,
@@ -29,6 +31,7 @@ export function ChatActions({
   canUndo: boolean;
   clearContext?: boolean;
   clearDisabled: boolean;
+  triggerRef: Ref<HTMLButtonElement>;
   onPublish: () => void;
   onUndo: () => void;
   onOperation: (action: ChatOperation) => void;
@@ -46,6 +49,7 @@ export function ChatActions({
       }}
     >
       <MenuTrigger
+        ref={triggerRef}
         render={<ActionButton intent="quiet" className="size-8 min-h-8 px-0" />}
         aria-label="Добавить действие"
         title="Добавить действие"

@@ -24,6 +24,7 @@ import {
 
 const engineSchema = z.enum(["codex", "claude"]);
 const send = z.object({
+  messageId: z.uuid().optional(),
   text: z.string().trim().max(100_000),
   render: z.boolean().optional(),
   operation: z.enum(["edit", "narrate", "export", "narrate-and-export"]).optional(),
@@ -43,10 +44,10 @@ const send = z.object({
 });
 const permission = z.object({ permission: z.string(), allow: z.boolean() });
 const questionAnswer = z.object({
-  requestId: z.string().min(1).max(200),
+  requestId: z.string().min(1),
   answers: z
-    .array(z.array(z.string().trim().min(1).max(10_000)).min(1).max(30))
-    .max(30)
+    .array(z.array(z.string().min(1)).min(1))
+    .min(1)
     .optional(),
 });
 const undo = z.object({ turn: z.uuid(), force: z.boolean() });

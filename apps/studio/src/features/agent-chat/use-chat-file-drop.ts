@@ -37,6 +37,13 @@ export function useChatFileDrop(
       cancel();
       if (enabled && event.dataTransfer) addFiles(event.dataTransfer.files);
     }
+    function preventFileNavigation(event: DragEvent) {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      if (event.type === "drop") cancel();
+    }
+    window.addEventListener("dragover", preventFileNavigation);
+    window.addEventListener("drop", preventFileNavigation);
     target.addEventListener("dragenter", enter);
     target.addEventListener("dragover", over);
     target.addEventListener("dragleave", leave);
@@ -51,6 +58,8 @@ export function useChatFileDrop(
       target.removeEventListener("drop", drop);
       window.removeEventListener("dragend", cancel);
       window.removeEventListener("blur", cancel);
+      window.removeEventListener("dragover", preventFileNavigation);
+      window.removeEventListener("drop", preventFileNavigation);
     };
   }, [enabled, addFiles, targetRef]);
   return dragging;

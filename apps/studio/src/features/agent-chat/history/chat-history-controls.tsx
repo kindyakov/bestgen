@@ -105,7 +105,7 @@ export function ChatSearch({
       if (event.defaultPrevented || event.isComposing || !chat?.contains(document.activeElement))
         return;
       if (
-        event.key.toLowerCase() !== "f" ||
+        (event.code !== "KeyF" && event.key.toLowerCase() !== "f") ||
         (!event.ctrlKey && !event.metaKey) ||
         event.altKey ||
         event.shiftKey
@@ -177,7 +177,7 @@ export function ChatSearch({
       </ActionButton>
       {open && (
         <div
-          className="flex items-center gap-1 rounded-lg border border-edge bg-panel p-1 shadow-lg"
+          className="flex min-w-0 items-center gap-1 rounded-lg border border-edge bg-panel p-1 shadow-lg"
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
             if (event.key === "Escape") {
@@ -203,7 +203,7 @@ export function ChatSearch({
           />
           <output
             aria-live="polite"
-            className="min-w-10 text-center text-xs tabular-nums text-subtle"
+            className="min-w-8 max-w-16 text-center text-xs tabular-nums text-subtle"
           >
             {query.trim() ? (count ? `${(index % count) + 1} / ${count}` : "Не найдено") : ""}
           </output>
@@ -241,11 +241,13 @@ export function ChatSearch({
 
 export function ChatNavigator({
   messages,
-  progress,
+  activeRequest,
+  scrollbarWidth,
   jump,
 }: {
   messages: readonly ChatMessage[];
-  progress: number;
+  activeRequest: string | undefined;
+  scrollbarWidth: number;
   jump: (id: string) => void;
 }) {
   const authors = useMemo(() => messages.filter(({ role }) => role === "author"), [messages]);
@@ -259,7 +261,10 @@ export function ChatNavigator({
   });
 
   return (
-    <div className="pointer-events-none absolute inset-y-14 right-0 z-10 flex w-4">
+    <div
+      className="pointer-events-none absolute inset-y-14 z-20 flex w-5 items-center"
+      style={{ right: scrollbarWidth + 2 }}
+    >
       <Popover
         openOnHover
         delay={180}
@@ -274,17 +279,19 @@ export function ChatNavigator({
           render={
             <ActionButton
               intent="quiet"
-              className="chat-history-rail pointer-events-auto h-full w-full min-w-0 px-0"
+              className="chat-history-rail pointer-events-auto w-full min-w-0 px-0"
             />
           }
         >
-          <span aria-hidden className="chat-history-marker" style={{ top: `${progress * 100}%` }} />
+          {authors.map(({ id }) => (
+            <span key={id} aria-hidden data-request-id={id} aria-current={id === activeRequest} />
+          ))}
         </PopoverTrigger>
         <PopoverContent
           side="left"
           sideOffset={8}
           initialFocus="[data-history-filter]"
-          className="pointer-events-auto z-40 flex max-h-[min(26rem,70svh)] w-[min(21rem,calc(100vw-2.5rem))] flex-col gap-2 rounded-lg border border-edge bg-panel p-2 text-ink shadow-lg"
+          className="pointer-events-auto z-40 flex max-h-[min(26rem,70svh)] w-[min(21rem,calc(100vw-2.5rem))] flex-col gap-1.5 rounded-lg border border-edge bg-panel p-1.5 text-ink shadow-lg"
         >
           <PopoverTitle className="flex items-center gap-2 px-1 text-sm font-semibold">
             <List aria-hidden className="size-4 text-subtle" />
@@ -294,27 +301,33 @@ export function ChatNavigator({
             data-history-filter
             aria-label="Фильтр запросов"
             placeholder="Фильтр запросов"
-            className={textInput}
+            className={`${textInput} min-h-7! py-1! text-xs!`}
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
           />
           {results.length ? (
-            <ol className="min-h-0 overflow-y-auto overscroll-contain">
+            <ol className="chat-request-list min-h-0 overflow-y-auto overscroll-contain">
               {results.map(({ id, number, title, createdAt }) => {
                 const label = title.length > 100 ? `${title.slice(0, 100)}…` : title;
                 return (
-                  <li key={id}>
+                  <li key={id} ref={id === activeRequest ? revealRequest : undefined}>
                     <PopoverClose
                       render={
                         <ActionButton
                           intent="quiet"
-                          className="w-full justify-start gap-2 px-2 text-left text-xs font-normal"
+                          aria-current={id === activeRequest}
+                          className="h-7! min-h-7! w-full justify-start gap-1.5! px-1! py-0! text-left text-xs! font-normal!"
                         />
                       }
                       aria-label={`Запрос ${number}. ${label}`}
                       onClick={() => jump(id)}
                     >
-                      <span className="min-w-6 text-subtle tabular-nums">{number}</span>
+                      <span
+                        className="shrink-0 text-right text-subtle tabular-nums"
+                        style={{ width: `${String(authors.length).length}ch` }}
+                      >
+                        {number}
+                      </span>
                       <span title={label} className="flex-1 truncate">
                         {label}
                       </span>
@@ -337,6 +350,12 @@ export function ChatNavigator({
   );
 }
 
+function revealRequest(row: HTMLLIElement | null) {
+  if (!row) return;
+  const frame = requestAnimationFrame(() => row.scrollIntoView({ block: "nearest" }));
+  return () => cancelAnimationFrame(frame);
+}
+
 export function ChatReadingActions({
   progress,
   unread,
@@ -350,10 +369,10 @@ export function ChatReadingActions({
 }) {
   if (progress === 1 && !unread.count) return null;
   return (
-    <div className="absolute right-5 bottom-2 z-10 flex items-center gap-1.5">
+    <div className="absolute right-5 bottom-2 z-10 flex max-w-[calc(100%-1.75rem)] items-center gap-1.5">
       {unread.first && (
         <ActionButton
-          className="min-h-8 px-2 text-xs shadow-sm"
+          className="min-h-8 min-w-0 px-2 text-xs whitespace-normal shadow-sm"
           aria-label={`К непрочитанным сообщениям, новых: ${unread.count}`}
           onClick={() => {
             if (unread.first) jump(unread.first);

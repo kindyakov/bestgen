@@ -4,6 +4,43 @@ import { idleChat } from "../fixtures/requests";
 import { loader, transcript } from "../fixtures/selectors";
 
 export async function checkChatReconnect({ check, origin }: Studio) {
+  let submitted = 0;
+  const accepted: typeof idleChat = { ...idleChat, messages: [] };
+  await check(
+    "Chat reconciles an accepted message after a lost POST acknowledgement",
+    async (page) => {
+      await page.goto(origin, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector(loader, { hidden: true });
+      const composer = '[data-slot="composer"] [contenteditable="true"]';
+      await page.locator(composer).fill("Запусти монтаж");
+      await page.locator('button[aria-label="Отправить"]').click();
+      await page.waitForFunction(
+        (selector) => document.querySelector(selector)?.textContent?.includes("Монтаж принят"),
+        {},
+        transcript,
+      );
+      await page.waitForFunction(
+        (selector) => document.querySelector(selector)?.textContent === "",
+        {},
+        composer,
+      );
+      assert.equal(submitted, 1);
+    },
+    {
+      async chatForPath(path, request) {
+        if (path.endsWith("/send")) {
+          submitted++;
+          const { messageId, text } = JSON.parse((await request.fetchPostData())!);
+          accepted.messages = [
+            { id: messageId ?? "unknown", role: "author", text, turn: "only" },
+            { id: "receipt", role: "agent", text: "Монтаж принят", turn: "only" },
+          ];
+          return new Response(null, { status: 502 });
+        }
+        if (path.endsWith("/chat/codex")) return accepted;
+      },
+    },
+  );
   let phase: "running" | "offline" | "done" = "running";
   let sends = 0;
   await check(

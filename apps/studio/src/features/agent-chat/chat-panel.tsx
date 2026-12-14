@@ -1,11 +1,14 @@
 "use client";
 
+import "./chat-toolbar.css";
+
 import type { ChatOperation } from "@bestgen/workerdeck/chat";
 import { Input } from "@ui-sdk/react/input";
 import { ChatActions, operations } from "./chat-actions";
 import { Download, X } from "lucide-react";
 import { ClearContextDialog } from "./engine/clear-context-dialog";
 import { QuestionPrompt } from "./engine/question-prompt";
+import { keepQuestionDraftFor } from "./engine/question-drafts";
 import { useChatDrafts } from "./draft-store";
 import dynamic from "next/dynamic";
 import { useDeferredValue, useEffect, useRef, useState, type RefObject } from "react";
@@ -21,6 +24,7 @@ import { StudioSelect } from "@/shared/ui/studio-select";
 import { ChatHeader, useExpandedChat, type Engine } from "./chat-header";
 import { ChatAudioDialog, type ChatAudio } from "./chat-audio-dialog";
 import { useChatConnection } from "./use-chat-connection";
+import { ConnectionNotice } from "./connection-notice";
 
 const WorkerDeckTranscript = dynamic(
   () => import("./worker-deck-transcript").then((module) => module.WorkerDeckTranscript),
@@ -120,13 +124,17 @@ function Conversation({
   onStartupPart: (part: "chat") => void;
 }) {
   const path = `/projects/${project.projectId}/chat/${engine}`;
-  const { data, offline, retry, submit, notice, replace } = useChatConnection(
+  const { data, offline, retry, checking, submit, notice, replace } = useChatConnection(
     path,
     project.folder,
     onUpdated,
     onStartupPart,
   );
   const [confirmClear, setConfirmClear] = useState(false);
+  const actionsTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (data && !offline) keepQuestionDraftFor(path, data.question?.id);
+  }, [data, offline, path]);
   const sending = useChatDrafts((state) => state.drafts[path]?.sending);
   const clearDisabled = Boolean(
     offline || sending || data?.running || !data?.available || !data.messages.length,
@@ -199,7 +207,7 @@ function Conversation({
     };
   }, [exportId]);
 
-  async function send(text: string, files: File[]) {
+  async function send(text: string, files: File[], messageId: string) {
     const shortcut = /^\/([a-z-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim());
     const command = shortcut?.[1]?.toLowerCase();
     const task = shortcut?.[2]?.trim();
@@ -242,6 +250,7 @@ function Conversation({
     setError("");
     setExportJob(undefined);
     const parameters: Send = {
+      messageId,
       text: prompt,
       operation: requestedOperation,
       ...(scene && { scene: { id: scene.id, revision: scene.revision } }),
@@ -331,7 +340,7 @@ function Conversation({
           >
             <span
               aria-hidden="true"
-              className={`size-1.5 shrink-0 rounded-full ${running ? "bg-focus motion-safe:animate-pulse" : data?.available ? "bg-success" : "bg-subtle"}`}
+              className={`size-1.5 shrink-0 rounded-full ${offline ? "bg-[var(--connection-accent)] motion-safe:animate-pulse" : running ? "bg-focus motion-safe:animate-pulse" : data?.available ? "bg-success" : "bg-subtle"}`}
             />
             <span className="sr-only @[21rem]:not-sr-only">{status}</span>
           </div>,
@@ -357,19 +366,19 @@ function Conversation({
         generating={running}
         onClose={() => setAudio(undefined)}
       />
-      {confirmClear && (
-        <ClearContextDialog
-          path={path}
-          disabled={clearDisabled}
-          projectName={project.variant?.name ?? project.name}
-          onCleared={(chat) => {
-            replace(chat);
-            setOptions((previous) => ({ ...previous, contextUsage: chat.contextUsage }));
-          }}
-          onClose={() => setConfirmClear(false)}
-        />
-      )}
-      <div className="max-h-[55%] shrink-0 space-y-2 overflow-auto bg-panel px-1 pb-1">
+      <ClearContextDialog
+        open={confirmClear}
+        path={path}
+        disabled={clearDisabled}
+        projectName={project.variant?.name ?? project.name}
+        returnFocus={actionsTrigger}
+        onCleared={(chat) => {
+          replace(chat);
+          setOptions((previous) => ({ ...previous, contextUsage: chat.contextUsage }));
+        }}
+        onClose={() => setConfirmClear(false)}
+      />
+      <div className="max-h-[55%] shrink-0 space-y-2 overflow-auto bg-panel px-2 pb-2">
         {data?.question && (
           <QuestionPrompt
             key={data.question.id}
@@ -402,18 +411,8 @@ function Conversation({
             </div>
           </div>
         )}
-        {offline && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-raised p-2 text-sm"
-          >
-            Связь прервана. Сверяем историю с сервером…
-            <ActionButton aria-label="Восстановить соединение" intent="quiet" onClick={retry}>
-              Повторить подключение
-            </ActionButton>
-          </div>
-        )}
-        {(error || notice || data?.issue) && (
+        {offline && <ConnectionNotice retry={retry} checking={checking} />}
+        {!offline && (error || notice || data?.issue) && (
           <p
             role="alert"
             className="max-h-24 overflow-auto rounded-md bg-raised p-2 text-sm text-danger"
@@ -566,6 +565,7 @@ function Conversation({
                 canUndo={Boolean(data.undo && !running)}
                 clearContext={options.clearContext}
                 clearDisabled={clearDisabled}
+                triggerRef={actionsTrigger}
                 onOperation={setOperation}
                 onClear={() => setConfirmClear(true)}
                 onPublish={() => void togglePublish()}

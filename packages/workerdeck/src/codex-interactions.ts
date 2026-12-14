@@ -31,33 +31,35 @@ export function isCodexQuestion(event: Permission) {
   return event.request.toolName === "AskUserQuestion";
 }
 
-export function codexQuestion({ request, byPolicy }: Permission): ChatQuestion | undefined {
-  if (byPolicy || !Array.isArray(request.input.questions)) return;
-  const questions = request.input.questions.flatMap((item) => {
-    if (typeof item?.question !== "string" || !item.question.trim()) return [];
-    const options = Array.isArray(item.options)
-      ? (item.options as ({ label?: unknown; description?: unknown } | null)[]).flatMap((option) =>
-          typeof option?.label === "string" && option.label.trim()
-            ? [
-                {
-                  label: option.label,
-                  description:
-                    typeof option.description === "string" ? option.description : undefined,
-                },
-              ]
-            : [],
-        )
-      : [];
-    return [
-      {
-        question: item.question,
-        header: typeof item.header === "string" ? item.header : undefined,
-        options,
-        multiSelect: item.multiSelect === true || undefined,
-      },
-    ];
-  });
-  if (questions.length) return { id: request.id, questions, expiresAt: request.expiresAt };
+export function codexQuestion({ request }: Permission): ChatQuestion | undefined {
+  const raw = request.input?.questions;
+  if (!Array.isArray(raw) || !raw.length) return;
+  const questions: ChatQuestion["questions"] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item?.question !== "string" || !item.question.trim() || seen.has(item.question))
+      return;
+    seen.add(item.question);
+    if (item.options != null && !Array.isArray(item.options)) return;
+    const options: ChatQuestion["questions"][number]["options"] = [];
+    const labels = new Set<string>();
+    for (const option of item.options ?? []) {
+      if (typeof option?.label !== "string" || !option.label.trim() || labels.has(option.label))
+        return;
+      labels.add(option.label);
+      options.push({
+        label: option.label,
+        description: typeof option.description === "string" ? option.description : undefined,
+      });
+    }
+    questions.push({
+      question: item.question,
+      header: typeof item.header === "string" ? item.header : undefined,
+      options,
+      multiSelect: item.multiSelect === true || undefined,
+    });
+  }
+  return { id: request.id, questions, expiresAt: request.expiresAt };
 }
 
 export async function resolveCodexQuestion(
@@ -71,7 +73,9 @@ export async function resolveCodexQuestion(
     (answers.length !== request.questions.length ||
       answers.some(
         (answer, index) =>
-          !answer.length || (answer.length > 1 && !request.questions[index]?.multiSelect),
+          !answer.length ||
+          answer.some((value) => !value.trim()) ||
+          (answer.length > 1 && !request.questions[index]?.multiSelect),
       ))
   ) {
     throw new Error("Ответьте на каждый вопрос, соблюдая доступное число вариантов.");
