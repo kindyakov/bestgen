@@ -446,7 +446,9 @@ export function registerProjectRoutes(api: OpenAPIHono) {
         "Content-Security-Policy": previewPolicy,
         "Access-Control-Allow-Origin": "*",
         "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, max-age=31536000, immutable",
+        // The player runtime can change without a new project revision.
+        "Cache-Control":
+          file === "index.html" && !source ? "no-store" : "private, max-age=31536000, immutable",
       },
     });
   });

@@ -64,6 +64,8 @@ test.skipIf(!process.env.BESTGEN_FFMPEG_DIR)(
       await rm(folder, { recursive: true, force: true });
     }
   },
+  // Includes FFmpeg import and two full lesson bundles on Windows.
+  15_000,
 );
 test.skipIf(!process.env.BESTGEN_FFMPEG_DIR)(
   "mascot envelope follows speech energy and silence at 60 fps",
@@ -300,6 +302,39 @@ test.skipIf(!process.env.BESTGEN_FFMPEG_DIR)(
     }
   },
 );
+
+test("agent publication preserves explicitly muted new and existing tracks", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-voice-"));
+  const workspace = await mkdtemp(join(tmpdir(), "bestgen-voice-agent-"));
+  try {
+    const path = join(folder, "index.html");
+    const muted = '<audio id="music" src="music.wav" data-hidden></audio>';
+    const source = projectTemplateComposition("title", "16:9").replace(
+      "</main>",
+      muted + "</main>",
+    );
+    await Bun.write(path, source);
+    const edit = await beginTurnEdit(folder, workspace, true);
+    await edit.prepareWorkspace();
+    const bytes = wrapNarrationPcm(new Uint8Array(sampleRate * 2)).bytes;
+    const line = "assets/narration/" + digest(bytes) + ".wav";
+    await Bun.write(join(workspace, line), bytes);
+    await edit.narrationDraft.onStagedClip(line, "Привет!", 1);
+    const voice = `<audio id="voice" src="${line}" data-start="0" data-duration="1" data-hidden></audio>`;
+    await Bun.write(join(workspace, "index.html"), source.replace("</main>", voice + "</main>"));
+    await edit.publish({
+      projectId: crypto.randomUUID(),
+      turn: { engine: "codex", id: crypto.randomUUID() },
+      scene: undefined,
+      signal: new AbortController().signal,
+    });
+    const published = await Bun.file(path).text();
+    expect(published).toContain(muted);
+    expect(published).toContain(voice);
+  } finally {
+    for (const root of [folder, workspace]) await rm(root, { recursive: true, force: true });
+  }
+});
 
 test.skipIf(!process.env.BESTGEN_FFMPEG_DIR)(
   "agent publication embeds the staged line captions and envelope in the editable lesson",

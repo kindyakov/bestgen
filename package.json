@@ -15,6 +15,7 @@
     "test:installer-ui": "pwsh -NoProfile -File scripts/test-installer-ui.ps1",
     "check:workflows": "pwsh -NoProfile -File scripts/check-workflows.ps1",
     "test:browser": "bun scripts/test-browser.ts",
+    "test:preview:projects": "bun scripts/check-preview-projects.ts",
     "test:clay:windows": "bun scripts/check-clay-windows.ts",
     "test:update:windows": "pwsh -NoProfile -File scripts/test-update-windows.ps1",
     "build": "bun scripts/build.ts",
@@ -33,7 +34,7 @@
     "packages/*"
   ],
   "patchedDependencies": {
-    "@hyperframes/studio@0.10.23": "patches/@hyperframes%2Fstudio@0.10.23.patch",
+    "@hyperframes/studio@0.10.42": "patches/@hyperframes%2Fstudio@0.10.42.patch",
     "@workerdeck/client@4.8.0": "patches/@workerdeck%2Fclient@4.8.0.patch",
     "@workerdeck/core@4.8.0": "patches/@workerdeck%2Fcore@4.8.0.patch",
     "@workerdeck/server@4.8.0": "patches/@workerdeck%2Fserver@4.8.0.patch"

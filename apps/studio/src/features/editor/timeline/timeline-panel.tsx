@@ -11,6 +11,7 @@ import {
   zoomTimelineToRange,
 } from "@bestgen/hyperframes/timeline";
 import type { HyperframesPlayer } from "@bestgen/hyperframes/player";
+import { seekPreview } from "../preview-frame";
 import { Input } from "@ui-sdk/react/input";
 import {
   Popover,
@@ -271,7 +272,7 @@ export function TimelinePanel({
             showAudioEffects={false}
             showKeyframes={false}
             onSelectElement={setPicked}
-            onSeek={(time) => player?.seek(time)}
+            onSeek={(time) => seekPreview(player, time)}
             onMoveElement={(element, updates) =>
               save([{ id: element.id, startTime: updates.start, duration: element.duration }])
             }

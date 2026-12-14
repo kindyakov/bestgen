@@ -1,3 +1,9 @@
+import type { HyperframesPlayer } from "@bestgen/hyperframes/player";
+
+export function seekPreview(player: HyperframesPlayer | null | undefined, seconds: number) {
+  player?.seek(seconds, { keepPlaying: true });
+}
+
 export function previewFrameUrl(source: string, studioOrigin: string) {
   const url = new URL(source, studioOrigin);
   if (
@@ -12,7 +18,7 @@ export function previewFrameUrl(source: string, studioOrigin: string) {
       url.hostname = `preview-${id.slice(0, 32)}.localhost`;
     else if (url.hostname === "127.0.0.1") url.hostname = "localhost";
     else if (url.hostname === "localhost") url.hostname = "127.0.0.1";
-    url.searchParams.set("bestgen-runtime", "seek-2");
+    url.searchParams.set("bestgen-runtime", "0.10.42");
   }
   return url.href;
 }

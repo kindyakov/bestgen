@@ -47,7 +47,7 @@ export async function renderEnvironment(base = process.env, cwd = process.cwd())
       : env[key]?.trim();
     if (configured) env[key] = resolve(configured);
   }
-  // HyperFrames 0.10.23 keeps the CLI's media lookup in this chunk. Run it in
+  // HyperFrames 0.10.42 keeps the CLI's media lookup in this chunk. Run it in
   // the render directory with the render environment and the same trust rules.
   const implicit = names.filter((name) => !env[`HYPERFRAMES_${name.toUpperCase()}_PATH`]?.trim());
   if (implicit.length) {
