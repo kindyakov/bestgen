@@ -8,12 +8,21 @@ export function useCompositionPlayer(
     interactive = false,
     start,
     end,
-  }: { hover?: boolean; interactive?: boolean; start?: number; end?: number } = {},
+    range,
+  }: {
+    hover?: boolean;
+    interactive?: boolean;
+    start?: number;
+    end?: number;
+    range?: { start: number; end: number };
+  } = {},
 ) {
   const host = useRef<HTMLSpanElement>(null);
   const player = useRef<HyperframesPlayer | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [playing, setPlaying] = useState(false);
+  const rangeStart = range?.start;
+  const rangeEnd = range?.end;
 
   useEffect(() => {
     const container = host.current;
@@ -33,9 +42,14 @@ export function useCompositionPlayer(
       element.inert = !interactive;
       element.toggleAttribute("interactive", interactive);
       if (end === undefined) element.setAttribute("loop", "");
-      if (hover || start !== undefined) element.setAttribute("muted", "");
+      if (rangeStart !== undefined && rangeEnd !== undefined) {
+        element.setAttribute("range-start", String(rangeStart));
+        element.setAttribute("range-end", String(rangeEnd));
+      }
+      if (hover || start !== undefined || rangeStart !== undefined)
+        element.setAttribute("muted", "");
       const autoPlay = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (autoPlay && start === undefined) {
+      if (autoPlay && start === undefined && rangeStart === undefined) {
         element.setAttribute("autoplay", "");
       }
       if (start !== undefined && end !== undefined) {
@@ -96,7 +110,7 @@ export function useCompositionPlayer(
       player.current?.remove();
       player.current = null;
     };
-  }, [source, hover, interactive, start, end]);
+  }, [source, hover, interactive, start, end, rangeStart, rangeEnd]);
 
   return { host, player, status, playing };
 }

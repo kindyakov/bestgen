@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { hostAuth, WorkerDeckClient, type SessionHandleEvents } from "@workerdeck/client";
 import { compactCodexContext, supportsCodexCompaction } from "../src/codex-interactions";
+import { steerCodex } from "../src/steer";
 
 type Handle = ReturnType<WorkerDeckClient["attach"]>;
 type Event = SessionHandleEvents["event"];
@@ -101,6 +102,114 @@ async function startGateway(dir: string, configure?: string) {
 }
 
 const idle = (event: Event) => event.type === "status_changed" && event.status === "idle";
+
+function nextFrame(socket: WebSocket, type: string) {
+  const result = Promise.withResolvers<Record<string, unknown>>();
+  const timer = setTimeout(() => {
+    socket.removeEventListener("message", receive);
+    result.reject(new Error(`Timed out waiting for ${type}`));
+  }, 4000);
+  function receive(event: MessageEvent) {
+    const frame = JSON.parse(String(event.data));
+    if (frame.type !== type) return;
+    socket.removeEventListener("message", receive);
+    clearTimeout(timer);
+    result.resolve(frame);
+  }
+  socket.addEventListener("message", receive);
+  return result.promise;
+}
+
+test("the installed gateway preserves a definitive prompt refusal across reconnect", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "bestgen-workerdeck-prompt-"));
+  let gateway: Awaited<ReturnType<typeof startGateway>> | undefined;
+  const sockets: WebSocket[] = [];
+  try {
+    gateway = await startGateway(dir);
+    const session = await gateway.client.createSession({ cwd: dir, profile: "codex" });
+    const request = {
+      type: "user_message",
+      clientId: "same-request",
+      generation: session.conversation ?? 1,
+      text: "Prompt with an unavailable attachment",
+    };
+    const first = gateway.client.openSocket(session.id, 0);
+    sockets.push(first);
+    await nextFrame(first, "attached");
+    const refused = nextFrame(first, "ack");
+    first.send(JSON.stringify({ ...request, attachmentIds: ["missing"] }));
+    expect(await refused).toEqual({ type: "ack", clientId: request.clientId, notDelivered: true });
+    first.close();
+    const second = gateway.client.openSocket(session.id, 0);
+    sockets.push(second);
+    await nextFrame(second, "attached");
+    const replay = nextFrame(second, "ack");
+    second.send(JSON.stringify(request));
+    expect(await replay).toEqual({ type: "ack", clientId: request.clientId, notDelivered: true });
+  } finally {
+    for (const socket of sockets) socket.close();
+    await gateway?.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 25_000);
+
+test("the installed gateway steers long replies and correlates refusals without ending the active turn", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "bestgen-workerdeck-steer-"));
+  let gateway: Awaited<ReturnType<typeof startGateway>> | undefined;
+  let handle: Handle | undefined;
+  try {
+    gateway = await startGateway(dir);
+    const cwd = dir;
+    const session = await gateway.client.createSession({ cwd, profile: "codex" });
+    handle = gateway.client.attach(session.id);
+    const attached = await nextEvent(handle, "attached");
+    const generation = attached.session.conversation ?? 1;
+    expect(attached.steerOnly).toBe(true);
+    const failures: string[] = [];
+    handle.on("protocolError", (error) => failures.push(error));
+    const running = nextEvent(
+      handle,
+      "event",
+      (event) => event.type === "status_changed" && event.status === "running",
+    );
+    handle.send("regular turn");
+    await running;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (
+        (
+          await Bun.file(join(dir, "requests"))
+            .text()
+            .catch(() => "")
+        ).includes("turn/start")
+      )
+        break;
+      await Bun.sleep(20);
+    }
+    // The local App Server writes the turn ID before WorkerDeck can steer it.
+    await Bun.sleep(100);
+    expect(
+      await Promise.all([
+        steerCodex(handle, generation + 1, "stale", "wrong conversation"),
+        steerCodex(handle, generation, "oversize", "a".repeat(20_001)),
+        steerCodex(handle, generation, "review", "я".repeat(15_600)),
+      ]),
+    ).toEqual(["unavailable", "unavailable", "delivered"]);
+    await writeFile(join(dir, "unsupported-steer"), "");
+    expect(await steerCodex(handle, generation, "unsupported", "another review")).toBe(
+      "unavailable",
+    );
+    expect(failures).toEqual([]);
+    const done = nextEvent(handle, "event", idle);
+    handle.interrupt();
+    await done;
+    expect(await steerCodex(handle, generation, "after-interrupt", "too late")).toBe("unavailable");
+    expect((await Bun.file(join(dir, "requests")).text()).match(/turn\/steer/g)).toHaveLength(1);
+  } finally {
+    handle?.detach();
+    await gateway?.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 25_000);
 
 test("the installed gateway refuses racing and stale requests, then compacts the current idle Codex thread", async () => {
   const dir = await mkdtemp(join(tmpdir(), "bestgen-workerdeck-compact-"));

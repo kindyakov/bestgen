@@ -1,3 +1,4 @@
+import type { InteractiveSession } from "@bestgen/interactive-chat/message";
 import { agentWorkspace, workerDeck } from "@bestgen/workerdeck";
 import type { ChatState as Chat, ChatContextUsage } from "@bestgen/workerdeck/chat";
 
@@ -25,6 +26,15 @@ export function agentSession(
   const workspace = agentWorkspace(id, engine).toLowerCase();
   return sessions.find(
     (session) => session.profile === engine && session.cwd.toLowerCase() === workspace,
+  );
+}
+
+export function sameInteractiveSession(
+  session: { id: string; conversation?: number } | undefined,
+  expected: InteractiveSession,
+) {
+  return (
+    session?.id === expected.sessionId && (session.conversation ?? 1) === expected.conversation
   );
 }
 

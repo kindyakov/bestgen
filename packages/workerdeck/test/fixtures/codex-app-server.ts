@@ -4,6 +4,7 @@ import { join } from "node:path";
 const threadId = "019a6581-1671-70ad-9a01-c314dbb88333";
 const send = (body: object) => process.stdout.write(JSON.stringify(body) + "\n");
 const thread = { id: threadId, turns: [], cwd: process.cwd(), modelProvider: "openai" };
+let complete: (() => void) | undefined;
 
 if (process.argv.includes("--version")) {
   process.stdout.write("codex-cli 0.177.1\n");
@@ -26,10 +27,29 @@ for await (const line of console) {
       const item = { id: "compacted", type: "contextCompaction" };
       event("item/started", { item });
       event("item/completed", { item });
+      event("turn/completed", { turn: { ...turn, status: "completed" } });
     } else {
-      while (!existsSync(join(process.cwd(), "release-turn"))) await Bun.sleep(20);
+      const release = setInterval(() => {
+        if (existsSync(join(process.cwd(), "release-turn"))) complete?.();
+      }, 20);
+      complete = () => {
+        clearInterval(release);
+        complete = undefined;
+        event("turn/completed", { turn: { ...turn, status: "completed" } });
+      };
     }
-    event("turn/completed", { turn: { ...turn, status: "completed" } });
+  } else if (method === "turn/steer") {
+    if (existsSync(join(process.cwd(), "unsupported-steer")))
+      send({ id, error: { code: -32601, message: "Method not found" } });
+    else if (!complete || params.threadId !== threadId || params.expectedTurnId !== "regular")
+      send({ id, error: { code: -32602, message: "no active turn" } });
+    else {
+      appendFileSync(join(process.cwd(), "requests"), method + "\n");
+      send({ id, result: { turnId: "regular" } });
+    }
+  } else if (method === "turn/interrupt") {
+    send({ id, result: {} });
+    complete?.();
   } else {
     const result =
       method === "initialize"

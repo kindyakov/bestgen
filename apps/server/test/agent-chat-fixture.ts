@@ -15,6 +15,7 @@ type Turn = {
   workspace: string;
   prompt: string;
   conversation: number;
+  sessionId: string;
   interrupted: Promise<void>;
   ask(request: { id: string; input: object; expiresAt?: number }): Promise<unknown>;
   emit(event: { type: string; [key: string]: unknown }): void;
@@ -33,19 +34,30 @@ async function waitFor<T>(read: () => Promise<T | undefined>) {
   throw new Error("Chat fixture timed out.");
 }
 
-export async function chatFixture(provider?: Provider) {
-  const root = await mkdtemp(join(tmpdir(), "bestgen-chat-narration-"));
+export async function chatFixture(
+  provider?: Provider,
+  composition = '<main data-composition-id="main"></main>',
+  prefix = "bestgen-chat-narration-",
+) {
+  const root = await mkdtemp(join(tmpdir(), prefix));
   const state = join(root, "state");
   const folder = join(root, "project");
   const portFile = join(state, "test-port");
   const sessions: Session[] = [];
+  let nextSessionId = 0;
   const questions = new Map<string, (answer: unknown) => void>();
   let canClearContext = true;
   let canCompactContext = true;
+  let canSteer = true;
+  let attachedConversation: number | undefined;
+  let replacementAttachment: number | undefined;
   let sessionsAvailable = true;
   let clearRefusal: string | undefined;
+  let refusePrompt = false;
+  let steer: ((text: string) => Promise<"delivered" | "unavailable" | "unknown">) | undefined;
   let action: TurnAction | undefined;
   let finalUsage: ChatState["contextUsage"];
+  let afterTurnResult: (() => void) | undefined;
   let error: unknown;
   const gateway = Bun.serve<SocketState>({
     hostname: "127.0.0.1",
@@ -75,7 +87,7 @@ export async function chatFixture(provider?: Provider) {
             : Response.json({ error: "WorkerDeck is unavailable." }, { status: 503 });
         const { cwd, profile } = (await request.json()) as { cwd: string; profile: string };
         const session: Session = {
-          id: String(sessions.length + 1),
+          id: String(++nextSessionId),
           cwd,
           profile,
           conversation: 1,
@@ -110,16 +122,28 @@ export async function chatFixture(provider?: Provider) {
     },
     websocket: {
       open(socket) {
-        socket.send(
-          JSON.stringify({
-            type: "attached",
-            session: socket.data.session,
-            compactContext: canCompactContext,
-          }),
-        );
+        const attach = (conversation = socket.data.session.conversation) =>
+          socket.send(
+            JSON.stringify({
+              type: "attached",
+              session: { ...socket.data.session, conversation },
+              compactContext: canCompactContext,
+              ...(canSteer && { steerOnly: true }),
+            }),
+          );
+        attach(attachedConversation);
+        if (replacementAttachment !== undefined) {
+          attach(replacementAttachment);
+          replacementAttachment = undefined;
+        }
       },
       async message(socket, message) {
         const frame = JSON.parse(String(message));
+        if (frame.type === "steer_only") {
+          const outcome = (await steer?.(frame.text)) ?? "unavailable";
+          socket.send(JSON.stringify({ type: "steer_result", id: frame.id, outcome }));
+          return;
+        }
         if (frame.type === "interrupt") {
           socket.data.interrupted();
           return;
@@ -133,6 +157,13 @@ export async function chatFixture(provider?: Provider) {
         }
         const compact = frame.type === "compact_context";
         if (!compact && frame.type !== "user_message") return;
+        if (!compact && refusePrompt) {
+          refusePrompt = false;
+          socket.send(
+            JSON.stringify({ type: "ack", clientId: frame.clientId, notDelivered: true }),
+          );
+          return;
+        }
         const { session } = socket.data;
         const prompt = compact ? "/compact" : frame.text;
         session.sdkSessionId ??= `${session.id}:${session.conversation}`;
@@ -165,6 +196,7 @@ export async function chatFixture(provider?: Provider) {
             workspace,
             prompt,
             conversation: socket.data.session.conversation,
+            sessionId: session.id,
             interrupted: interrupted.promise,
             emit,
             async ask(request) {
@@ -213,6 +245,8 @@ export async function chatFixture(provider?: Provider) {
             durationMs: 1,
             totalCostUsd: 0,
           });
+          afterTurnResult?.();
+          afterTurnResult = undefined;
           if (compact) {
             if (finalUsage) emit({ type: "context_usage", usage: finalUsage });
             emit({ type: "status_changed", status: "idle" });
@@ -287,7 +321,7 @@ export async function chatFixture(provider?: Provider) {
     await rm(root, { force: true, recursive: true, maxRetries: 2 });
   }
   try {
-    await Bun.write(join(folder, "index.html"), '<main data-composition-id="main"></main>');
+    await Bun.write(join(folder, "index.html"), composition);
     await start();
     await open();
   } catch (failure) {
@@ -297,16 +331,21 @@ export async function chatFixture(provider?: Provider) {
   const chat = () => request(`/projects/${projectId}/chat/codex`) as Promise<ChatState>;
   return {
     folder,
+    state,
     get projectId() {
       return projectId;
     },
     setSessionStatus(status: Session["status"]) {
       sessions.at(-1)!.status = status;
     },
+    loseSession() {
+      sessions.pop();
+    },
     setSessionsAvailable(value: boolean) {
       sessionsAvailable = value;
     },
     request,
+    fetch: (path: string, init?: RequestInit) => fetch(base + path, init),
     open,
     chat,
     waitFor,
@@ -318,6 +357,29 @@ export async function chatFixture(provider?: Provider) {
     },
     setClearRefusal(value?: string) {
       clearRefusal = value;
+    },
+    onNextTurn(run: TurnAction) {
+      action = run;
+    },
+    refuseNextPrompt() {
+      refusePrompt = true;
+    },
+    setSteerSupport(value: boolean) {
+      canSteer = value;
+    },
+    setAttachedConversation(value?: number) {
+      attachedConversation = value;
+    },
+    replaceNextAttachment(value: number) {
+      replacementAttachment = value;
+    },
+    onSteer(run: typeof steer) {
+      steer = run;
+    },
+    nextTurnResult() {
+      const result = Promise.withResolvers<void>();
+      afterTurnResult = result.resolve;
+      return result.promise;
     },
     async send(text: string, run: TurnAction) {
       action = run;

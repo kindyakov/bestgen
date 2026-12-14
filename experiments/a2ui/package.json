@@ -1,0 +1,17 @@
+{
+  "name": "bestgen-a2ui-experiment",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0"
+  },
+  "dependencies": {
+    "@a2ui/agent": "0.4.0",
+    "@a2ui/react": "0.17.1",
+    "@a2ui/web_core": "0.18.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "3.25.76"
+  }
+}

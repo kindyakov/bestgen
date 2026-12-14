@@ -1772,6 +1772,70 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projects/{id}/scenes/{revision}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          revision: string;
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Границы сцен ревизии */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              id: string;
+              startTime: number;
+              duration: number;
+            }[];
+          };
+        };
+        /** @description Ревизия не найдена */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Список сцен недоступен */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/motion": {
     parameters: {
       query?: never;
@@ -4734,6 +4798,141 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projects/{id}/chat/codex/interactive-media/{mediaId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+          mediaId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Снимок изображения, изолированный HTML или образец голоса */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/octet-stream": string;
+          };
+        };
+        /** @description Снимок недоступен */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/chat/codex/interactive-materials": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            libraryFolder?: string;
+            asset?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Список материалов или выбранное изображение */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              assets: {
+                value: string;
+                label: string;
+                /** @enum {string} */
+                source: "variant" | "library";
+              }[];
+              libraryUnavailable?: boolean;
+            };
+            "application/octet-stream": string;
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант недоступен */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Материал недоступен */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projects/{id}/chat/{engine}/images/{imageId}": {
     parameters: {
       query?: never;
@@ -4825,6 +5024,7 @@ export interface paths {
                         turn?: string;
                         createdAt?: number;
                         attachmentNames?: string[];
+                        interactive?: components["schemas"]["InteractiveChatMessage"];
                         attachments?: {
                           name: string;
                           imageId?: string;
@@ -4907,6 +5107,7 @@ export interface paths {
                               turn?: string;
                               createdAt?: number;
                               attachmentNames?: string[];
+                              interactive?: components["schemas"]["InteractiveChatMessage"];
                               attachments?: {
                                 name: string;
                                 imageId?: string;
@@ -4959,6 +5160,7 @@ export interface paths {
                         turn?: string;
                         createdAt?: number;
                         attachmentNames?: string[];
+                        interactive?: components["schemas"]["InteractiveChatMessage"];
                         attachments?: {
                           name: string;
                           imageId?: string;
@@ -5129,6 +5331,7 @@ export interface paths {
                         turn?: string;
                         createdAt?: number;
                         attachmentNames?: string[];
+                        interactive?: components["schemas"]["InteractiveChatMessage"];
                         attachments?: {
                           name: string;
                           imageId?: string;
@@ -5211,6 +5414,7 @@ export interface paths {
                               turn?: string;
                               createdAt?: number;
                               attachmentNames?: string[];
+                              interactive?: components["schemas"]["InteractiveChatMessage"];
                               attachments?: {
                                 name: string;
                                 imageId?: string;
@@ -5263,6 +5467,7 @@ export interface paths {
                         turn?: string;
                         createdAt?: number;
                         attachmentNames?: string[];
+                        interactive?: components["schemas"]["InteractiveChatMessage"];
                         attachments?: {
                           name: string;
                           imageId?: string;
@@ -5751,6 +5956,7 @@ export interface paths {
                     turn?: string;
                     createdAt?: number;
                     attachmentNames?: string[];
+                    interactive?: components["schemas"]["InteractiveChatMessage"];
                     attachments?: {
                       name: string;
                       imageId?: string;
@@ -5908,6 +6114,7 @@ export interface paths {
                         turn?: string;
                         createdAt?: number;
                         attachmentNames?: string[];
+                        interactive?: components["schemas"]["InteractiveChatMessage"];
                         attachments?: {
                           name: string;
                           imageId?: string;
@@ -5990,6 +6197,7 @@ export interface paths {
                               turn?: string;
                               createdAt?: number;
                               attachmentNames?: string[];
+                              interactive?: components["schemas"]["InteractiveChatMessage"];
                               attachments?: {
                                 name: string;
                                 imageId?: string;
@@ -6042,6 +6250,923 @@ export interface paths {
                         turn?: string;
                         createdAt?: number;
                         attachmentNames?: string[];
+                        interactive?: components["schemas"]["InteractiveChatMessage"];
+                        attachments?: {
+                          name: string;
+                          imageId?: string;
+                        }[];
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "tool";
+                        name: string;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        input?: unknown;
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "result";
+                        failed: boolean;
+                        durationMs: number;
+                        totalCostUsd: number;
+                      }
+                  )[];
+                  running: boolean;
+                  available: boolean;
+                  canInterrupt?: boolean;
+                  streamingText?: string;
+                  contextUsage?: {
+                    totalTokens: number;
+                    maxTokens: number;
+                    model?: string;
+                  };
+                  issue?: string;
+                  reload?: string;
+                  exportId?: string;
+                  permission?: {
+                    id: string;
+                    name: string;
+                    description?: string;
+                  };
+                  question?: {
+                    id: string;
+                    expiresAt?: number;
+                    questions: {
+                      question: string;
+                      header?: string;
+                      options: {
+                        label: string;
+                        description?: string;
+                      }[];
+                      multiSelect?: boolean;
+                    }[];
+                  };
+                  subagents?: {
+                    id: string;
+                    turn: string;
+                    name?: string;
+                    task?: string;
+                    /** @enum {string} */
+                    status: "running" | "done" | "failed" | "unknown";
+                    result?: string;
+                  }[];
+                  undo?: string;
+                };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект или агент не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Операция чата не выполнена */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/chat/{engine}/interactive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: {
+          /** @description Курсор истории чата. Пустая строка запрашивает начальный снимок. */
+          since?: string;
+        };
+        header?: never;
+        path: {
+          id: string;
+          engine: "codex" | "claude";
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            messageId: string;
+            action: string;
+            values:
+              | components["schemas"]["InteractiveChoiceValues"]
+              | components["schemas"]["InteractiveAnimationValues"]
+              | components["schemas"]["InteractiveReviewValues"]
+              | components["schemas"]["InteractiveStoryboardValues"];
+            libraryFolder?: string;
+            shownText?: string;
+            /** Format: uuid */
+            submissionId?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Ответ на карточку принят */
+        202: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json":
+              | {
+                  messages?: (
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        role: "author" | "agent";
+                        text: string;
+                        turn?: string;
+                        createdAt?: number;
+                        attachmentNames?: string[];
+                        interactive?: components["schemas"]["InteractiveChatMessage"];
+                        attachments?: {
+                          name: string;
+                          imageId?: string;
+                        }[];
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "tool";
+                        name: string;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        input?: unknown;
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "result";
+                        failed: boolean;
+                        durationMs: number;
+                        totalCostUsd: number;
+                      }
+                  )[];
+                  running: boolean;
+                  available: boolean;
+                  canInterrupt?: boolean;
+                  streamingText?: string;
+                  contextUsage?: {
+                    totalTokens: number;
+                    maxTokens: number;
+                    model?: string;
+                  };
+                  issue?: string;
+                  reload?: string;
+                  exportId?: string;
+                  permission?: {
+                    id: string;
+                    name: string;
+                    description?: string;
+                  };
+                  question?: {
+                    id: string;
+                    expiresAt?: number;
+                    questions: {
+                      question: string;
+                      header?: string;
+                      options: {
+                        label: string;
+                        description?: string;
+                      }[];
+                      multiSelect?: boolean;
+                    }[];
+                  };
+                  subagents?: {
+                    id: string;
+                    turn: string;
+                    name?: string;
+                    task?: string;
+                    /** @enum {string} */
+                    status: "running" | "done" | "failed" | "unknown";
+                    result?: string;
+                  }[];
+                  undo?: string;
+                  cursor: string;
+                  changes?: (
+                    | {
+                        index: number;
+                        entry:
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              role: "author" | "agent";
+                              text: string;
+                              turn?: string;
+                              createdAt?: number;
+                              attachmentNames?: string[];
+                              interactive?: components["schemas"]["InteractiveChatMessage"];
+                              attachments?: {
+                                name: string;
+                                imageId?: string;
+                              }[];
+                            }
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              kind: "tool";
+                              name: string;
+                              /** @enum {string} */
+                              status: "running" | "settled" | "failed";
+                              input?: unknown;
+                              result?: {
+                                text: string;
+                                isError: boolean;
+                                truncated?: boolean;
+                                totalChars?: number;
+                              };
+                            }
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              kind: "result";
+                              failed: boolean;
+                              durationMs: number;
+                              totalCostUsd: number;
+                            };
+                      }
+                    | {
+                        index: number;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                  )[];
+                }
+              | {
+                  messages: (
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        role: "author" | "agent";
+                        text: string;
+                        turn?: string;
+                        createdAt?: number;
+                        attachmentNames?: string[];
+                        interactive?: components["schemas"]["InteractiveChatMessage"];
+                        attachments?: {
+                          name: string;
+                          imageId?: string;
+                        }[];
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "tool";
+                        name: string;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        input?: unknown;
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "result";
+                        failed: boolean;
+                        durationMs: number;
+                        totalCostUsd: number;
+                      }
+                  )[];
+                  running: boolean;
+                  available: boolean;
+                  canInterrupt?: boolean;
+                  streamingText?: string;
+                  contextUsage?: {
+                    totalTokens: number;
+                    maxTokens: number;
+                    model?: string;
+                  };
+                  issue?: string;
+                  reload?: string;
+                  exportId?: string;
+                  permission?: {
+                    id: string;
+                    name: string;
+                    description?: string;
+                  };
+                  question?: {
+                    id: string;
+                    expiresAt?: number;
+                    questions: {
+                      question: string;
+                      header?: string;
+                      options: {
+                        label: string;
+                        description?: string;
+                      }[];
+                      multiSelect?: boolean;
+                    }[];
+                  };
+                  subagents?: {
+                    id: string;
+                    turn: string;
+                    name?: string;
+                    task?: string;
+                    /** @enum {string} */
+                    status: "running" | "done" | "failed" | "unknown";
+                    result?: string;
+                  }[];
+                  undo?: string;
+                };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект или агент не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Требуется установка агента или вход */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Превышен допустимый размер ответа */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Операция чата не выполнена */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/chat/{engine}/interactive-cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: {
+          /** @description Курсор истории чата. Пустая строка запрашивает начальный снимок. */
+          since?: string;
+        };
+        header?: never;
+        path: {
+          id: string;
+          engine: "codex" | "claude";
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            deliveryId: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Поручение удалено из очереди */
+        202: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json":
+              | {
+                  messages?: (
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        role: "author" | "agent";
+                        text: string;
+                        turn?: string;
+                        createdAt?: number;
+                        attachmentNames?: string[];
+                        interactive?: components["schemas"]["InteractiveChatMessage"];
+                        attachments?: {
+                          name: string;
+                          imageId?: string;
+                        }[];
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "tool";
+                        name: string;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        input?: unknown;
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "result";
+                        failed: boolean;
+                        durationMs: number;
+                        totalCostUsd: number;
+                      }
+                  )[];
+                  running: boolean;
+                  available: boolean;
+                  canInterrupt?: boolean;
+                  streamingText?: string;
+                  contextUsage?: {
+                    totalTokens: number;
+                    maxTokens: number;
+                    model?: string;
+                  };
+                  issue?: string;
+                  reload?: string;
+                  exportId?: string;
+                  permission?: {
+                    id: string;
+                    name: string;
+                    description?: string;
+                  };
+                  question?: {
+                    id: string;
+                    expiresAt?: number;
+                    questions: {
+                      question: string;
+                      header?: string;
+                      options: {
+                        label: string;
+                        description?: string;
+                      }[];
+                      multiSelect?: boolean;
+                    }[];
+                  };
+                  subagents?: {
+                    id: string;
+                    turn: string;
+                    name?: string;
+                    task?: string;
+                    /** @enum {string} */
+                    status: "running" | "done" | "failed" | "unknown";
+                    result?: string;
+                  }[];
+                  undo?: string;
+                  cursor: string;
+                  changes?: (
+                    | {
+                        index: number;
+                        entry:
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              role: "author" | "agent";
+                              text: string;
+                              turn?: string;
+                              createdAt?: number;
+                              attachmentNames?: string[];
+                              interactive?: components["schemas"]["InteractiveChatMessage"];
+                              attachments?: {
+                                name: string;
+                                imageId?: string;
+                              }[];
+                            }
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              kind: "tool";
+                              name: string;
+                              /** @enum {string} */
+                              status: "running" | "settled" | "failed";
+                              input?: unknown;
+                              result?: {
+                                text: string;
+                                isError: boolean;
+                                truncated?: boolean;
+                                totalChars?: number;
+                              };
+                            }
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              kind: "result";
+                              failed: boolean;
+                              durationMs: number;
+                              totalCostUsd: number;
+                            };
+                      }
+                    | {
+                        index: number;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                  )[];
+                }
+              | {
+                  messages: (
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        role: "author" | "agent";
+                        text: string;
+                        turn?: string;
+                        createdAt?: number;
+                        attachmentNames?: string[];
+                        interactive?: components["schemas"]["InteractiveChatMessage"];
+                        attachments?: {
+                          name: string;
+                          imageId?: string;
+                        }[];
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "tool";
+                        name: string;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        input?: unknown;
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "result";
+                        failed: boolean;
+                        durationMs: number;
+                        totalCostUsd: number;
+                      }
+                  )[];
+                  running: boolean;
+                  available: boolean;
+                  canInterrupt?: boolean;
+                  streamingText?: string;
+                  contextUsage?: {
+                    totalTokens: number;
+                    maxTokens: number;
+                    model?: string;
+                  };
+                  issue?: string;
+                  reload?: string;
+                  exportId?: string;
+                  permission?: {
+                    id: string;
+                    name: string;
+                    description?: string;
+                  };
+                  question?: {
+                    id: string;
+                    expiresAt?: number;
+                    questions: {
+                      question: string;
+                      header?: string;
+                      options: {
+                        label: string;
+                        description?: string;
+                      }[];
+                      multiSelect?: boolean;
+                    }[];
+                  };
+                  subagents?: {
+                    id: string;
+                    turn: string;
+                    name?: string;
+                    task?: string;
+                    /** @enum {string} */
+                    status: "running" | "done" | "failed" | "unknown";
+                    result?: string;
+                  }[];
+                  undo?: string;
+                };
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Проект или агент не найден */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Операция чата не выполнена */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/chat/{engine}/interactive-close": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: {
+          /** @description Курсор истории чата. Пустая строка запрашивает начальный снимок. */
+          since?: string;
+        };
+        header?: never;
+        path: {
+          id: string;
+          engine: "codex" | "claude";
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            messageId: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Карточка закрыта */
+        202: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json":
+              | {
+                  messages?: (
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        role: "author" | "agent";
+                        text: string;
+                        turn?: string;
+                        createdAt?: number;
+                        attachmentNames?: string[];
+                        interactive?: components["schemas"]["InteractiveChatMessage"];
+                        attachments?: {
+                          name: string;
+                          imageId?: string;
+                        }[];
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "tool";
+                        name: string;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        input?: unknown;
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        kind: "result";
+                        failed: boolean;
+                        durationMs: number;
+                        totalCostUsd: number;
+                      }
+                  )[];
+                  running: boolean;
+                  available: boolean;
+                  canInterrupt?: boolean;
+                  streamingText?: string;
+                  contextUsage?: {
+                    totalTokens: number;
+                    maxTokens: number;
+                    model?: string;
+                  };
+                  issue?: string;
+                  reload?: string;
+                  exportId?: string;
+                  permission?: {
+                    id: string;
+                    name: string;
+                    description?: string;
+                  };
+                  question?: {
+                    id: string;
+                    expiresAt?: number;
+                    questions: {
+                      question: string;
+                      header?: string;
+                      options: {
+                        label: string;
+                        description?: string;
+                      }[];
+                      multiSelect?: boolean;
+                    }[];
+                  };
+                  subagents?: {
+                    id: string;
+                    turn: string;
+                    name?: string;
+                    task?: string;
+                    /** @enum {string} */
+                    status: "running" | "done" | "failed" | "unknown";
+                    result?: string;
+                  }[];
+                  undo?: string;
+                  cursor: string;
+                  changes?: (
+                    | {
+                        index: number;
+                        entry:
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              role: "author" | "agent";
+                              text: string;
+                              turn?: string;
+                              createdAt?: number;
+                              attachmentNames?: string[];
+                              interactive?: components["schemas"]["InteractiveChatMessage"];
+                              attachments?: {
+                                name: string;
+                                imageId?: string;
+                              }[];
+                            }
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              kind: "tool";
+                              name: string;
+                              /** @enum {string} */
+                              status: "running" | "settled" | "failed";
+                              input?: unknown;
+                              result?: {
+                                text: string;
+                                isError: boolean;
+                                truncated?: boolean;
+                                totalChars?: number;
+                              };
+                            }
+                          | {
+                              id: string;
+                              /** @enum {string} */
+                              kind: "result";
+                              failed: boolean;
+                              durationMs: number;
+                              totalCostUsd: number;
+                            };
+                      }
+                    | {
+                        index: number;
+                        /** @enum {string} */
+                        status: "running" | "settled" | "failed";
+                        result?: {
+                          text: string;
+                          isError: boolean;
+                          truncated?: boolean;
+                          totalChars?: number;
+                        };
+                      }
+                  )[];
+                }
+              | {
+                  messages: (
+                    | {
+                        id: string;
+                        /** @enum {string} */
+                        role: "author" | "agent";
+                        text: string;
+                        turn?: string;
+                        createdAt?: number;
+                        attachmentNames?: string[];
+                        interactive?: components["schemas"]["InteractiveChatMessage"];
                         attachments?: {
                           name: string;
                           imageId?: string;
@@ -6616,6 +7741,74 @@ export interface components {
           /** @enum {string} */
           audioMime: "audio/mpeg" | "audio/wav";
         };
+    InteractiveChatMessage: {
+      surfaceId: string;
+      closed?: boolean;
+      delivery?: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        status: "queued" | "sending" | "unknown" | "failed";
+        text: string;
+      };
+      session: {
+        sessionId: string;
+        conversation: number;
+      };
+      originSession?: {
+        sessionId: string;
+        conversation: number;
+      };
+      /** @description Сообщения от агента к рендереру по протоколу A2UI v1.0. */
+      messages: {
+        [key: string]: unknown;
+      }[];
+      response?:
+        | components["schemas"]["InteractiveChoiceValues"]
+        | components["schemas"]["InteractiveAnimationValues"]
+        | components["schemas"]["InteractiveReviewValues"]
+        | components["schemas"]["InteractiveStoryboardValues"];
+      responseAction?: string;
+      responseAssetLabel?: string;
+      scenes?: {
+        id: string;
+        name: string;
+        position: number;
+      }[];
+      snapshots?: {
+        [key: string]:
+          | {
+              mediaId: string;
+              /** @enum {string} */
+              kind: "image" | "html" | "audio";
+            }
+          | {
+              /** @enum {boolean} */
+              unavailable: true;
+            };
+      };
+    };
+    InteractiveChoiceValues: {
+      choice: string;
+      comment: string;
+      color?: string;
+      asset?: string;
+    };
+    InteractiveAnimationValues: {
+      duration: number;
+      /** @enum {string} */
+      direction: "left" | "right" | "up" | "down";
+      smooth: boolean;
+    };
+    InteractiveReviewValues: {
+      approved: {
+        [key: string]: boolean;
+      };
+    };
+    InteractiveStoryboardValues: {
+      sceneId: string;
+      comment: string;
+    };
   };
   responses: never;
   parameters: never;

@@ -27,6 +27,22 @@ const sampleMetadata = z.object({
   text: z.string(),
 });
 export const savedSample = sampleMetadata.extend({ id: z.string(), ...sampleAudio.shape });
+const sampleFilename = /^[a-f0-9]{64}\.json$/;
+
+export async function readSavedNarrationSample(id: string) {
+  const file = id + ".json";
+  if (!sampleFilename.test(file)) return;
+  try {
+    const data = JSON.parse(
+      await readFile(join(settingsDirectory(), "narration-samples", file), "utf8"),
+    );
+    const parsed = savedSample.safeParse({ ...data, id });
+    if (parsed.success) return parsed.data;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function savedNarrationSamples() {
   const directory = join(settingsDirectory(), "narration-samples");
   const files = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
@@ -35,16 +51,8 @@ export async function savedNarrationSamples() {
   });
   const samples = await Promise.all(
     files
-      .filter((file) => /^[a-f0-9]{64}\.json$/.test(file))
-      .map(async (file) => {
-        try {
-          const data = JSON.parse(await readFile(join(directory, file), "utf8"));
-          const parsed = sampleMetadata.merge(sampleAudio).safeParse(data);
-          return parsed.success ? { id: file.slice(0, -5), ...parsed.data } : undefined;
-        } catch {
-          return undefined;
-        }
-      }),
+      .filter((file) => sampleFilename.test(file))
+      .map((file) => readSavedNarrationSample(file.slice(0, -5))),
   );
   return samples.filter((sample) => sample !== undefined);
 }
