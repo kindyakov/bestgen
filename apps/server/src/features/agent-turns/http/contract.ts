@@ -42,7 +42,12 @@ const animationValues = z
     smooth: z.boolean(),
   })
   .openapi("InteractiveAnimationValues");
-const interactiveValues = z.union([choiceValues, animationValues]);
+const reviewValues = z
+  .strictObject({
+    approved: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,79}$/), z.boolean()),
+  })
+  .openapi("InteractiveReviewValues");
+const interactiveValues = z.union([choiceValues, animationValues, reviewValues]);
 export const interactiveAnswer = z.strictObject({
   messageId: z.uuid(),
   action: z.string().min(1).max(100),

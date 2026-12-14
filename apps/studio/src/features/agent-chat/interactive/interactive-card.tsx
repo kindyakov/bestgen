@@ -7,6 +7,7 @@ import {
   readAnimationValues,
   smoothPath,
 } from "@bestgen/interactive-chat/animation";
+import { reviewForm, reviewValues } from "@bestgen/interactive-chat/review";
 import {
   applyStyleAction,
   assetPath,
@@ -51,6 +52,7 @@ function showResponse(surface: Surface, values: InteractiveValues) {
       .set(commentPath, values.comment)
       .set(colorPath, values.color)
       .set(assetPath, values.asset);
+  else if ("approved" in values) model.set("/approved", values.approved);
   else
     model
       .set(durationPath, values.duration)
@@ -95,6 +97,7 @@ export function InteractiveCard({
   const blocked = Boolean(delivery && delivery.status !== "failed");
   const nodes = useMemo(() => surfaceComponents(message.messages), [message.messages]);
   const motion = useMemo(() => animationForm(nodes), [nodes]);
+  const review = useMemo(() => reviewForm(nodes), [nodes]);
   const rich = nodes.some(({ component }) =>
     ["Grid", "Image", "HtmlPreview", "BeforeAfter", "ApplyStyle"].includes(component),
   );
@@ -120,7 +123,13 @@ export function InteractiveCard({
     try {
       processor.processMessages(message.messages);
       const rendered = processor.getSurface(message.surfaceId);
-      if (rendered && motion && draft.current && "duration" in draft.current) {
+      if (rendered && review && draft.current && "approved" in draft.current) {
+        const previous = draft.current.approved;
+        const approved = Object.fromEntries(
+          review.options.map(({ id }) => [id, previous[id] === true]),
+        );
+        showResponse(rendered, { approved });
+      } else if (rendered && motion && draft.current && "duration" in draft.current) {
         try {
           showResponse(rendered, motion.validate(draft.current).values);
         } catch {
@@ -147,17 +156,19 @@ export function InteractiveCard({
     return () => {
       const current = processor.getSurface(message.surfaceId);
       if (current)
-        draft.current = motion
-          ? readAnimationValues(current.dataModel.get("/"))
-          : {
-              choice: String(current.dataModel.get(choicePath) ?? ""),
-              comment: String(current.dataModel.get(commentPath) ?? ""),
-              color: current.dataModel.get<string | undefined>(colorPath),
-              asset: current.dataModel.get<string | undefined>(assetPath),
-            };
+        draft.current = review
+          ? reviewValues.safeParse(current.dataModel.get("/")).data
+          : motion
+            ? readAnimationValues(current.dataModel.get("/"))
+            : {
+                choice: String(current.dataModel.get(choicePath) ?? ""),
+                comment: String(current.dataModel.get(commentPath) ?? ""),
+                color: current.dataModel.get<string | undefined>(colorPath),
+                asset: current.dataModel.get<string | undefined>(assetPath),
+              };
       processor.dispose();
     };
-  }, [labels, message.messages, message.surfaceId, motion]);
+  }, [labels, message.messages, message.surfaceId, motion, review]);
 
   useEffect(() => {
     if (!surface || !message.response) return;
@@ -168,16 +179,18 @@ export function InteractiveCard({
   useEffect(() => {
     if (!surface || disabled || readOnly || blocked) return;
     const subscription = surface.onAction.subscribe(async ({ name, context, userMessage }) => {
-      const values = motion
-        ? readAnimationValues(context)
-        : typeof context.choice === "string" && typeof context.comment === "string"
-          ? {
-              choice: context.choice,
-              comment: context.comment,
-              ...(typeof context.color === "string" && context.color && { color: context.color }),
-              ...(typeof context.asset === "string" && context.asset && { asset: context.asset }),
-            }
-          : undefined;
+      const values = review
+        ? reviewValues.safeParse(context).data
+        : motion
+          ? readAnimationValues(context)
+          : typeof context.choice === "string" && typeof context.comment === "string"
+            ? {
+                choice: context.choice,
+                comment: context.comment,
+                ...(typeof context.color === "string" && context.color && { color: context.color }),
+                ...(typeof context.asset === "string" && context.asset && { asset: context.asset }),
+              }
+            : undefined;
       if (pending.current || !values) return;
       pending.current = true;
       focusStatus.current = true;
@@ -201,7 +214,7 @@ export function InteractiveCard({
       }
     });
     return () => subscription.unsubscribe();
-  }, [blocked, disabled, id, libraryFolder, motion, onReply, readOnly, surface]);
+  }, [blocked, disabled, id, libraryFolder, motion, review, onReply, readOnly, surface]);
 
   async function cancelDelivery(deliveryId: string) {
     if (pending.current || !onCancel) return;
@@ -291,6 +304,7 @@ export function InteractiveCard({
           rich,
           labels,
           motion,
+          review,
           variantName,
           chatPath,
           resources,

@@ -2,6 +2,7 @@
 import { components } from "@bestgen/interactive-chat/catalog";
 import { readAnimationValues } from "@bestgen/interactive-chat/animation";
 import { animationExample } from "@bestgen/interactive-chat/examples/animation";
+import { reviewExample } from "@bestgen/interactive-chat/examples/review";
 import type { InteractiveMessage, InteractiveRequest } from "@bestgen/interactive-chat/message";
 import { useCallback, useEffect, useState } from "react";
 import { InteractiveCard } from "../interactive/interactive-card";
@@ -33,6 +34,11 @@ const examples: { name: string; components: string[]; source: string }[] = [
     name: "Настройка анимации",
     components: ["Row", "Slider", "NumberField", "Select", "Switch"],
     source: animationExample,
+  },
+  {
+    name: "Выбор замечаний",
+    components: ["Accordion", "Checkbox", "Markdown", "Alert", "Divider"],
+    source: reviewExample,
   },
   styleExample,
 ];

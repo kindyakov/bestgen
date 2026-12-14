@@ -1,4 +1,5 @@
 import { animationForm } from "@bestgen/interactive-chat/animation";
+import { reviewForm } from "@bestgen/interactive-chat/review";
 import { applyStyleAction, components } from "@bestgen/interactive-chat/catalog";
 import {
   choiceReplyText,
@@ -42,9 +43,11 @@ export function prepareInteractiveReply(
   const { values } = request;
   const final = applying || button?.final !== false;
   const { text, document } =
-    "duration" in event.context
-      ? { text: animationForm(nodes)?.replyText(event.userMessage, values), document: undefined }
-      : prepareChoice(nodes, event, values, final, applying, apply, asset);
+    "approved" in event.context
+      ? { text: reviewForm(nodes)?.replyText(event.userMessage, values), document: undefined }
+      : "duration" in event.context
+        ? { text: animationForm(nodes)?.replyText(event.userMessage, values), document: undefined }
+        : prepareChoice(nodes, event, values, final, applying, apply, asset);
   if (!text) throw new Error("Карточка анимации недоступна.");
   if (request.shownText !== undefined && request.shownText !== text)
     throw new Error("Поручение изменилось. Проверьте текст карточки перед отправкой.");

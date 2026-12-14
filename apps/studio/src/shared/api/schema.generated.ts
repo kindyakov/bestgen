@@ -6326,7 +6326,8 @@ export interface paths {
             action: string;
             values:
               | components["schemas"]["InteractiveChoiceValues"]
-              | components["schemas"]["InteractiveAnimationValues"];
+              | components["schemas"]["InteractiveAnimationValues"]
+              | components["schemas"]["InteractiveReviewValues"];
             libraryFolder?: string;
             shownText?: string;
             /** Format: uuid */
@@ -7401,7 +7402,8 @@ export interface components {
       }[];
       response?:
         | components["schemas"]["InteractiveChoiceValues"]
-        | components["schemas"]["InteractiveAnimationValues"];
+        | components["schemas"]["InteractiveAnimationValues"]
+        | components["schemas"]["InteractiveReviewValues"];
       responseAction?: string;
       responseAssetLabel?: string;
       snapshots?: {
@@ -7428,6 +7430,11 @@ export interface components {
       /** @enum {string} */
       direction: "left" | "right" | "up" | "down";
       smooth: boolean;
+    };
+    InteractiveReviewValues: {
+      approved: {
+        [key: string]: boolean;
+      };
     };
   };
   responses: never;

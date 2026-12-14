@@ -1,6 +1,7 @@
 import type { AgentToRendererMessage } from "@a2ui/web_core/v1_0";
 import { getComponentReferences } from "@a2ui/web_core/v1_0";
 import type { AnimationValues } from "./animation";
+import type { ReviewValues } from "./review";
 import { catalog } from "./catalog";
 
 export function surfaceComponents(messages: AgentToRendererMessage[]) {
@@ -24,7 +25,7 @@ export function surfaceComponents(messages: AgentToRendererMessage[]) {
 export type InteractiveSession = { sessionId: string; conversation: number };
 
 export type ChoiceValues = { choice: string; comment: string; color?: string; asset?: string };
-export type InteractiveValues = ChoiceValues | AnimationValues;
+export type InteractiveValues = ChoiceValues | AnimationValues | ReviewValues;
 
 export type InteractiveAsset = { value: string; label: string; source: "variant" | "library" };
 

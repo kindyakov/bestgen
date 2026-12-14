@@ -1,8 +1,10 @@
 import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, SkillGenerator } from "@a2ui/agent";
 import { MessageProcessor } from "@a2ui/web_core";
 import { animationBindings, animationForm } from "@bestgen/interactive-chat/animation";
+import { reviewBindings, reviewForm } from "@bestgen/interactive-chat/review";
 import { applyStyleAction, catalog, components, hexColor } from "@bestgen/interactive-chat/catalog";
 import { animationExample } from "@bestgen/interactive-chat/examples/animation";
+import { reviewExample } from "@bestgen/interactive-chat/examples/review";
 import { surfaceComponents, type InteractiveMessage } from "@bestgen/interactive-chat/message";
 
 const format = new ExpressFormatFactory({
@@ -35,6 +37,8 @@ export function interactiveHelp() {
     example,
     "Для настройки анимации укажи ID целевой сцены в Row.motionScene. Slider и NumberField задают длительность одного движения в секундах с одинаковыми границами и шагом. Используй направление из left, right, up, down, а для плавности Switch. Превью показывает движение на демонстрационном элементе. Выбери подходящие границы и начальные значения, обязательно передай все три поля через Event.",
     animationExample,
+    "Для независимого выбора замечаний привяжи каждый Checkbox к отдельному /approved/<id>, инициализируй все значения как false и передай approved: $/approved в каждую кнопку. Для отправки нужно выбрать хотя бы один пункт.",
+    reviewExample,
     [
       "## Сравнение оформления",
       "Размести по одному Image или HtmlPreview на концепцию внутри Grid и используй те же названия в RadioGroup. Для HtmlPreview подготовь статичный HTML со встроенными стилями. Image и BeforeAfter принимают PNG, JPEG, WebP или AVIF. Пути относительные к варианту. Bestgen сохраняет снимки файлов при публикации.",
@@ -95,7 +99,29 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
       );
     const initialData = surface.dataModel.get("/");
     const motion = animationForm(nodes);
-    if (motion) {
+    const review = reviewForm(nodes);
+    if (review) {
+      for (const { context } of events) reviewBindings.parse(context);
+      if (
+        motion ||
+        nodes.some(({ component }) =>
+          [
+            "RadioGroup",
+            "TextArea",
+            "ApplyStyle",
+            "ColorPicker",
+            "AssetPicker",
+            "Slider",
+            "NumberField",
+            "Select",
+            "Switch",
+          ].includes(component),
+        )
+      )
+        throw new Error("Не смешивай замечания с другими формами выбора.");
+      const initial = review.validate(initialData, true);
+      if (initial.selected.length) throw new Error("Изначально замечания должны быть не отмечены.");
+    } else if (motion) {
       for (const { context } of events) animationBindings.parse(context);
       if (
         nodes.some(({ component }) =>

@@ -1,6 +1,7 @@
 import type { animationForm } from "@bestgen/interactive-chat/animation";
 import { useSignalValue } from "@a2ui/react";
 import type { DataModel } from "@a2ui/web_core";
+import type { reviewForm } from "@bestgen/interactive-chat/review";
 import { assetPath, choicePath, colorPath, commentPath } from "@bestgen/interactive-chat/catalog";
 import type { InteractiveAsset, InteractiveMessage } from "@bestgen/interactive-chat/message";
 import { createContext } from "react";
@@ -16,6 +17,7 @@ export const SurfaceInteraction = createContext<{
   disabled: boolean;
   readOnly: boolean;
   labels: ReadonlyMap<string, string>;
+  review?: ReturnType<typeof reviewForm>;
   motion?: ReturnType<typeof animationForm>;
   variantName?: string;
   busy?: boolean;

@@ -16,6 +16,7 @@ import { useContext, useId } from "react";
 import { ActionButton } from "@/shared/ui/action-button";
 import { animationImplementations, useAnimationValues } from "./animation-components";
 import { styleImplementations } from "./render-style-catalog";
+import { reviewImplementations } from "./render-review-catalog";
 import { SurfaceInteraction, useChoiceValues } from "./surface-interaction";
 
 export { SurfaceInteraction } from "./surface-interaction";
@@ -23,6 +24,7 @@ export { SurfaceInteraction } from "./surface-interaction";
 const implementations = {
   ...animationImplementations,
   ...styleImplementations,
+  ...reviewImplementations,
   Column: createComponentImplementation(components.Column, ({ props, buildChild }) => (
     <div className="grid min-w-0 gap-4">
       {props.children.map((child) => (
@@ -121,6 +123,7 @@ const implementations = {
       readOnly,
       labels,
       motion,
+      review,
       assets,
       selectedAssetImage,
       responseAssetLabel,
@@ -130,6 +133,7 @@ const implementations = {
     const model = context.dataContext.dataModel;
     const values = useChoiceValues(model);
     const animation = useAnimationValues(model);
+    const approved = useSignalValue(model.getSignal<Record<string, boolean>>("/approved"));
     const { action } = components.Button.schema.pick({ action: true }).parse({
       action: context.componentModel.properties.action,
     });
@@ -138,7 +142,15 @@ const implementations = {
       responseAssetLabel ?? assets?.find(({ value }) => value === values.asset)?.label;
     let text = choiceReplyText(action.event.userMessage, label, values, material);
     let valid = Boolean(label) || props.final === false;
-    if (motion) {
+    if (review) {
+      try {
+        text = review.replyText(action.event.userMessage, { approved });
+        valid = true;
+      } catch {
+        text = action.event.userMessage;
+        valid = false;
+      }
+    } else if (motion) {
       try {
         text = motion.replyText(action.event.userMessage, animation);
         valid = true;
