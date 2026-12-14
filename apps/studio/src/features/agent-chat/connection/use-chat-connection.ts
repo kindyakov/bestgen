@@ -108,8 +108,12 @@ export function useChatConnection(
     };
   }, [path, folder, onUpdated, onStartupPart, retry, attempt, accept]);
 
-  async function submit(body: object, operation: "send" | "compact" | "interactive" = "send") {
+  async function submit(
+    body: object,
+    operation: "send" | "compact" | "interactive" | "interactive-cancel" = "send",
+  ) {
     if (offline) throw new Error("Дождитесь восстановления связи. Черновик сохранён.");
+    if (pending.current) throw new Error("Дождитесь подтверждения предыдущего запроса.");
     const query = new URLSearchParams({ since: latest.current.cursor });
     pending.current = true;
     generation.current++;

@@ -109,6 +109,7 @@ export async function compactContext(
   id: string,
   engine: Engine,
   messageId: string,
+  onComplete?: () => void,
 ) {
   if (acceptedCompaction(chat, messageId)) return chat;
   const unlock = tryLockProject(id);
@@ -176,6 +177,7 @@ export async function compactContext(
         }
       }
       unlock();
+      onComplete?.();
     }
   })();
   return chat;

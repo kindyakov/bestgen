@@ -119,9 +119,7 @@ const implementations = {
       action: context.componentModel.properties.action,
     });
     const label = labels.get(choice);
-    const text = label
-      ? choiceReplyText(action.event.userMessage, label, { choice, comment })
-      : action.event.userMessage;
+    const text = choiceReplyText(action.event.userMessage, label, { choice, comment });
     return (
       <div className="grid min-w-0 gap-2.5 border-t border-edge pt-3">
         <div id={previewId} className="min-w-0 text-xs leading-5 text-subtle">
@@ -134,10 +132,13 @@ const implementations = {
             intent="primary"
             aria-describedby={previewId}
             data-agent-confirm={text}
-            disabled={disabled || !label}
+            disabled={disabled || (props.final !== false && !label)}
             onClick={() =>
               context.dataContext.surface?.dispatchAction(
-                context.dataContext.resolveAction(action, { userActivation: true }),
+                context.dataContext.resolveAction(
+                  { event: { ...action.event, userMessage: text } },
+                  { userActivation: true },
+                ),
                 context.componentModel.id,
               )
             }

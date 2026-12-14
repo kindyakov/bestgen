@@ -45,8 +45,10 @@ export async function chatFixture(provider?: Provider) {
   let canCompactContext = true;
   let sessionsAvailable = true;
   let clearRefusal: string | undefined;
+  let steer: ((text: string) => Promise<"delivered" | "unavailable" | "unknown">) | undefined;
   let action: TurnAction | undefined;
   let finalUsage: ChatState["contextUsage"];
+  let afterTurnResult: (() => void) | undefined;
   let error: unknown;
   const gateway = Bun.serve<SocketState>({
     hostname: "127.0.0.1",
@@ -116,11 +118,17 @@ export async function chatFixture(provider?: Provider) {
             type: "attached",
             session: socket.data.session,
             compactContext: canCompactContext,
+            steerOnly: true,
           }),
         );
       },
       async message(socket, message) {
         const frame = JSON.parse(String(message));
+        if (frame.type === "steer_only") {
+          const outcome = (await steer?.(frame.text)) ?? "unavailable";
+          socket.send(JSON.stringify({ type: "steer_result", id: frame.id, outcome }));
+          return;
+        }
         if (frame.type === "interrupt") {
           socket.data.interrupted();
           return;
@@ -215,6 +223,8 @@ export async function chatFixture(provider?: Provider) {
             durationMs: 1,
             totalCostUsd: 0,
           });
+          afterTurnResult?.();
+          afterTurnResult = undefined;
           if (compact) {
             if (finalUsage) emit({ type: "context_usage", usage: finalUsage });
             emit({ type: "status_changed", status: "idle" });
@@ -324,6 +334,14 @@ export async function chatFixture(provider?: Provider) {
     },
     onNextTurn(run: TurnAction) {
       action = run;
+    },
+    onSteer(run: typeof steer) {
+      steer = run;
+    },
+    nextTurnResult() {
+      const result = Promise.withResolvers<void>();
+      afterTurnResult = result.resolve;
+      return result.promise;
     },
     async send(text: string, run: TurnAction) {
       action = run;
