@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "@hono/zod-openapi";
 import { writeProjectFile } from "../../projects/project-files";
@@ -19,6 +19,35 @@ const sampleAudio = z.object({
   audioBase64: z.string(),
   audioMime: z.enum(["audio/mpeg", "audio/wav"]),
 });
+const sampleMetadata = z.object({
+  provider: z.string(),
+  model: z.string(),
+  voice: z.string(),
+  instructions: z.string().optional(),
+  text: z.string(),
+});
+export const savedSample = sampleMetadata.extend({ id: z.string(), ...sampleAudio.shape });
+export async function savedNarrationSamples() {
+  const directory = join(settingsDirectory(), "narration-samples");
+  const files = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const samples = await Promise.all(
+    files
+      .filter((file) => /^[a-f0-9]{64}\.json$/.test(file))
+      .map(async (file) => {
+        try {
+          const data = JSON.parse(await readFile(join(directory, file), "utf8"));
+          const parsed = sampleMetadata.merge(sampleAudio).safeParse(data);
+          return parsed.success ? { id: file.slice(0, -5), ...parsed.data } : undefined;
+        } catch {
+          return undefined;
+        }
+      }),
+  );
+  return samples.filter((sample) => sample !== undefined);
+}
 type SampleAudio = z.infer<typeof sampleAudio>;
 const sampleVoice = z.object({ model: z.string(), voice: z.string() });
 export const narrationSampleOutput = z
@@ -61,7 +90,8 @@ export async function playNarrationSample(
   });
   const { model, voice } = settings;
   const text = customText || defaultText;
-  const file = `narration-samples/${digest(JSON.stringify({ ...effectiveSpeechSelection(settings), text }))}.json`;
+  const metadata = { ...effectiveSpeechSelection(settings), text };
+  const file = `narration-samples/${digest(JSON.stringify(metadata))}.json`;
   if (!allowSynthesis) {
     const cached = await loadSample(directory, file);
     return cached
@@ -83,7 +113,7 @@ export async function playNarrationSample(
         audioBase64: Buffer.from(bytes).toString("base64"),
         audioMime: extension === "wav" ? "audio/wav" : "audio/mpeg",
       };
-      if (!(await writeProjectFile(directory, file, JSON.stringify(audio))))
+      if (!(await writeProjectFile(directory, file, JSON.stringify({ ...audio, ...metadata }))))
         throw new Error("Не удалось сохранить образец голоса.");
       return { ...audio, cached: false };
     })().finally(() => activeSamples.delete(cachePath));

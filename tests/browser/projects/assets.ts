@@ -85,10 +85,22 @@ export async function checkAssets({ check, origin, folder }: Studio) {
   );
 
   const longAssetName = `${"0123456789abcdef".repeat(6)}.png`;
+  const indexPath = join(folder, "index.html");
+  const index = await readFile(indexPath, "utf8");
+  await writeFile(
+    indexPath,
+    index.replace(
+      "</body>",
+      `<button id="preview-interaction" style="position:fixed;top:20%;left:20%;z-index:9999" onclick="this.textContent='Нажато'">Нажать</button></body>`,
+    ),
+  );
+  const html =
+    '<!doctype html><h1></h1><img src="./sidebar.png" alt=""><script>document.querySelector("h1").textContent="Макет урока"</script>';
   await Promise.all([
     writeFile(join(folder, "assets", longAssetName), fixturePng),
     writeFile(join(folder, "assets", "sidebar.png"), fixturePng),
     writeFile(join(folder, "assets", "notes.md"), "Текст заметки о ролике"),
+    writeFile(join(folder, "assets", "layout.html"), html),
     Bun.write(
       join(folder, "assets", "sidebar.webm"),
       Bun.file(new URL("../fixtures/solid-color.webm", import.meta.url)),
@@ -204,8 +216,92 @@ export async function checkAssets({ check, origin, folder }: Studio) {
         /Текст заметки о ролике/,
       );
       await closeFile();
+      await openFile("assets/layout.html");
+      const preview = await page.waitForSelector(
+        `${fileDialog} iframe[title="Предпросмотр layout.html"]`,
+      );
+      const frame = await preview?.contentFrame();
+      assert.ok(frame);
+      await frame.waitForFunction(
+        () =>
+          document.querySelector("h1")?.textContent === "Макет урока" &&
+          Boolean(document.querySelector("img")?.naturalWidth),
+      );
+      assert.ok(
+        await page.$eval(`${fileDialog} [role="tablist"]`, (list) => {
+          const tabs = list.getBoundingClientRect();
+          const row = list.parentElement!.getBoundingClientRect();
+          const header = list.closest('[data-slot="dialog-content"]')!.querySelector("header")!;
+          return (
+            Math.abs(row.top - header.getBoundingClientRect().bottom) < 1 &&
+            Math.abs(tabs.top - row.top - (row.bottom - tabs.bottom - 1)) < 1
+          );
+        }),
+        "The tab row should sit below the header with equal vertical padding",
+      );
+      const expand = `${fileDialog} button[aria-label="Открыть на весь экран"]`;
+      await page.hover(expand);
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('[role="tooltip"]')].some(
+          (tooltip) =>
+            tooltip.textContent === "Открыть на весь экран" &&
+            tooltip.getBoundingClientRect().height > 0,
+        ),
+      );
+      await page.click(expand);
+      await page.waitForFunction(
+        (selector) => {
+          const dialog = document.querySelector(selector)?.getBoundingClientRect();
+          return dialog?.width === window.innerWidth && dialog.height === window.innerHeight;
+        },
+        {},
+        fileDialog,
+      );
+      await page.click(`${fileDialog} button[aria-label="Свернуть окно"]`);
+      await page.waitForSelector(expand, { visible: true });
+      await page.focus(`${fileDialog} [role="tab"][aria-selected="true"]`);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(`${fileDialog} pre`, { visible: true });
+      assert.equal(await page.$eval(`${fileDialog} pre`, (element) => element.textContent), html);
+      await page.click(expand);
+      const changed = html.replace("Макет урока", "Новый макет");
+      await writeFile(join(folder, "assets", "layout.html"), changed);
+      await page.waitForFunction(
+        (selector, expected) => document.querySelector(selector)?.textContent === expected,
+        {},
+        `${fileDialog} pre`,
+        changed,
+      );
+      await page.waitForSelector(`${fileDialog} button[aria-label="Свернуть окно"]`, {
+        visible: true,
+      });
+      await closeFile();
       await openFile("index.html");
-      await page.waitForSelector(`${fileDialog} pre`);
+      await page.waitForSelector(`${fileDialog} button[aria-label$="превью"]`, { visible: true });
+      const compositionIframe = await page.waitForSelector(
+        `${fileDialog} hyperframes-player >>> iframe`,
+      );
+      const composition = await compositionIframe?.contentFrame();
+      assert.ok(compositionIframe && composition);
+      const target = await composition.$eval("#preview-interaction", (button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return { x: (x + width / 2) / innerWidth, y: (y + height / 2) / innerHeight };
+      });
+      const bounds = await compositionIframe.boundingBox();
+      assert.ok(bounds);
+      await page.mouse.click(
+        bounds.x + bounds.width * target.x,
+        bounds.y + bounds.height * target.y,
+      );
+      await composition.waitForFunction(
+        () => document.querySelector("#preview-interaction")?.textContent === "Нажато",
+        { timeout: 3000 },
+      );
+      await page.focus(`${fileDialog} [role="tab"][aria-selected="true"]`);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Enter");
+      await page.waitForSelector(`${fileDialog} pre`, { visible: true });
       const source = await readFile(join(folder, "index.html"), "utf8");
       assert.ok(
         await page.$eval(

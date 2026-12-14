@@ -10,7 +10,7 @@ import { type BriefDocument, type BriefField, readBrief, updateBrief } from "@/s
 import { PauseControl } from "@/features/narration/pause-control";
 import { ActionButton } from "@/shared/ui/action-button";
 
-export const briefLabels = { scenario: "Сценарий", design: "Дизайн", narration: "Текст диктора" };
+import { briefLabels } from "./documents";
 const Markdown = dynamic(() => import("streamdown").then(({ Streamdown }) => Streamdown), {
   ssr: false,
   loading: () => (

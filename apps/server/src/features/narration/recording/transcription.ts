@@ -1,4 +1,4 @@
-import { narrationMedia } from "@bestgen/hyperframes/editing";
+import { narrationMedia, withLessonWords } from "@bestgen/hyperframes/editing";
 import { readBriefField } from "../../video-brief/brief.service";
 import {
   publishedNarrationParts,
@@ -15,7 +15,7 @@ import { readSpeechWords, recognizeSpeechWords, storeSpeechWords } from "../timi
 import { speechProvider } from "../providers/settings/studio";
 import { requireNarrationLock } from "../persistence/variant";
 import { recordingSpeechSelection, variantSpeechProvider } from "../providers/settings/variant";
-import { readComposition } from "./publication";
+import { readComposition, publishCompositionAudio } from "./publication";
 
 async function narrationForTranscription(folder: string, variant: string) {
   const composition = await readComposition(folder);
@@ -92,10 +92,8 @@ export async function transcribeNarration(
 ) {
   const { unlock } = requireNarrationLock(variant);
   try {
-    const { source, settings, composition, selectedPending } = await narrationForTranscription(
-      folder,
-      variant,
-    );
+    const { source, settings, composition, selectedPending, pending } =
+      await narrationForTranscription(folder, variant);
     if (!source) throw new Error("Сначала создайте или импортируйте озвучку.");
     const path = await savedNarrationPath(selectedPending ? variant : folder, source);
     let words = await readSpeechWords(path);
@@ -119,6 +117,13 @@ export async function transcribeNarration(
     }
     const text = words.map(({ word }) => word).join(" ");
     if (mode === "text") return { text };
+    if (!pending) {
+      const updated = withLessonWords(composition, new Map([[source, words]]));
+      if (updated !== composition)
+        await publishCompositionAudio(folder, composition, updated, async () =>
+          signal.throwIfAborted(),
+        );
+    }
     const parts = (await publishedNarrationParts(variant, composition)) ?? [
       {
         text: spokenNarrationText(

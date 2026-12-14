@@ -1,3 +1,4 @@
+import { estimateCaptions } from "../timing/captions";
 import { NarrationTimingIssue, timingForTakes } from "../timing/assembly";
 import { recognitionProviderNames, unknownRecognitionProvider } from "../timing/take-recognition";
 import { readSpeechWords } from "../timing/word-cache";
@@ -45,6 +46,36 @@ export async function jobSpeechWords(
     return;
   }
   return timingForTakes(takes, ranges, recognize, signal);
+}
+
+// Caption estimates are display-only. Never use them to resolve phrase cues or cache them as recognition.
+export async function jobCaptionWords(folder: string, job: StoredJob, signal: AbortSignal) {
+  const precise = await jobSpeechWords(folder, job, false, signal);
+  if (precise) return precise;
+  const ranges = job.assembled?.timing ?? [];
+  const result = [];
+  for (const [index, fragment] of job.plan.fragments.entries()) {
+    const parts = ranges.filter((r) => r.sourceIndex === index && r.outputEnd > r.outputStart);
+    const tokens = (fragment.spokenText ?? spokenNarrationText(fragment.synthesisText))
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    const duration = parts.reduce((sum, r) => sum + r.outputEnd - r.outputStart, 0);
+    let elapsed = 0;
+    for (const { outputStart, outputEnd } of parts) {
+      const first = Math.round((tokens.length * elapsed) / duration);
+      elapsed += outputEnd - outputStart;
+      const count = Math.round((tokens.length * elapsed) / duration) - first;
+      result.push(
+        ...estimateCaptions(
+          tokens.slice(first, first + count).join(" "),
+          outputEnd - outputStart,
+          outputStart,
+        ),
+      );
+    }
+  }
+  return result;
 }
 
 export async function jobRecognitionProviders(folder: string, job: StoredJob) {

@@ -2,8 +2,12 @@ import { expect, test } from "bun:test";
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assistantStream } from "../src/features/agent-turns/assistant-stream";
-import { changedFiles, collectFiles, applyFiles } from "../src/features/agent-turns/turn-files";
+import { assistantStream } from "../src/features/agent-turns/execution/assistant-stream";
+import {
+  changedFiles,
+  collectFiles,
+  applyFiles,
+} from "../src/features/agent-turns/edits/turn-files";
 import {
   copyMaterial,
   createCollection,

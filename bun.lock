@@ -95,6 +95,9 @@
   ],
   "patchedDependencies": {
     "@hyperframes/studio@0.10.23": "patches/@hyperframes%2Fstudio@0.10.23.patch",
+    "@workerdeck/server@4.8.0": "patches/@workerdeck%2Fserver@4.8.0.patch",
+    "@workerdeck/client@4.8.0": "patches/@workerdeck%2Fclient@4.8.0.patch",
+    "@workerdeck/core@4.8.0": "patches/@workerdeck%2Fcore@4.8.0.patch",
   },
   "packages": {
     "@ai-sdk/gateway": ["@ai-sdk/gateway@4.0.163", "", { "dependencies": { "@ai-sdk/provider": "4.0.40", "@ai-sdk/provider-utils": "5.0.88", "@vercel/oidc": "3.2.0" }, "peerDependencies": { "zod": "^3.25.76 || ^4.1.8" } }, "sha512-ueAF0MX1UqYHilDIXWjnNkwJBrMu8xHU7rCFGgm7zt1r1soxYETQ8HQybl+9oVQSXNSvWKZ3RgHKJFeLOPE6Qg=="],

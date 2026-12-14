@@ -28,8 +28,8 @@ export function starterComposition(format: ProjectFormat) {
     <div class="content">
       <div class="accent"></div>
       <h1>Начальная композиция</h1>
-      <p class="clip" data-start="0" data-duration="${starterClipDuration}" data-track-index="0">Проект готов к монтажу</p>
-      <p class="clip" data-start="${starterClipDuration}" data-duration="${starterClipDuration}" data-track-index="0">Вторая половина композиции</p>
+      <p class="clip" data-bestgen-group="starter-1" data-bestgen-scene-start="0" data-bestgen-scene-duration="${starterClipDuration}" data-start="0" data-duration="${starterClipDuration}" data-track-index="0">Проект готов к монтажу</p>
+      <p class="clip" data-bestgen-group="starter-2" data-bestgen-scene-start="${starterClipDuration}" data-bestgen-scene-duration="${starterClipDuration}" data-start="${starterClipDuration}" data-duration="${starterClipDuration}" data-track-index="0">Вторая половина композиции</p>
     </div>
   </main>
 </body>

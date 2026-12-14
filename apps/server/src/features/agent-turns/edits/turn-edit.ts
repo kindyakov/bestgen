@@ -1,16 +1,18 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isSceneOnlyEdit, type locateEditableScene } from "@bestgen/hyperframes/editing";
-import { compositionJob } from "../narration/persistence/jobs";
-import { validateNarrationTakeEdit } from "../narration/takes/selection-edit";
-import { retainNarrationClip } from "../narration/recording/publication";
-import { pendingTurnChange } from "../narration/persistence/pending";
-import { digest } from "../../infrastructure/digests";
+import { compositionJob } from "../../narration/persistence/jobs";
+import { validateNarrationTakeEdit } from "../../narration/takes/selection-edit";
+import { writeProjectFile } from "../../projects/project-files";
+import { estimateCaptions } from "../../narration/timing/captions";
+import { retainNarrationClip, syncMascotAudio } from "../../narration/recording/publication";
+import { pendingTurnChange } from "../../narration/persistence/pending";
+import { digest } from "../../../infrastructure/digests";
 import {
   narrationTurnPaths,
   validateNarrationTurnFile,
-} from "../narration/persistence/editable-state";
-import { applyProjectFiles } from "../projects/file-transaction";
+} from "../../narration/persistence/editable-state";
+import { applyProjectFiles } from "../../projects/file-transaction";
 import {
   readTurnReceipt,
   recoverableTurnFiles,
@@ -18,7 +20,7 @@ import {
   turnReceiptChange,
   type TurnIdentity,
 } from "./turn-receipt";
-import { briefFiles } from "../video-brief/brief.service";
+import { briefFiles } from "../../video-brief/brief.service";
 import { validateTurnComposition } from "./turn-composition";
 import {
   changedFiles,
@@ -89,6 +91,7 @@ export async function publishTurnFiles(
 export async function beginTurnEdit(folder: string, workspace: string, includeNarration: boolean) {
   const before = await collectFiles(folder, includeNarration);
   const originalHtml = before.get("index.html")?.bytes?.toString("utf8");
+  const captions = new Map<string, ReturnType<typeof estimateCaptions>>();
   const stagedAudio = new Set<string>();
   const changes = async () =>
     changedFiles(before, await collectFiles(workspace, includeNarration), stagedAudio);
@@ -108,8 +111,9 @@ export async function beginTurnEdit(folder: string, workspace: string, includeNa
       originalTextVersion: digest(before.get(briefFiles.narration)?.bytes?.toString("utf8") ?? ""),
       changes,
       preconditions,
-      async onStagedClip(file: string) {
+      async onStagedClip(file: string, text: string, duration: number) {
         await retainNarrationClip(workspace, folder, file);
+        captions.set(file, estimateCaptions(text, duration));
         stagedAudio.add(file);
       },
       onStagedAudio(file: string) {
@@ -121,6 +125,14 @@ export async function beginTurnEdit(folder: string, workspace: string, includeNa
         throw new Error("Рабочая папка агента изменилась во время подготовки.");
     },
     async publish({ projectId, turn, scene, signal }: Publication) {
+      if (!scene && includeNarration && originalHtml !== undefined) {
+        const html = await readFile(join(workspace, "index.html"), "utf8");
+        if (html !== originalHtml) {
+          const updated = await syncMascotAudio(workspace, html, captions);
+          if (updated !== html && !(await writeProjectFile(workspace, "index.html", updated, html)))
+            throw new Error("Композиция изменилась во время синхронизации Бестича.");
+        }
+      }
       const entries = await changes();
       if (
         scene &&

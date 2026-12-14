@@ -3,7 +3,16 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseEditableTimeline, updateElementInHtml } from "@bestgen/hyperframes/editing";
+import {
+  editableScenes,
+  parseEditableTimeline,
+  updateElementInHtml,
+} from "@bestgen/hyperframes/editing";
+import {
+  applyCompositionMotion,
+  readCompositionMotion,
+} from "../src/features/compositions/motion/source";
+import { projectTemplateComposition } from "../src/features/projects/project-templates";
 import { api } from "../src/api";
 
 const json = (method: string, value: object) => ({
@@ -138,6 +147,13 @@ test("the timeline preserves template markup when editing the time of a scene", 
     expect(saved).toMatch(
       /<h1[^>]*data-duration="5"[^>]*>[\s\S]*?<span[^>]*>Время<\/span>[\s\S]*?<span[^>]*>делать<\/span>[\s\S]*?<span[^>]*>смелее\.<\/span>/,
     );
+    const sequence = editableScenes(saved);
+    expect(sequence.scenes[0]?.duration).toBe(6);
+    const inserted = sequence.edit({ action: "add_scene", duration: 2 });
+    expect(editableScenes(inserted).scenes.map((scene) => scene.startTime)).toEqual([0, 6]);
+    expect(
+      parseEditableTimeline(inserted).elements.find((c) => c.id === headline.id)?.duration,
+    ).toBe(5);
   } finally {
     await rm(folder, { force: true, recursive: true });
   }
@@ -275,5 +291,31 @@ test("saving the narrator text waits for project publication and checks its vers
     expect(await readFile(textFile, "utf8")).toBe("Опубликованная правка");
   } finally {
     await rm(folder, { force: true, recursive: true });
+  }
+});
+
+test("timeline PUT clears the transition when a trim opens a gap", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "bestgen-transition-"));
+  try {
+    const source = projectTemplateComposition("lesson-player", "16:9");
+    const scenes = editableScenes(source).scenes;
+    const id = scenes[0]!.id;
+    const html = applyCompositionMotion(source, {
+      kind: "transition",
+      from: id,
+      scene: scenes[1]!.id,
+      effect: "crossfade",
+    });
+    expect(readCompositionMotion(html)).toHaveLength(1);
+    await writeFile(join(folder, "index.html"), html);
+    const project = await (await api.request("/projects/open", json("POST", { folder }))).json();
+    const response = await api.request(
+      `/projects/${project.projectId}/timeline`,
+      json("PUT", { revision: project.revision, id, startTime: 0, duration: 2 }),
+    );
+    expect(response.status).toBe(200);
+    expect(readCompositionMotion(await readFile(join(folder, "index.html"), "utf8"))).toEqual([]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
   }
 });

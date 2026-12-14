@@ -3,18 +3,13 @@
 import { createTabsController } from "@ui-sdk/react/tabs";
 import { useState } from "react";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import { AudioLines, FileText, Palette, X } from "lucide-react";
+import { X } from "lucide-react";
 import { NarrationControls } from "@/features/narration/narration-controls";
-import { BriefPanel, briefLabels } from "@/features/video-brief/brief-panel";
+import { BriefPanel } from "@/features/video-brief/brief-panel";
+import { projectDocuments } from "@/features/video-brief/documents";
 import type { BriefField } from "@/shared/api/brief";
 import type { OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
-
-export const projectDocuments = [
-  { field: "scenario", label: briefLabels.scenario, icon: FileText },
-  { field: "design", label: briefLabels.design, icon: Palette },
-  { field: "narration", label: "Озвучка", icon: AudioLines },
-] as const;
 
 export function ProjectDocumentDialogs({
   project,

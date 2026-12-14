@@ -117,6 +117,19 @@ test.each([
       expect(generated).toMatchObject({ status: "ready", audioMime: "audio/wav" });
       expect(parallel).toMatchObject({ status: "ready", audioBase64: generated.audioBase64 });
       expect([generated.cached, parallel.cached]).toContain(false);
+      const listing = await api.request("/narration/settings/samples");
+      expect(listing.status).toBe(200);
+      const listed = await listing.text();
+      expect(listed).not.toContain(apiKey);
+      expect(JSON.parse(listed).samples).toEqual([
+        expect.objectContaining({
+          provider: settings.provider,
+          model: settings.model,
+          voice: settings.voice,
+          text,
+          audioBase64: generated.audioBase64,
+        }),
+      ]);
       expect(await play({ apiKey: undefined })).toMatchObject({
         status: "ready",
         cached: true,

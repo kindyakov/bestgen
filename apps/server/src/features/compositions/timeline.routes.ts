@@ -1,3 +1,4 @@
+import { syncMascotAudio } from "../narration/recording/publication";
 import { withProjectFileMutation } from "../projects/file-transaction";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { z } from "@hono/zod-openapi";
@@ -5,6 +6,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   extractCompositionMetadata,
+  editableScenes,
+  maxTimelineSeconds,
   parseEditableTimeline,
   parseHtml,
   updateElementInHtml,
@@ -15,13 +18,13 @@ import { openProjectSchema } from "../projects/project.contract";
 import { writeProjectFile } from "../projects/project-files";
 import { findProject, openProject, openSavedProject } from "../projects/project.service";
 import { compositionSnapshot } from "./composition-revisions";
-import { readCompositionMotion } from "./motion/source";
+import { readCompositionMotion, reconcileSceneTransitions } from "./motion/source";
 import { motionChange } from "./motion/types";
 
 const timingEdit = z.object({
   id: z.string().min(1),
-  startTime: z.number().min(0).finite(),
-  duration: z.number().positive().finite(),
+  startTime: z.number().min(0).max(maxTimelineSeconds).finite(),
+  duration: z.number().positive().max(maxTimelineSeconds).finite(),
   content: z.string().max(8000).optional(),
   trackIndex: z.number().int().optional(),
   playbackStart: z.number().nonnegative().finite().optional(),
@@ -115,6 +118,9 @@ export function registerTimelineRoutes(api: OpenAPIHono) {
       const legacy = parseHtml(source).elements;
       const originals = new Map(editable.map((element) => [element.id, element]));
       const limit = extractCompositionMetadata(source).compositionDuration;
+      const explicitMoves = new Set(
+        changes.filter((edit) => "startTime" in edit).map((edit) => edit.id),
+      );
       let updated = source;
       for (const edit of changes) {
         const { id } = edit;
@@ -128,13 +134,31 @@ export function registerTimelineRoutes(api: OpenAPIHono) {
         const { startTime, duration, content, trackIndex, playbackStart } = edit;
         if (limit && startTime + duration > limit + 0.001)
           return c.json({ message: "Клип должен находиться внутри длительности композиции." }, 400);
-        updated = updateElementInHtml(updated, original.id, {
-          startTime,
-          duration,
-          trackIndex,
-          ...((original.type === "audio" || original.type === "video") && { playbackStart }),
-          ...(original.type === "text" && content !== undefined && { content }),
-        });
+        updated = updateElementInHtml(
+          updated,
+          original.id,
+          {
+            startTime,
+            duration,
+            trackIndex,
+            ...((original.type === "audio" || original.type === "video") && { playbackStart }),
+            ...(original.type === "text" && content !== undefined && { content }),
+          },
+          explicitMoves,
+        );
+      }
+      if (changes.some((edit) => "hidden" in edit && !edit.hidden))
+        updated = await syncMascotAudio(project.folder, updated);
+      if (changes.some((edit) => "startTime" in edit)) {
+        try {
+          updated = reconcileSceneTransitions(source, updated);
+          editableScenes(updated).validate(false);
+        } catch (error) {
+          return c.json(
+            { message: error instanceof Error ? error.message : "Проверьте границы клипов." },
+            400,
+          );
+        }
       }
       const savingAt = performance.now();
       if (

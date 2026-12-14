@@ -1,30 +1,57 @@
 import assert from "node:assert/strict";
-import type { Browser, Page } from "puppeteer-core";
+import type { Browser, HTTPRequest, Page } from "puppeteer-core";
 import { api } from "../../../apps/server/src/api";
 import { previewFrameUrl } from "../../../apps/studio/src/features/editor/preview-frame";
 import { idleChat, fixtureResponse, type FixtureGates } from "./requests";
+import type { RunBrowserScenario } from "../selection";
 
 export const previewPath = "/api/bestgen/preview/";
 
 type ScenarioOptions = {
   chat?: typeof idleChat;
+  chatForPath?: (
+    path: string,
+    request: HTTPRequest,
+  ) => typeof idleChat | Response | undefined | Promise<typeof idleChat | Response | undefined>;
   gates?: FixtureGates;
   freshFolder?: string;
   desktopUpdate?: { installedVersion: string; respond: () => Response };
   restoreFolder?: boolean;
 };
 export type Studio = ReturnType<typeof studioFixture>;
-export function studioFixture(browser: Browser, origin: string, folder: string) {
+export function studioFixture(
+  browser: Browser,
+  origin: string,
+  folder: string,
+  run: RunBrowserScenario,
+) {
   async function check(
     name: string,
     action: (page: Page) => Promise<void>,
     {
       chat = idleChat,
+      chatForPath,
       gates,
       freshFolder,
       desktopUpdate,
       restoreFolder = !freshFolder,
     }: ScenarioOptions = {},
+  ) {
+    await run(name, () =>
+      exercise(action, { chat, chatForPath, gates, freshFolder, desktopUpdate, restoreFolder }),
+    );
+  }
+
+  async function exercise(
+    action: (page: Page) => Promise<void>,
+    {
+      chat = idleChat,
+      chatForPath,
+      gates,
+      freshFolder,
+      desktopUpdate,
+      restoreFolder,
+    }: ScenarioOptions,
   ) {
     const context = await browser.createBrowserContext();
     // Puppeteer request.respond buffers the body, so stream file events over HTTP.
@@ -97,10 +124,21 @@ export function studioFixture(browser: Browser, origin: string, folder: string) 
                 status: 307,
                 headers: { Location: new URL(path, events.url).href },
               });
+            const chatResponse = path.includes("/chat/")
+              ? await chatForPath?.(path, request)
+              : undefined;
             const response =
               path === "/desktop/update"
                 ? (desktopUpdate?.respond() ?? Response.json({ status: "disabled" }))
-                : await fixtureResponse(request, path, freshFolder ?? folder, chat, gates);
+                : chatResponse instanceof Response
+                  ? chatResponse
+                  : await fixtureResponse(
+                      request,
+                      path,
+                      freshFolder ?? folder,
+                      chatResponse ?? chat,
+                      gates,
+                    );
             if (!page.isClosed())
               await request.respond({
                 status: response.status,
@@ -119,11 +157,9 @@ export function studioFixture(browser: Browser, origin: string, folder: string) 
         await action(page);
         assert.deepEqual(failures, [], "The browser issued unexpected requests");
       } catch (error) {
-        throw new Error(`${name} failed${failures.length ? ` (${failures.join("; ")})` : ""}`, {
-          cause: error,
-        });
+        if (!failures.length) throw error;
+        throw new Error(failures.join("\n"), { cause: error });
       }
-      process.stdout.write(`PASS ${name}\n`);
     } finally {
       await context.close();
       events.stop(true);

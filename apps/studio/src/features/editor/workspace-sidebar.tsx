@@ -15,7 +15,7 @@ import type { BriefField } from "@/shared/api/brief";
 import type { OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import { ActionTooltip } from "@/shared/ui/action-tooltip";
-import { projectDocuments } from "./project-document-dialogs";
+import { projectDocuments } from "@/features/video-brief/documents";
 
 const sections = [
   { value: "projects", label: "Проекты", icon: Folder },

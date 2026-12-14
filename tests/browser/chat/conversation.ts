@@ -69,6 +69,17 @@ export async function checkConversation({ check, origin }: Studio) {
       assert.equal(status.limit, "100000");
       assert.match(status.group ?? "", /Тестовая модель/);
 
+      const composer = '[aria-label="Сообщение агенту"][contenteditable]';
+      const draft = "Собери новую монтажную сцену. ".repeat(24).trim();
+      await page.locator(composer).fill(draft);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForFunction(
+        (selector, text) => document.querySelector(selector)?.textContent === text,
+        {},
+        composer,
+        draft,
+      );
+
       const model = 'button[aria-label="Model"]';
       await page.locator(model).click();
       await page
@@ -92,15 +103,21 @@ export async function checkConversation({ check, origin }: Studio) {
           request.method() === "POST" &&
           new URL(request.url()).pathname.endsWith("/chat/codex/send"),
       );
-      await page
-        .locator('[aria-label="Сообщение агенту"][contenteditable]')
-        .fill("Следующий запрос");
+      await page.locator(composer).fill("Следующий запрос");
       await page.locator('button[aria-label="Отправить"]').click();
       const request = await sending;
       assert.equal(
         JSON.parse((await request.fetchPostData()) ?? "{}").model,
         "fixture-alternative",
       );
+      await page.waitForFunction(
+        (selector) => document.querySelector(selector)?.textContent === "",
+        {},
+        composer,
+      );
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForSelector(composer);
+      assert.equal(await page.$eval(composer, (element) => element.textContent), "");
     },
     {
       chat: {

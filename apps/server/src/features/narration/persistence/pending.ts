@@ -9,7 +9,7 @@ import {
   isEditableProjectPath,
   withProjectFileMutation,
 } from "../../projects/file-transaction";
-import { turnIdentity, type TurnIdentity } from "../../agent-turns/turn-receipt";
+import { turnIdentity, type TurnIdentity } from "../../agent-turns/edits/turn-receipt";
 export const pendingNarrationPath = ".bestgen-narration-pending.json";
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const projectFileName = z

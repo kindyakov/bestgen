@@ -13,12 +13,15 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
+import { compileLessonMedia } from "@bestgen/hyperframes/editing";
 import { bundleToSingleHtml, seekReadyScript } from "@bestgen/hyperframes/compiler";
 import { logger } from "@bestgen/logging";
 import { isProjectInput } from "../projects/project-files";
 import { fileDigest } from "../../infrastructure/digests";
 
 type CompositionRevision = {
+  directory: string;
+  renderFolder: string;
   folder: string;
   files: ReadonlySet<string>;
   html: string;
@@ -156,12 +159,14 @@ export async function publishComposition(
   } = {},
 ) {
   const startedAt = performance.now();
-  const folder = await mkdtemp(join(snapshotRoot(), "revision-"));
+  const directory = await mkdtemp(join(snapshotRoot(), "revision-"));
+  const folder = join(directory, "source");
   let retained = false;
   let completed:
     | { revision: string; snapshotMs: number; bundleMs: number; entry: CompositionRevision }
     | undefined;
   try {
+    await mkdir(folder);
     const latest = lastInputs.get(projectId);
     const previous = latest?.root === root ? latest : undefined;
     const snapshot = await copyInputs(root, folder, previous, draftHtml);
@@ -180,7 +185,21 @@ export async function publishComposition(
       if (!/\bdata-composition-id\s*=/.test(source)) {
         throw new Error("В index.html отсутствует композиция HyperFrames (data-composition-id).");
       }
-      const html = await bundleToSingleHtml(folder, {
+      // The editor and agent compare the exact authored source. Split lesson
+      // sound only in the sibling snapshot shared by the preview and MP4.
+      const compiled = compileLessonMedia(source);
+      let renderFolder = folder;
+      if (compiled !== source) {
+        renderFolder = join(directory, "render");
+        await mkdir(renderFolder);
+        await reuseInputs(
+          folder,
+          renderFolder,
+          [...files].filter((path) => path !== "index.html"),
+        );
+        await writeFile(join(renderFolder, "index.html"), compiled);
+      }
+      const html = await bundleToSingleHtml(renderFolder, {
         runtime: "inline",
         inlineAssets: true,
         stampHfIds: true,
@@ -189,6 +208,8 @@ export async function publishComposition(
       entry = cache.get(identity);
       if (!entry) {
         entry = {
+          directory,
+          renderFolder,
           folder,
           files,
           html: /<canvas\b/i.test(source) ? canvasPreviewHtml(source, html) : html,
@@ -204,7 +225,7 @@ export async function publishComposition(
         const oldest = drafts.keys().next().value!;
         const expired = drafts.get(oldest)!;
         drafts.delete(oldest);
-        void rm(expired.folder, { recursive: true, force: true, maxRetries: 2 }).catch(
+        void rm(expired.directory, { recursive: true, force: true, maxRetries: 2 }).catch(
           () => undefined,
         );
       }
@@ -218,7 +239,7 @@ export async function publishComposition(
       previewUrl: `/api/bestgen/preview/${identity}/index.html`,
     };
   } finally {
-    if (!retained) await rm(folder, { force: true, recursive: true, maxRetries: 2 });
+    if (!retained) await rm(directory, { force: true, recursive: true, maxRetries: 2 });
     if (completed) {
       const { revision, entry, snapshotMs, bundleMs } = completed;
       const now = performance.now();
@@ -310,4 +331,8 @@ export function readPreview(projectId: string, revision: string, file: string, s
 
 export function compositionSnapshot(projectId: string, revision: string) {
   return revisions.get(`${projectId}/${revision}`)?.folder;
+}
+
+export function renderSnapshot(projectId: string, revision: string) {
+  return revisions.get(projectId + "/" + revision)?.renderFolder;
 }

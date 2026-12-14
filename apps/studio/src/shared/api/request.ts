@@ -1,6 +1,21 @@
-export async function apiRequest<T>(path: string, method = "GET", body?: object): Promise<T> {
+export class ApiResponseError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function apiRequest<T>(
+  path: string,
+  method = "GET",
+  body?: object,
+  signal?: AbortSignal,
+): Promise<T> {
   const response = await fetch(`/api/bestgen${path}`, {
     method,
+    signal,
     cache: "no-store",
     ...(body instanceof FormData
       ? { body }
@@ -8,7 +23,10 @@ export async function apiRequest<T>(path: string, method = "GET", body?: object)
   });
   if (!response.ok) {
     const details = await response.json().catch(() => undefined);
-    throw new Error(details?.message ?? "Локальный сервер Bestgen недоступен.");
+    throw new ApiResponseError(
+      details?.message ?? "Локальный сервер Bestgen недоступен.",
+      response.status,
+    );
   }
   return response.json();
 }

@@ -1,13 +1,18 @@
 "use client";
 
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
-import { Download, X } from "lucide-react";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
+import { Download, Maximize, Minimize, Pause, Play, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ActionButton } from "@/shared/ui/action-button";
+import { useCompositionPlayer } from "@/shared/ui/use-composition-player";
 import { projectFileUrl } from "@/shared/api/projects";
 
 const textLimit = 256 * 1024;
 const failed = "Не удалось открыть файл.";
+const tabClass =
+  "inline-flex min-h-8 cursor-pointer items-center rounded-md border border-transparent px-2.5 text-xs font-semibold text-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-focus data-selected:border-edge data-selected:bg-raised data-selected:text-ink";
 
 function TextPreview({ source }: { source: string }) {
   const [result, setResult] = useState<{ text: string; truncated: boolean } | null>();
@@ -61,6 +66,86 @@ function TextPreview({ source }: { source: string }) {
   );
 }
 
+function CompositionPreview({ url }: { url: string }) {
+  const { host, player, status, playing } = useCompositionPlayer(url, { interactive: true });
+  return (
+    <div className="relative size-full overflow-hidden rounded-lg bg-monitor">
+      <span ref={host} aria-label="Предпросмотр index.html" className="absolute inset-0 block" />
+      {status === "ready" ? (
+        <ActionButton
+          intent="quiet"
+          className="absolute right-2 bottom-2 bg-panel"
+          aria-label={playing ? "Приостановить превью" : "Воспроизвести превью"}
+          onClick={() => {
+            if (player.current?.paused) player.current.play();
+            else player.current?.pause();
+          }}
+        >
+          {playing ? (
+            <Pause aria-hidden="true" className="size-4" />
+          ) : (
+            <Play aria-hidden="true" className="size-4" />
+          )}
+        </ActionButton>
+      ) : (
+        <p
+          role={status === "error" ? "alert" : "status"}
+          className="absolute inset-0 grid place-items-center text-white"
+        >
+          {status === "error" ? failed : "Загружаем превью…"}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function HtmlFilePreview({
+  source,
+  compositionUrl,
+  name,
+  expanded,
+}: {
+  source: string;
+  compositionUrl?: string;
+  name: string;
+  expanded: boolean;
+}) {
+  return (
+    <Tabs defaultValue="preview" className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center border-b border-edge px-4 py-2">
+        <TabsList
+          aria-label="Режим просмотра файла"
+          className="inline-flex items-center gap-1 rounded-lg border border-edge bg-canvas p-0.5"
+        >
+          <TabsTab value="preview" className={tabClass}>
+            Предпросмотр
+          </TabsTab>
+          <TabsTab value="code" className={tabClass}>
+            Код
+          </TabsTab>
+        </TabsList>
+      </div>
+      <TabsPanel value="preview" className="min-h-0 flex-1 overflow-auto p-4">
+        <div className={expanded ? "h-full" : "h-[68dvh]"}>
+          {compositionUrl ? (
+            <CompositionPreview key={compositionUrl} url={compositionUrl} />
+          ) : (
+            <iframe
+              src={source}
+              title={`Предпросмотр ${name}`}
+              sandbox="allow-scripts"
+              className="block size-full rounded-lg bg-white"
+            />
+          )}
+        </div>
+      </TabsPanel>
+      <TabsPanel value="code" className="min-h-0 overflow-auto p-4">
+        <TextPreview key={source} source={source} />
+      </TabsPanel>
+    </Tabs>
+  );
+}
+
 function FilePreview({
   source,
   name,
@@ -110,7 +195,7 @@ function FilePreview({
         playsInline
       />
     );
-  if (/^(md|markdown|txt|json|yaml|yml|xml|csv|ts|tsx|js|mjs|css|html|htm|log)$/.test(extension))
+  if (/^(md|markdown|txt|json|yaml|yml|xml|csv|ts|tsx|js|mjs|css|log)$/.test(extension))
     return <TextPreview source={source} />;
   return (
     <p className="text-sm text-subtle">
@@ -128,23 +213,63 @@ export function ProjectFileDialog({
   previewUrl: string;
   onClose: () => void;
 }) {
+  const [expandedFile, setExpandedFile] = useState<string>();
+  const identity = previewUrl.split("/").slice(0, -2).join("/") + "/" + file;
   const name = file?.split("/").at(-1) ?? "";
   const extension = name.split(".").at(-1)?.toLowerCase() ?? "";
-  const source =
-    file && projectFileUrl(previewUrl, file) + (file === "index.html" ? "?source=1" : "");
+  const url = file && projectFileUrl(previewUrl, file);
+  const source = file === "index.html" ? `${url}?source=1` : url;
+  const html = extension === "html" || extension === "htm";
+  const expanded = Boolean(html && url && expandedFile === identity);
+  const expandLabel = expanded ? "Свернуть окно" : "Открыть на весь экран";
+  const ExpandIcon = expanded ? Minimize : Maximize;
 
   return (
-    <Dialog open={Boolean(file)} onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open={Boolean(file)}
+      onOpenChange={(open) => {
+        if (open) return;
+        setExpandedFile(undefined);
+        onClose();
+      }}
+    >
       <DialogContent
         data-studio-overlay
-        className="fixed inset-0 z-50 m-auto flex h-fit max-h-[90dvh] w-[min(48rem,calc(100vw-1.5rem))] max-w-none transform-none flex-col overflow-hidden rounded-xl border border-edge bg-panel p-0 text-ink shadow-2xl"
+        className={`fixed inset-0 z-50 m-auto flex max-w-none transform-none flex-col gap-0 overflow-hidden bg-panel p-0 text-ink shadow-2xl ${
+          expanded
+            ? "h-dvh max-h-none w-full rounded-none border-0"
+            : "h-fit max-h-[90dvh] w-[min(48rem,calc(100vw-1.5rem))] rounded-xl border border-edge"
+        }`}
       >
-        {source && (
+        {url && source && (
           <>
             <header className="flex shrink-0 items-center gap-2 border-b border-edge px-4 py-2">
               <DialogTitle className="min-w-0 flex-1 truncate text-sm font-semibold" title={file}>
                 {name}
               </DialogTitle>
+              {html && (
+                <Tooltip delay={250}>
+                  <TooltipTrigger
+                    render={
+                      <ActionButton
+                        intent="quiet"
+                        aria-label={expandLabel}
+                        className="size-8 min-h-8 shrink-0 px-0"
+                        onClick={() => setExpandedFile(expanded ? undefined : identity)}
+                      >
+                        <ExpandIcon aria-hidden="true" className="size-4" />
+                      </ActionButton>
+                    }
+                  />
+                  <TooltipContent
+                    side="bottom"
+                    sideOffset={8}
+                    className="z-[60] rounded-md border border-edge bg-raised px-2.5 py-1.5 text-xs text-ink"
+                  >
+                    {expandLabel}
+                  </TooltipContent>
+                </Tooltip>
+              )}
               <ActionButton
                 intent="quiet"
                 aria-label="Скачать файл"
@@ -160,9 +285,19 @@ export function ProjectFileDialog({
                 <X aria-hidden="true" className="size-4" />
               </DialogClose>
             </header>
-            <div className="min-h-0 overflow-auto p-4">
-              <FilePreview key={source} source={source} name={name} extension={extension} />
-            </div>
+            {html ? (
+              <HtmlFilePreview
+                key={identity}
+                source={source}
+                compositionUrl={file === "index.html" ? url : undefined}
+                name={name}
+                expanded={expanded}
+              />
+            ) : (
+              <div className="min-h-0 overflow-auto p-4">
+                <FilePreview key={source} source={source} name={name} extension={extension} />
+              </div>
+            )}
           </>
         )}
       </DialogContent>

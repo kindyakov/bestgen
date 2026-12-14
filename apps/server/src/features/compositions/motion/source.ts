@@ -23,6 +23,36 @@ export function readCompositionMotion(html: string) {
   );
 }
 
+type SceneClips = ReturnType<typeof parseEditableTimeline>["elements"];
+
+function adjacent(clips: SceneClips, from: string, to: string) {
+  const outgoing = clips.find((c) => c.type === "scene" && c.id === from);
+  const incoming = clips.find((c) => c.type === "scene" && c.id === to);
+  return (
+    outgoing &&
+    incoming &&
+    outgoing.id !== incoming.id &&
+    outgoing.zIndex === incoming.zIndex &&
+    outgoing.duration > 0 &&
+    Math.abs(outgoing.startTime + outgoing.duration - incoming.startTime) <= 0.001
+  );
+}
+
+export function reconcileSceneTransitions(before: string, after: string) {
+  const transitions = readCompositionMotion(after).filter((change) => change.kind === "transition");
+  if (!transitions.length) return after;
+  const previous = parseEditableTimeline(before).elements;
+  const current = parseEditableTimeline(after).elements;
+  for (const change of transitions) {
+    if (
+      adjacent(previous, change.from, change.scene) &&
+      !adjacent(current, change.from, change.scene)
+    )
+      after = applyCompositionMotion(after, { ...change, effect: null });
+  }
+  return after;
+}
+
 export function applyCompositionMotion(html: string, change: MotionChange, templateRoot = false) {
   const scene = templateRoot
     ? locateCompositionContent(html)
@@ -35,18 +65,9 @@ export function applyCompositionMotion(html: string, change: MotionChange, templ
     const clips = parseEditableTimeline(html).elements.filter((item) => item.type === "scene");
     const outgoing = clips.find(({ id }) => id === change.from);
     const incoming = clips.find(({ id }) => id === change.scene);
-    if (
-      !outgoing ||
-      !incoming ||
-      outgoing.id === incoming.id ||
-      outgoing.hidden ||
-      incoming.hidden ||
-      outgoing.zIndex !== incoming.zIndex ||
-      outgoing.duration <= 0 ||
-      Math.abs(outgoing.startTime + outgoing.duration - incoming.startTime) > 0.001
-    )
+    if (!adjacent(clips, change.from, change.scene) || outgoing?.hidden || incoming?.hidden)
       throw new Error("Выберите две соседние сцены на одной дорожке без зазора.");
-    outgoingAuthorId = locateEditableScene(html, outgoing.id)?.id;
+    outgoingAuthorId = locateEditableScene(html, change.from)?.id;
   }
 
   const token = createHash("sha256")

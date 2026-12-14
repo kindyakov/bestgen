@@ -16,7 +16,9 @@ import {
   checkBackgroundJob,
   checkChatClip,
 } from "./recovery";
-export async function checkNarration(browser: Browser) {
+import type { RunBrowserScenario } from "../selection";
+
+export async function checkNarration(browser: Browser, run: RunBrowserScenario) {
   const scenarios = [
     checkFragments,
     checkNarrationKey,
@@ -32,13 +34,14 @@ export async function checkNarration(browser: Browser) {
   ];
   const content = await agentScript("narration-agent.tsx");
   for (const scenario of scenarios) {
-    const page = await browser.newPage();
-    page.setDefaultTimeout(12000);
-    try {
-      await scenario(narrationPage(page, content));
-      process.stdout.write("PASS " + scenario.name + "\n");
-    } finally {
-      await page.close();
-    }
+    await run(scenario.name, async () => {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(12000);
+      try {
+        await scenario(narrationPage(page, content));
+      } finally {
+        await page.close();
+      }
+    });
   }
 }

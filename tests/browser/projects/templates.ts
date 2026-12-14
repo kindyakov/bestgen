@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "puppeteer-core";
 import type { Studio } from "../fixtures/studio";
+import { checkLessonPlayback } from "./lesson-player";
 import { manualProjectFolder } from "../fixtures/selectors";
 
 export async function confirmTemplate(page: Page) {
@@ -17,6 +18,11 @@ export async function confirmTemplate(page: Page) {
 }
 
 export async function checkTemplates({ check, origin, folder }: Studio) {
+  await check(
+    "Lesson clock synchronizes nested clips, answers and captions on seek",
+    checkLessonPlayback,
+    { restoreFolder: false },
+  );
   const galleryFolder = await mkdtemp(join(folder, "gallery-"));
   try {
     await check(

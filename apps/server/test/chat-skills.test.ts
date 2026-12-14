@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chatSkills } from "../src/features/agent-turns/chat-skills";
+import { chatSkills } from "../src/features/agent-turns/session/chat-skills";
 
 test("chat suggestions read project skill metadata for the selected agent", async () => {
   const project = await mkdtemp(join(tmpdir(), "bestgen-chat-skills-"));

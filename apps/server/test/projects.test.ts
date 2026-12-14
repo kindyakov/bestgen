@@ -170,8 +170,9 @@ test("adapted templates publish both formats as standalone project HTML", async 
       "bold-poster",
       "text-cursor",
       "logo-outro",
+      "lesson-player",
     ]);
-    for (const { duration, previewUrls } of adapted) {
+    for (const { id, duration, previewUrls } of adapted) {
       expect(duration).toBeGreaterThan(0);
       for (const [format, width, height] of [
         ["9:16", 1080, 1920],
@@ -184,7 +185,19 @@ test("adapted templates publish both formats as standalone project HTML", async 
         expect(composition).toContain(`data-format="${format}"`);
         expect(composition).toContain(`data-width="${width}"`);
         expect(composition).toContain(`data-height="${height}"`);
-        expect(html).toContain("Apache License");
+        if (id === "lesson-player") {
+          expect(html).toContain(
+            `data-lesson-player-viewport="${format === "9:16" ? "mobile" : "desktop"}"`,
+          );
+          const lesson = projectTemplateComposition("lesson-player", format);
+          expect(lesson.match(/<script\b[^>]*>/gi)).toEqual([
+            "<script data-bestgen-controls>",
+            "<script data-bestgen-mascot>",
+          ]);
+          expect(lesson).not.toContain("<iframe");
+        } else {
+          expect(html).toContain("Apache License");
+        }
       }
     }
 
@@ -225,11 +238,33 @@ test("all authored template clips are visible on the timeline in both formats", 
     "bold-poster": 5,
     "text-cursor": 4,
     "logo-outro": 3,
+    "lesson-player": 2,
   } as const;
   for (const id of Object.keys(clipCounts) as (keyof typeof clipCounts)[]) {
     for (const format of projectFormats) {
       const { elements } = parseEditableTimeline(projectTemplateComposition(id, format));
       expect(elements, `${id} ${format}`).toHaveLength(clipCounts[id]);
+    }
+  }
+});
+
+test("lesson player keeps the shell outside independently editable slide scenes", () => {
+  const template = projectTemplateCatalog.find(({ id }) => id === "lesson-player");
+  expect(template?.fields.map(({ id }) => id)).toEqual(["topic", "timer"]);
+  for (const format of projectFormats) {
+    const html = projectTemplateComposition("lesson-player", format);
+    const { elements } = parseEditableTimeline(html);
+    expect(elements.map(({ name }) => name)).toEqual(["Слайд 1", "Слайд 2"]);
+    for (const [i, clip] of elements.entries()) {
+      const scene = locateEditableScene(html, clip.id);
+      expect(scene?.id).toBe(`slide-${i + 1}`);
+      const section = html.match(new RegExp(`<section id="slide-${i + 1}"[^>]*></section>`))?.[0];
+      expect(section).toContain(`data-start="${i * 3}" data-duration="3"`);
+      const edited = html.replace(
+        section!,
+        section!.replace("</section>", "<h1>Текст</h1></section>"),
+      );
+      expect(isSceneOnlyEdit(html, edited, scene!)).toBe(true);
     }
   }
 });
@@ -285,6 +320,14 @@ test("the template gallery posters match the shipped compositions", async () => 
   ).toEqual(expected);
 });
 
+test("lesson timer rejects invalid timestamps and markup", async () => {
+  for (const timer of ["12:60", "<b>", "1.5"]) {
+    await expect(
+      renderProjectTemplate("lesson-player", "16:9", { values: { timer } }),
+    ).rejects.toThrow("минуты и секунды");
+  }
+});
+
 test("all template fields render together in both formats without injecting markup", async () => {
   for (const { id, fields } of projectTemplateCatalog) {
     expect(fields.length, id).toBeGreaterThan(0);
@@ -295,13 +338,21 @@ test("all template fields render together in both formats without injecting mark
       const values = Object.fromEntries(
         fields.map((field, i) => [
           field.id,
-          field.kind === "series" ? "Утро\t-2\nВечер\t11" : `<правка ${i}>`,
+          field.id === "timer"
+            ? "-05:00"
+            : field.kind === "series"
+              ? "Утро\t-2\nВечер\t11"
+              : `<правка ${i}>`,
         ]),
       );
       const customized = await renderProjectTemplate(id, format, { values });
       for (const [i, field] of fields.entries()) {
         expect(customized).toContain(
-          field.kind === "series" ? ">Вечер</text>" : `&lt;правка ${i}&gt;`,
+          field.id === "timer"
+            ? ">-05:00<"
+            : field.kind === "series"
+              ? ">Вечер</text>"
+              : `&lt;правка ${i}&gt;`,
         );
       }
       expect(customized).not.toContain("<правка ");

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { api } from "../../src/api";
 import { readBriefField } from "../../src/features/video-brief/brief.service";
 import { createNarration } from "../../src/features/narration/jobs/lifecycle";
-import { beginTurnEdit } from "../../src/features/agent-turns/turn-edit";
+import { beginTurnEdit } from "../../src/features/agent-turns/edits/turn-edit";
 import { agentNarration } from "../../src/features/agent-turns/narration/commands";
 import { createVoiceDialogue } from "../../src/features/narration/takes/voices";
 import {

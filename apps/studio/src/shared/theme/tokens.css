@@ -32,6 +32,7 @@
   --bestgen-focus: #50620e;
   --bestgen-danger: #a82d3d;
   --bestgen-success: #416512;
+  --connection-accent: #945408;
   --bestgen-clip: #e4ded3;
   --bestgen-clip-active: #eef4cd;
 }
@@ -52,6 +53,7 @@
   --bestgen-focus: #bef82e;
   --bestgen-danger: #ff9ca8;
   --bestgen-success: #bfe76a;
+  --connection-accent: #f0b968;
   --bestgen-clip: #393b3b;
   --bestgen-clip-active: #465339;
 }
@@ -121,17 +123,8 @@
   }
 }
 
-.bestgen-chat-controls > [data-slot="select-trigger"] {
-  width: auto;
-  min-width: 0;
-  padding-inline: 0.375rem;
-}
-
-.bestgen-chat-controls > [data-slot="select-trigger"]::after {
-  display: none;
-}
-
 .bestgen-timeline {
+  isolation: isolate;
   --timeline-shell-bg: var(--bestgen-panel);
   --timeline-shell-border: var(--bestgen-edge);
   --timeline-ruler-border: var(--bestgen-edge);

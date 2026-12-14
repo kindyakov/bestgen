@@ -3,28 +3,33 @@ import type { Browser } from "puppeteer-core";
 import { agentScript } from "../fixtures/agent-script";
 import type { Studio } from "../fixtures/studio";
 import { loader } from "../fixtures/selectors";
+import type { RunBrowserScenario } from "../selection";
 
-export async function checkUpdateConfirmation(browser: Browser) {
+export async function checkUpdateConfirmation(browser: Browser, run: RunBrowserScenario) {
   const content = await agentScript("desktop-update-agent.tsx");
   for (const component of ["button", "toast"]) {
-    const page = await browser.newPage();
-    try {
-      await page.setContent('<div id="app"></div>');
-      await page.addScriptTag({ content, type: "module" });
-      await page.waitForSelector('[data-slot="toast-action"]');
-      await page.click('[data-slot="toast-action"]');
-      await page.waitForSelector('[data-slot="toast"][data-agent-confirm]');
-      const press = () =>
-        page.evaluate((kind) => Reflect.get(window, "pressRestart")(kind), component);
-      assert.deepEqual(await press(), { ok: false, commands: ["prepare_update"] });
-      await page.evaluate(() => {
-        document.body.dataset.approved = "yes";
-      });
-      assert.deepEqual(await press(), { ok: true, commands: ["prepare_update", "install_update"] });
-      process.stdout.write(`PASS Desktop restart requires agent approval via ${component}\n`);
-    } finally {
-      await page.close();
-    }
+    await run(`Desktop restart requires agent approval via ${component}`, async () => {
+      const page = await browser.newPage();
+      try {
+        await page.setContent('<div id="app"></div>');
+        await page.addScriptTag({ content, type: "module" });
+        await page.waitForSelector('[data-slot="toast-action"]');
+        await page.click('[data-slot="toast-action"]');
+        await page.waitForSelector('[data-slot="toast"][data-agent-confirm]');
+        const press = () =>
+          page.evaluate((kind) => Reflect.get(window, "pressRestart")(kind), component);
+        assert.deepEqual(await press(), { ok: false, commands: ["prepare_update"] });
+        await page.evaluate(() => {
+          document.body.dataset.approved = "yes";
+        });
+        assert.deepEqual(await press(), {
+          ok: true,
+          commands: ["prepare_update", "install_update"],
+        });
+      } finally {
+        await page.close();
+      }
+    });
   }
 }
 

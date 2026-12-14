@@ -1,6 +1,6 @@
 import { pendingTurnChange } from "../persistence/pending";
 import { randomUUID } from "node:crypto";
-import { publishTurnFiles } from "../../agent-turns/turn-edit";
+import { publishTurnFiles } from "../../agent-turns/edits/turn-edit";
 import { type OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { binary, jsonBody, jsonResponse, problem } from "../../../infrastructure/openapi";
 import { openProjectSchema } from "../../projects/project.contract";

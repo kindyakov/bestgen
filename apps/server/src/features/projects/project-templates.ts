@@ -1,7 +1,11 @@
 import { getHyperframeRuntimeScript } from "@bestgen/hyperframes/compiler";
 import { extractCompositionMetadata, insertHtmlBeforeClosing } from "@bestgen/hyperframes/editing";
 import { applyTemplatePreset } from "../compositions/motion/source";
-import { adaptedProjectComposition, adaptedProjectTemplates } from "./project-templates/adapted";
+import {
+  adaptedProjectComposition,
+  adaptedProjectTemplates,
+  lessonPlayerComposition,
+} from "./project-templates/adapted";
 import {
   fillTemplate,
   type ProjectTemplateConfig,
@@ -91,6 +95,7 @@ export const projectTemplateCatalog = projectTemplateIds.map((id) => {
 export function projectTemplateComposition(id: ProjectTemplateId, format: ProjectFormat) {
   if (id === "starter") return starterComposition(format);
   const template = templates[id];
+  if (id === "lesson-player") return lessonPlayerComposition(format);
   if ("html" in template) return adaptedProjectComposition(template.html, format);
   const { name, scenes } = template;
   const portrait = format === "9:16";

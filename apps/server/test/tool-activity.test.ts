@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import type { ChatEntry } from "@bestgen/workerdeck/chat";
-import { recordToolCalls, recordToolResults } from "../src/features/agent-turns/tool-activity";
+import {
+  recordToolCalls,
+  recordToolResults,
+} from "../src/features/agent-turns/execution/tool-activity";
 
 test("chat retains WorkerDeck tool parameters and attaches results to the matching calls", () => {
   const messages: ChatEntry[] = [];

@@ -1,4 +1,4 @@
-import { isTurnReceiptPath } from "../agent-turns/turn-receipt";
+import { isTurnReceiptPath } from "../agent-turns/edits/turn-receipt";
 import { pendingNarrationPath } from "../narration/persistence/pending";
 import { isRecoverableProjectPath, recoverProjectFiles } from "./file-transaction";
 import { narrationTurnPaths } from "../narration/persistence/editable-state";

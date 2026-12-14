@@ -63,6 +63,9 @@ Include this step in both review prompts when an operation crosses components. E
 - Compare what each layer accepts, returns and persists. Check one input accepted by the upstream layer against the next layer's actual validation.
 - At each irreversible step, trace interruption, retry and recovery. Identify which version and user data remain accessible.
 - For each claimed guarantee, describe a broken implementation that could still pass the test. Cite the assertion that would catch it or report the gap with a concrete counterexample.
+- For WorkerDeck protocol changes, cite the tests that cross the installed client, gateway and runner. Check competing requests, mismatched session identity, missing capability and interruption when they can affect the operation. See the [gateway tests](../../../packages/workerdeck/test/codex-compaction-gateway.test.ts) and the [chat API tests](../../../apps/server/test/agent-chat-compact.test.ts) for the existing harnesses.
+
+For the Standards review, inspect files that grew substantially and directories that gained several peers. Name the owner of the changed state and rules. Apply the [architecture guidelines](../../../docs/architecture.md#как-проектировать-и-проверять-модули) when judging whether a file around 300–400 lines still has one responsibility. Report why an extraction would help or why the code belongs together.
 
 Include a short coverage note in each report. Separate observed failures from untested scenarios. Keep previous findings out of both prompts until reconciliation.
 

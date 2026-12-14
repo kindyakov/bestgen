@@ -3,16 +3,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChatState, ToolChatEntry } from "@bestgen/workerdeck/chat";
-import { applyChatResponse } from "../../studio/src/features/agent-chat/chat-poll";
+import { applyChatResponse } from "../../studio/src/features/agent-chat/connection/chat-poll";
 import { api } from "../src/api";
 import {
   chatHistoryUpdate,
   trackAppendedMessages,
   trackChangedMessages,
-} from "../src/features/agent-turns/chat-history";
-import { readChatImage, saveChatAttachments } from "../src/features/agent-turns/chat-images";
+} from "../src/features/agent-turns/history/chat-history";
+import {
+  readChatImage,
+  saveChatAttachments,
+} from "../src/features/agent-turns/history/chat-images";
 import { readChat } from "../src/features/agent-turns/chat.service";
-import { recordToolResults } from "../src/features/agent-turns/tool-activity";
+import { recordToolResults } from "../src/features/agent-turns/execution/tool-activity";
 import { openProject } from "../src/features/projects/project.service";
 
 test("chat polls send a tool payload once and merge later results with the original details", () => {

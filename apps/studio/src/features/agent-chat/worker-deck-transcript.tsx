@@ -1,32 +1,26 @@
 "use client";
 
-import type { ChatEntry, ChatState } from "@bestgen/workerdeck/chat";
+import type { ChatEntry, ChatMessage, ChatState, ChatSubagent } from "@bestgen/workerdeck/chat";
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-} from "@ui-sdk/react/dialog";
-import {
-  Conversation,
-  ConversationContent,
-  ConversationScrollButton,
   Loader,
   Message,
   MessageContent,
-  Response,
   ToolCallCard,
   formatCost,
   formatDuration,
   type ToolCallItem,
 } from "@workerdeck/ui";
-import { ChevronDown, List, MessageSquareText, X } from "lucide-react";
+import { ChevronDown, List, MessageSquareText } from "lucide-react";
 import { memo, type MouseEvent, useId, useMemo, useState } from "react";
 import type { BriefField } from "@/shared/api/brief";
 import { projectFileUrl, type OpenProject } from "@/shared/api/projects";
 import { ActionButton } from "@/shared/ui/action-button";
 import type { ChatAudio } from "./chat-audio-dialog";
+import { ChatImageGallery, ChatImageTrigger, type ChatImage } from "./chat-image-viewer";
+import { SubagentStrip } from "./engine/subagent-strip";
+import { ChatNavigator, ChatReadingActions, ChatSearch } from "./history/chat-history-controls";
+import { ChatAgentResponse, CopyChatMessage } from "./history/chat-message-copy";
+import { useChatReading } from "./history/chat-reading";
 
 type ToolEntry = Extract<ChatEntry, { kind: "tool" }>;
 type SummaryEntry = Extract<ChatEntry, { kind: "result" }>;
@@ -148,6 +142,25 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
   onOpenFile: (file: string) => void;
 }) {
   const rows = useMemo(() => groupTools(chat?.messages ?? []), [chat?.messages]);
+  const messages = useMemo(
+    () => chat?.messages.filter((entry): entry is ChatMessage => !("kind" in entry)) ?? [],
+    [chat?.messages],
+  );
+  const subagentsByTurn = useMemo(() => {
+    const groups = new Map<string, ChatSubagent[]>();
+    for (const agent of chat?.subagents ?? []) {
+      const current = groups.get(agent.turn);
+      if (current) current.push(agent);
+      else groups.set(agent.turn, [agent]);
+    }
+    return groups;
+  }, [chat?.subagents]);
+  const streamId = chat?.streamingText ? `stream:${messages.at(-1)?.id ?? ""}` : undefined;
+  const reading = useChatReading(chatPath, Boolean(chat), messages, streamId);
+  const remember = (id: string) => (element: HTMLDivElement | null) => {
+    if (element) reading.rows.current.set(id, element);
+    else reading.rows.current.delete(id);
+  };
 
   function openProjectLink(event: MouseEvent<HTMLDivElement>) {
     if (event.button !== 0 || event.altKey || event.shiftKey) return;
@@ -191,113 +204,153 @@ export const WorkerDeckTranscript = memo(function WorkerDeckTranscript({
   }
 
   return (
-    <Conversation className="min-h-0 flex-1 overscroll-contain">
-      <ConversationContent onClickCapture={openProjectLink}>
-        {chat && rows.length === 0 && !chat.running && (
-          <div className="grid min-h-64 place-items-center px-5 text-center">
-            <div className="max-w-56 space-y-2">
-              <span className="mx-auto mb-3 grid size-11 place-items-center rounded-xl border border-edge bg-raised text-focus">
-                <MessageSquareText aria-hidden="true" className="size-5" />
-              </span>
-              <h3 className="font-semibold text-ink">Начните с задачи</h3>
-              <p className="text-sm leading-5 text-subtle">
-                Опишите сцену, попросите изменить кадр или собрать видео с озвучкой.
-              </p>
+    <div data-slot="conversation" className="relative min-h-0 flex-1">
+      <div
+        ref={reading.viewport}
+        role="log"
+        aria-label="История чата"
+        tabIndex={0}
+        className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
+      >
+        <div
+          ref={reading.content}
+          data-slot="conversation-content"
+          className="mx-auto flex min-h-full w-full max-w-[var(--wd-transcript-max-width)] flex-col gap-4 py-4 pr-6 pl-4"
+          onClickCapture={openProjectLink}
+          onClick={(event) => {
+            if (
+              event.target instanceof Element &&
+              !event.target.closest("a, button, input, [tabindex]")
+            )
+              reading.viewport.current?.focus({ preventScroll: true });
+          }}
+        >
+          {chat && rows.length === 0 && !chat.running && (
+            <div className="grid min-h-64 place-items-center px-5 text-center">
+              <div className="max-w-56 space-y-2">
+                <span className="mx-auto mb-3 grid size-11 place-items-center rounded-xl border border-edge bg-raised text-focus">
+                  <MessageSquareText aria-hidden="true" className="size-5" />
+                </span>
+                <h3 className="font-semibold text-ink">Начните с задачи</h3>
+                <p className="text-sm leading-5 text-subtle">
+                  Опишите сцену, попросите изменить кадр или собрать видео с озвучкой.
+                </p>
+              </div>
             </div>
-          </div>
-        )}
-        {rows.map((entry) => {
-          if ("tools" in entry) return <ToolRun key={entry.id} tools={entry.tools} />;
-          if ("kind" in entry) return <TurnResult key={entry.id} entry={entry} />;
-          return (
-            <Message key={entry.id} from={entry.role === "author" ? "user" : "assistant"}>
-              <MessageContent className="break-words">
-                {entry.role === "agent" ? (
-                  <Response>{entry.text}</Response>
-                ) : (
-                  <>
-                    {entry.text && <div className="whitespace-pre-wrap">{entry.text}</div>}
-                    {entry.attachments?.length ? (
-                      <ul aria-label="Вложения" className="mt-2 flex flex-wrap gap-2">
-                        {entry.attachments.map(({ name, imageId }, index) => (
-                          <li key={imageId ?? `${index}:${name}`} className="min-w-0 max-w-full">
-                            {imageId ? (
-                              <ChatImage
-                                name={name}
-                                src={`/api/bestgen${chatPath}/images/${imageId}`}
-                              />
-                            ) : (
-                              <span className="break-all text-xs text-subtle">{name}</span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : entry.attachmentNames?.length ? (
-                      <p className="mt-2 text-sm">Вложения: {entry.attachmentNames.join(", ")}</p>
-                    ) : null}
-                  </>
+          )}
+          {rows.map((entry) => {
+            if ("tools" in entry) return <ToolRun key={entry.id} tools={entry.tools} />;
+            if ("kind" in entry) return <TurnResult key={entry.id} entry={entry} />;
+            return (
+              <div key={entry.id} ref={remember(entry.id)}>
+                <Message from={entry.role === "author" ? "user" : "assistant"}>
+                  <MessageContent className="break-words" data-search-message={entry.id}>
+                    {entry.role === "agent" ? (
+                      <ChatAgentResponse text={entry.text} />
+                    ) : (
+                      <>
+                        {entry.text && <div className="whitespace-pre-wrap">{entry.text}</div>}
+                        <MessageAttachments message={entry} chatPath={chatPath} />
+                      </>
+                    )}
+                  </MessageContent>
+                  {entry.text && <CopyChatMessage text={entry.text} />}
+                </Message>
+                {entry.role === "author" && entry.turn && (
+                  <SubagentStrip subagents={subagentsByTurn.get(entry.turn)} />
                 )}
-              </MessageContent>
-            </Message>
-          );
-        })}
-        {chat?.streamingText && (
-          <Message from="assistant">
-            <MessageContent>
-              <Response streaming>{chat.streamingText}</Response>
-            </MessageContent>
-          </Message>
-        )}
-        {(!chat || (chat.running && !chat.permission && !chat.streamingText)) && (
-          <Loader label={chat ? "Агент работает…" : "Подключаемся…"} />
-        )}
-      </ConversationContent>
-      <ConversationScrollButton />
-    </Conversation>
+              </div>
+            );
+          })}
+          {streamId && chat?.streamingText && (
+            <div ref={remember(streamId)}>
+              <Message from="assistant">
+                <MessageContent data-search-message={streamId}>
+                  <ChatAgentResponse streaming text={chat.streamingText} />
+                </MessageContent>
+              </Message>
+            </div>
+          )}
+          {(!chat || (chat.running && !chat.permission && !chat.streamingText)) && (
+            <Loader label={chat ? "Агент работает…" : "Подключаемся…"} />
+          )}
+        </div>
+      </div>
+      <ChatSearch content={reading.content} active={Boolean(chat)} jump={reading.jump} />
+      <ChatNavigator
+        messages={messages}
+        activeRequest={reading.activeRequest}
+        scrollbarWidth={reading.scrollbarWidth}
+        jump={reading.jump}
+      />
+      <ChatReadingActions
+        progress={reading.progress}
+        unread={reading.unread}
+        jump={(id) => {
+          reading.viewport.current?.focus({ preventScroll: true });
+          reading.jump(id);
+        }}
+        latest={() => {
+          reading.viewport.current?.focus({ preventScroll: true });
+          reading.latest();
+        }}
+      />
+    </div>
   );
 });
 
-function ChatImage({ name, src }: { name: string; src: string }) {
+function MessageAttachments({ message, chatPath }: { message: ChatMessage; chatPath: string }) {
+  if (!message.attachments?.length) {
+    return message.attachmentNames?.length ? (
+      <p className="mt-2 text-sm">Вложения: {message.attachmentNames.join(", ")}</p>
+    ) : null;
+  }
+  const images: ChatImage[] = message.attachments.flatMap(({ name, imageId }) =>
+    imageId
+      ? [
+          {
+            name,
+            id: imageId,
+            src: `/api/bestgen${chatPath}/images/${encodeURIComponent(imageId)}`,
+          },
+        ]
+      : [],
+  );
+
   return (
-    <Dialog>
-      <DialogTrigger
-        aria-label={`Открыть изображение ${name}`}
-        render={
-          <ActionButton
-            intent="quiet"
-            className="group grid w-28 max-w-full gap-0 overflow-hidden rounded-lg border-edge bg-canvas p-0 text-left"
-          />
-        }
-      >
-        <img
-          src={src}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          className="block h-20 w-full object-contain group-hover:bg-raised"
-        />
-        <span
-          title={name}
-          className="block min-w-0 truncate border-t border-edge px-1.5 py-1 text-[0.6875rem] font-normal text-subtle"
-        >
-          {name}
-        </span>
-      </DialogTrigger>
-      <DialogContent
-        data-studio-overlay
-        className="fixed inset-0 z-50 m-auto h-fit max-h-[90svh] w-fit max-w-[calc(100vw-1.5rem)] transform-none overflow-auto rounded-xl border border-edge bg-panel p-0 text-ink shadow-2xl"
-      >
-        <header className="flex items-center justify-between gap-3 border-b border-edge px-3 py-2">
-          <DialogTitle className="min-w-0 truncate text-sm font-semibold">{name}</DialogTitle>
-          <DialogClose
-            aria-label="Закрыть изображение"
-            render={<ActionButton intent="quiet" className="size-8 min-h-8 shrink-0 px-0" />}
-          >
-            <X aria-hidden="true" className="size-4" />
-          </DialogClose>
-        </header>
-        <img src={src} alt={name} className="block max-h-[75svh] max-w-full object-contain" />
-      </DialogContent>
-    </Dialog>
+    <ChatImageGallery images={images}>
+      <ul aria-label="Вложения" className="mt-2 flex flex-wrap gap-2">
+        {message.attachments.map(({ name, imageId }, index) => {
+          const imageIndex = images.findIndex(({ id }) => id === imageId);
+          const image = images[imageIndex];
+          return (
+            <li key={imageId ?? `${index}:${name}`} className="min-w-0 max-w-full">
+              {image ? (
+                <ChatImageTrigger
+                  index={imageIndex}
+                  className="group grid w-28 max-w-full gap-0 overflow-hidden rounded-lg border-edge bg-canvas p-0 text-left"
+                >
+                  <img
+                    src={image.src}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className="block h-20 w-full object-contain group-hover:bg-raised"
+                  />
+                  <span
+                    title={name}
+                    className="block min-w-0 truncate border-t border-edge px-1.5 py-1 text-[0.6875rem] font-normal text-subtle"
+                  >
+                    {name}
+                  </span>
+                </ChatImageTrigger>
+              ) : (
+                <span className="break-all text-xs text-subtle">{name}</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </ChatImageGallery>
   );
 }

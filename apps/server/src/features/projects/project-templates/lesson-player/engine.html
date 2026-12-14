@@ -1,0 +1,1292 @@
+<script data-bestgen-mascot>
+(() => {
+  // Besteach MascotEngine, @bestlabshq/brand-besteach 1.0.2. Fixed-step playback for HyperFrames.
+  const stateLabels = {
+    idle: "ждёт",
+    speaking: "говорит",
+    listening: "слушает",
+    "user-speaking": "ученик говорит",
+    connecting: "подключается",
+    thinking: "думает",
+    searching: "ищет",
+    hint: "подсказывает",
+    happy: "радуется",
+    sad: "грустит",
+    error: "ошибка",
+    sleep: "спит",
+    peek: "выглядывает",
+  };
+  function assetUrl(file) {
+    const url = assets[file];
+    if (!url) throw new Error("Неизвестный ассет Бестича: " + file);
+    return url;
+  }
+  const RIGS = {
+    point: {
+      w: 738,
+      h: 760,
+      eyes: [
+        [311.74, 338.26],
+        [422.61, 332.17],
+      ],
+      mouth: [371.3, 393.48],
+      led: { x: 86.09, y: 335.65, w: 13.91, h: 27.83, a: -4 },
+      bbox: [65, 63, 712, 682],
+      feetX: 375,
+      feetW: 297,
+      prefix: "rig-",
+      layers: ["armR", "body"],
+      pivots: { armR: [504, 437] },
+      limits: { armR: [-46, 26] },
+      scanAt: [0, 0.45],
+    },
+    talk: {
+      w: 773,
+      h: 760,
+      eyes: [
+        [300.77, 326.4],
+        [439.62, 312.38],
+      ],
+      mouth: [376.78, 390.55],
+      led: { x: 39, y: 344, w: 13, h: 31, a: -6 },
+      bbox: [18, 18, 756, 742],
+      feetX: 322.5,
+      feetW: 295,
+      prefix: "rig-talk-",
+      eyeSize: 0.94,
+      layers: ["body"],
+      pivots: {},
+      limits: {},
+      scanAt: [0, 0.45],
+    },
+    listen: {
+      w: 587,
+      h: 760,
+      eyes: [
+        [277.51, 325.27],
+        [419.4, 331.87],
+      ],
+      mouth: [335.28, 400.27],
+      led: { x: 37.5, y: 299, w: 13, h: 29, a: 0 },
+      ledColor: "#5b83ff",
+      bbox: [18, 18, 569, 742],
+      feetX: 305,
+      feetW: 302,
+      prefix: "rig-listen-",
+      eyeSize: 0.93,
+      layers: ["body"],
+      pivots: {},
+      limits: {},
+      scanAt: [0, 0.45],
+    },
+    tablet: {
+      w: 655,
+      h: 760,
+      eyes: [
+        [285.84, 321.03],
+        [414.69, 309.37],
+      ],
+      mouth: [354.71, 379.27],
+      led: { x: 40.6, y: 326, w: 14, h: 29, a: -4 },
+      bbox: [17, 17, 639, 743],
+      feetX: 318,
+      feetW: 284,
+      prefix: "rig-tablet-",
+      eyeSize: 1.04,
+      layers: ["body"],
+      pivots: {},
+      limits: {},
+      scanAt: [0.45, 0.55],
+    },
+    idea: {
+      w: 688,
+      h: 760,
+      eyes: [
+        [287.38, 317.4],
+        [418.84, 304.52],
+      ],
+      mouth: [362.47, 382.93],
+      led: { x: 41.5, y: 335, w: 13.5, h: 31, a: -6 },
+      ledColor: "#f9c63a",
+      bbox: [18, 18, 670, 742],
+      feetX: 314,
+      feetW: 294,
+      prefix: "rig-idea-",
+      eyeSize: 0.96,
+      layers: ["body"],
+      pivots: {},
+      limits: {},
+      scanAt: [0, 0.45],
+    },
+  };
+  const SKINS = {
+    blue: { suffix: "", blush: "#ff7aa6" },
+    pink: { suffix: "-pink", blush: "#ff2a6d" },
+  };
+  const STAGE_W = 300;
+  const STAGE_H = 330;
+  const FEET_Y = 306;
+  const FIG_H = 286;
+  const LED_COLORS = {
+    idle: "#5b83ff",
+    speaking: "#5b83ff",
+    listening: "#ff8c42",
+    "user-speaking": "#ff8c42",
+    connecting: "#5b83ff",
+    thinking: "#47c9af",
+    searching: "#47c9af",
+    hint: "#f9c63a",
+    happy: "#5b83ff",
+    sad: "#7548e3",
+    error: "#e53935",
+    sleep: "#2a3f8f",
+    peek: "#5b83ff",
+  };
+  const POSES = {
+    stand: { armR: 0 },
+    talk: { armR: 12 },
+    explain: { armR: -12, lean: 1.5 },
+    yes: { armR: -26, face: { smile: 0.25, blush: 0.2 } },
+    relaxed: { armR: 18 },
+    armsUp: { armR: -40, lift: 2 },
+    listen: { armR: -42, lean: -1.5 },
+    sad: { armR: 24, stretch: -0.025 },
+    shrug: { armR: 8 },
+    ponder: { armR: -32, lean: -1.5, face: { brow: [3, -6] } },
+    peer: { armR: 14, lean: 1.5, face: { brow: [-3, -4] } },
+    shy: {
+      armR: 22,
+      lean: -1.5,
+      stretch: -0.02,
+      face: { smile: 0.15, brow: [2, 2], gaze: [0.5, 0.7], blush: 0.6 },
+    },
+    oops: { armR: 10, lean: -2, stretch: -0.02, face: { smile: -0.3, brow: [3, 3] } },
+    tada: { armR: -36, lean: 2, lift: 2, face: { smile: 0.4, brow: [-5, -5] } },
+    hero: { armR: -40, stretch: 0.03, face: { smile: 0.3, brow: [-4, -2] } },
+    tap: { armR: -20 },
+  };
+  const THINK_SPOTS = [
+    [-0.55, -0.75],
+    [-0.15, -0.85],
+    [0.45, -0.7],
+  ];
+  const PROFILES = {
+    idle: { pose: "stand", smile: 0.38, energy: 0.6, gaze: "cursor", brow: [0, 0], blush: 0.28 },
+    speaking: {
+      frame: "talk",
+      aside: { frame: "point", every: [6000, 9000], hold: [2600, 3800] },
+      pose: "stand",
+      smile: 0.45,
+      energy: 0.8,
+      gaze: "viewer",
+      talk: true,
+      gestures: true,
+      fx: "talk",
+      blush: 0.3,
+    },
+    listening: {
+      frame: "listen",
+      pose: "listen",
+      smile: 0.34,
+      energy: 0.6,
+      gaze: "viewer",
+      tilt: -2,
+      attentive: true,
+      eyes: 1.04,
+      brow: [-4, -5],
+      fx: "listen",
+      blush: 0.28,
+    },
+    "user-speaking": {
+      frame: "listen",
+      pose: "listen",
+      smile: 0.3,
+      energy: 0.65,
+      gaze: "viewer",
+      tilt: -1.5,
+      attentive: true,
+      eyes: 1.03,
+      brow: [-5, -6],
+      nod: true,
+      fx: "listen",
+      blush: 0.28,
+    },
+    connecting: {
+      frame: "listen",
+      pose: "relaxed",
+      smile: 0.2,
+      energy: 0.5,
+      gaze: "down",
+      brow: [-2, -2],
+      fx: "connect",
+      blush: 0.2,
+    },
+    thinking: {
+      frame: "idea",
+      pose: "ponder",
+      smile: 0.08,
+      energy: 0.45,
+      gaze: "think",
+      brow: [2, -6],
+      browTilt: [0, -2],
+      skew: 0.6,
+      fingerTap: true,
+      fx: "think",
+      blush: 0.2,
+    },
+    searching: {
+      pose: "peer",
+      smile: 0.12,
+      energy: 0.45,
+      gaze: "scan",
+      lid: 0.32,
+      brow: [-2, -3],
+      frame: "tablet",
+      fx: "search",
+      blush: 0.2,
+    },
+    hint: {
+      frame: "idea",
+      pose: "explain",
+      smile: 0.55,
+      energy: 0.75,
+      gaze: "viewer",
+      brow: [-5, -7],
+      fx: "bulb",
+      blush: 0.35,
+    },
+    happy: {
+      frame: "talk",
+      pose: "armsUp",
+      smile: 0.9,
+      happy: 0.75,
+      energy: 0.85,
+      gaze: "viewer",
+      brow: [-4, -4],
+      blush: 0.75,
+    },
+    sad: {
+      pose: "sad",
+      smile: -0.45,
+      energy: 0.35,
+      gaze: "down",
+      brow: [3, 3],
+      browTilt: [5, 5],
+      blush: 0.12,
+    },
+    error: {
+      frame: "listen",
+      pose: "shrug",
+      smile: -0.35,
+      energy: 0.4,
+      gaze: "viewer",
+      brow: [2, 2],
+      browTilt: [4, 4],
+      fx: "error",
+      blush: 0.15,
+    },
+    sleep: {
+      pose: "relaxed",
+      smile: 0.1,
+      energy: 0.15,
+      gaze: "viewer",
+      sleep: true,
+      fx: "zzz",
+      blush: 0.35,
+    },
+    peek: {
+      pose: "stand",
+      smile: 0.7,
+      energy: 0.6,
+      gaze: "cursor",
+      brow: [-3, -3],
+      peek: true,
+      blush: 0.4,
+    },
+  };
+  const TALK_GESTURES = ["stand", "talk", "talk", "explain"];
+  const FX_ICONS = {
+    talk: '<span class="bm-dots"><i></i><i></i><i></i></span>',
+    think: '<span class="bm-dots bm-dots--think"><i></i><i></i><i></i></span>',
+    listen:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 7.5a5 5 0 0 1 0 9" /><path d="M12 4.5a9 9 0 0 1 0 15" /><path d="M4.5 10.5v3" /></svg>',
+    bulb: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6" /><path d="M10 21h4" /><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z" /></svg>',
+    search:
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>',
+    connect: '<span class="bm-spinner"></span>',
+    error: "<b>!</b>",
+    zzz: '<span class="bm-zzz"><i>z</i><i>z</i><i>Z</i></span>',
+  };
+
+  class Spring {
+    v;
+    target;
+    vel;
+    k;
+    c;
+    constructor(value, stiffness, damping) {
+      this.v = value;
+      this.target = value;
+      this.vel = 0;
+      this.k = stiffness;
+      this.c = damping;
+    }
+    step(dt) {
+      const acc = this.k * (this.target - this.v) - this.c * this.vel;
+      this.vel += acc * dt;
+      this.v += this.vel * dt;
+      return this.v;
+    }
+    kick(impulse) {
+      this.vel += impulse;
+    }
+  }
+  const critical = (value, k) => new Spring(value, k, 2 * Math.sqrt(k));
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const ease = (t) => t * t * (3 - 2 * t);
+  const rand = (a, b) => a + random() * (b - a);
+  const pick = (list) => list[Math.floor(random() * list.length)];
+  function wobble(t, seed) {
+    return (
+      Math.sin(t * 1.13 + seed) * 0.5 +
+      Math.sin(t * 2.31 + seed * 1.7) * 0.3 +
+      Math.sin(t * 0.47 + seed * 3.1) * 0.2
+    );
+  }
+  let seed = 1;
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+
+  class MascotEngine {
+    constructor(host) {
+      this.host = host;
+      this.id = "bestgen-bestich";
+      this.skin = "pink";
+      this.spin = 1;
+      this.facing = "right";
+      this.baseRig = "point";
+      const view = new Set(Object.keys(this));
+      this.reset();
+      this.blink = [0, 0];
+      this.clockFields = Object.keys(this).filter(
+        (key) => !view.has(key) && key !== "s" && key !== "rig",
+      );
+      this.build();
+    }
+    // Persist only simulation data. DOM references, decoded images and layout belong to the view.
+    checkpoint() {
+      const values = {};
+      for (const key of this.clockFields) values[key] = this[key];
+      return { seed, values, springs: Object.values(this.s).map((s) => [s.v, s.vel, s.target]) };
+    }
+    restore(snapshot) {
+      seed = snapshot.seed;
+      Object.assign(this, snapshot.values);
+      this.rig = RIGS[this.rigName];
+      Object.values(this.s).forEach((spring, i) => {
+        [spring.v, spring.vel, spring.target] = snapshot.springs[i];
+      });
+    }
+    reset() {
+      seed = 1;
+      this.rigName = this.baseRig;
+      this.rig = RIGS[this.rigName];
+      this.state = "idle";
+      this.gesturePose = null;
+      this.nextNodAt = 0;
+      this.prevInput = 0;
+      this.nextThinkAt = 0;
+      this.thinkSpot = THINK_SPOTS[0];
+      this.level = 0;
+      this.levelSmoothed = 0;
+      this.prevLevel = 0;
+      this.inputLevel = 0;
+      this.inputSmoothed = 0;
+      this.clock = 0;
+      this.nextBlinkAt = rand(1200, 3000);
+      this.blinkStart = -1;
+      this.nextGestureAt = 0;
+      this.nextAsideAt = 0;
+      this.nextBeatAt = 0;
+      this.beat = 0;
+      this.nextSaccadeAt = 0;
+      this.saccade = [0, 0];
+      this.time = 0;
+      this.mouthOpen = 0;
+      this.visemeRound = 0;
+      this.s = {
+        x: critical(0, 50),
+        y: new Spring(0, 140, 16),
+        rot: critical(0, 60),
+        sx: new Spring(1, 280, 14),
+        sy: new Spring(1, 280, 14),
+        gx: critical(0, 260),
+        gy: critical(0, 260),
+        happy: critical(0, 110),
+        squint: critical(0, 260),
+        eyeScale: new Spring(1, 220, 22),
+        browL: critical(0, 200),
+        browR: critical(0, 200),
+        tiltL: critical(0, 200),
+        tiltR: critical(0, 200),
+        smile: critical(0.38, 120),
+        round: critical(0, 180),
+        wide: critical(0, 180),
+        led: critical(0.6, 90),
+        blush: critical(0.28, 40),
+        lid: critical(0, 160),
+        skew: critical(0, 90),
+        armR: critical(0, 70),
+      };
+    }
+    build() {
+      const host = this.host;
+      host.classList.add("bm");
+      host.innerHTML = "";
+      const stage = document.createElement("div");
+      stage.className = "bm-stage";
+      stage.style.width = STAGE_W + "px";
+      stage.style.height = STAGE_H + "px";
+      const shadow = document.createElement("div");
+      shadow.className = "bm-shadow";
+      stage.appendChild(shadow);
+      const body = document.createElement("div");
+      body.className = "bm-body";
+      body.style.transformOrigin = STAGE_W / 2 + "px " + FEET_Y + "px";
+      stage.appendChild(body);
+      const flip = document.createElement("div");
+      flip.className = "bm-flip";
+      body.appendChild(flip);
+      host.dataset.skin = this.skin;
+      host.dataset.rig = this.rigName;
+      this.figure = this.buildFigure();
+      flip.appendChild(this.figure);
+      const fx = document.createElement("div");
+      fx.className = "bm-fx";
+      stage.appendChild(fx);
+      this.fxEls = {};
+      Object.keys(FX_ICONS).forEach((name) => {
+        const el = document.createElement("div");
+        el.className = "bm-fx-badge bm-fx-" + name;
+        el.innerHTML = FX_ICONS[name];
+        fx.appendChild(el);
+        this.fxEls[name] = el;
+      });
+      host.appendChild(stage);
+      Object.assign(this, { stage, body, flip, shadow, fx });
+      this.visibleRig = this.rigName;
+      this.fit();
+    }
+    buildFigure(swap = false) {
+      const k = FIG_H / (this.rig.bbox[3] - this.rig.bbox[1]);
+      const eyeMidX = (this.rig.eyes[0][0] + this.rig.eyes[1][0]) / 2;
+      const left = STAGE_W / 2 - eyeMidX * k;
+      const top = FEET_Y - this.rig.bbox[3] * k;
+      this.place = { k, left, top };
+      this.feetStageX = left + this.rig.feetX * k;
+      this.headStage = {
+        x: left + eyeMidX * k,
+        y: top + ((this.rig.eyes[0][1] + this.rig.eyes[1][1]) / 2) * k,
+      };
+      const figure = document.createElement("div");
+      figure.className = "bm-figure";
+      figure.setAttribute("role", "img");
+      figure.setAttribute("aria-label", "Бестич: " + stateLabels[this.state]);
+      figure.style.left = left + "px";
+      figure.style.top = top + "px";
+      figure.style.width = this.rig.w * k + "px";
+      figure.style.height = this.rig.h * k + "px";
+      this.limbEls = {};
+      this.layerEls = {};
+      this.rig.layers.forEach((name) => {
+        const img = document.createElement("img");
+        img.src = this.layerSrc(name);
+        this.layerEls[name] = img;
+        img.alt = "";
+        img.draggable = false;
+        img.decoding = swap ? "sync" : "async";
+        img.className = "bm-layer bm-layer--" + name;
+        const pivot = this.rig.pivots[name];
+        if (pivot) {
+          img.style.transformOrigin =
+            (pivot[0] / this.rig.w) * 100 + "% " + (pivot[1] / this.rig.h) * 100 + "%";
+          this.limbEls[name] = img;
+        }
+        figure.appendChild(img);
+      });
+      figure.appendChild(this.buildFace());
+      return figure;
+    }
+    buildFace() {
+      const [eL, eR] = this.rig.eyes;
+      const e = (eL[0] + eR[0]) / 2;
+      const f = (eL[1] + eR[1]) / 2;
+      const a = (eR[0] - eL[0]) / 100;
+      const b = (eR[1] - eL[1]) / 100;
+      const asp = this.rig.faceAspect;
+      const c = asp ? -b * asp : (this.rig.mouth[0] - e) / 55;
+      const d = asp ? a * asp : (this.rig.mouth[1] - f) / 55;
+      const uid = this.id;
+      const led = this.rig.led;
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", "bm-svg");
+      svg.setAttribute("viewBox", "0 0 " + this.rig.w + " " + this.rig.h);
+      svg.setAttribute("aria-hidden", "true");
+      svg.innerHTML =
+        "<defs>" +
+        '<linearGradient id="' +
+        uid +
+        '-eye" x1="0" y1="0" x2="0.4" y2="1">' +
+        '<stop offset="0" stop-color="#22305c"/><stop offset="1" stop-color="#141c38"/></linearGradient>' +
+        '<linearGradient id="' +
+        uid +
+        '-mouth" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="#121937"/><stop offset="1" stop-color="#26306a"/></linearGradient>' +
+        '<filter id="' +
+        uid +
+        '-glow" x="-200%" y="-200%" width="500%" height="500%">' +
+        '<feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
+        '<filter id="' +
+        uid +
+        '-soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="0.35"/></filter>' +
+        '<clipPath id="' +
+        uid +
+        '-mclip"><path class="bm-mclip"/></clipPath>' +
+        '<filter id="' +
+        uid +
+        '-blush" x="-80%" y="-120%" width="260%" height="340%"><feGaussianBlur stdDeviation="5"/></filter>' +
+        "</defs>" +
+        '<g class="bm-led" transform="translate(' +
+        led.x +
+        " " +
+        led.y +
+        ") rotate(" +
+        led.a +
+        ')">' +
+        '<ellipse class="bm-led-halo" rx="' +
+        led.w * 1.9 +
+        '" ry="' +
+        led.h * 1.25 +
+        '"/>' +
+        '<rect class="bm-led-frame" x="' +
+        -led.w / 2 +
+        '" y="' +
+        -led.h / 2 +
+        '" width="' +
+        led.w +
+        '" height="' +
+        led.h +
+        '" rx="' +
+        Math.min(led.w, led.h) * 0.28 +
+        '" filter="url(#' +
+        uid +
+        '-glow)"/>' +
+        "</g>" +
+        '<g class="bm-face" filter="url(#' +
+        uid +
+        '-soft)" transform="matrix(' +
+        [a, b, c, d, e, f].map((n) => n.toFixed(4)).join(" ") +
+        ')">' +
+        '<g class="bm-blush" filter="url(#' +
+        uid +
+        '-blush)">' +
+        '<ellipse cx="-70" cy="34" rx="17" ry="9.5"/><ellipse cx="70" cy="30" rx="17" ry="9.5"/>' +
+        "</g>" +
+        eyeMarkup("L", -50, uid) +
+        eyeMarkup("R", 50, uid) +
+        '<path class="bm-brow bm-brow--L"/><path class="bm-brow bm-brow--R"/>' +
+        '<g class="bm-mouth" transform="translate(0 55)">' +
+        '<path class="bm-mouth-fill" fill="url(#' +
+        uid +
+        '-mouth)"/>' +
+        '<ellipse class="bm-tongue" clip-path="url(#' +
+        uid +
+        '-mclip)"/>' +
+        '<path class="bm-mouth-line"/>' +
+        "</g>" +
+        "</g>";
+      const facePart = (selector) => {
+        const element = svg.querySelector(selector);
+        if (!element) throw new Error("В разметке маскота отсутствует часть лица: " + selector);
+        return element;
+      };
+      this.refs = {
+        eyes: ["L", "R"].map((side) => ({
+          shape: facePart(".bm-eye--" + side + " .bm-eye-shape"),
+          hl: facePart(".bm-eye--" + side + " .bm-eye-hl"),
+          hl2: facePart(".bm-eye--" + side + " .bm-eye-hl2"),
+          happy: facePart(".bm-eye--" + side + " .bm-eye-happy"),
+          closed: facePart(".bm-eye--" + side + " .bm-eye-closed"),
+          squint: facePart(".bm-eye--" + side + " .bm-eye-squint"),
+        })),
+        browL: facePart(".bm-brow--L"),
+        browR: facePart(".bm-brow--R"),
+        mouth: facePart(".bm-mouth"),
+        mouthFill: facePart(".bm-mouth-fill"),
+        mouthLine: facePart(".bm-mouth-line"),
+        mouthClip: facePart(".bm-mclip"),
+        tongue: facePart(".bm-tongue"),
+        ledFrame: facePart(".bm-led-frame"),
+        ledHalo: facePart(".bm-led-halo"),
+        blush: Array.from(svg.querySelectorAll(".bm-blush ellipse")),
+      };
+      this.refs.blush.forEach((el) => el.setAttribute("fill", SKINS[this.skin].blush));
+      return svg;
+    }
+    fit() {
+      const width = this.host.clientWidth || STAGE_W;
+      const height = this.host.clientHeight || STAGE_H;
+      const scale = Math.min(width / STAGE_W, height / STAGE_H);
+      this.scale = scale;
+      this.host.style.setProperty("--bm-scale", String(scale));
+      this.stage.style.transform =
+        "translate(" +
+        (width - STAGE_W * scale) / 2 +
+        "px," +
+        (height - STAGE_H * scale) +
+        "px) scale(" +
+        scale +
+        ")";
+    }
+    setState(state) {
+      if (this.state === state) return;
+      this.state = state;
+      const profile = PROFILES[state];
+      if (!profile.gestures) this.gesturePose = null;
+      this.swapRig(profile.frame || this.baseRig);
+      this.nextGestureAt = this.clock + rand(1800, 3200);
+      if (profile.aside) this.nextAsideAt = this.clock + rand(...profile.aside.every);
+      this.s.sy.kick(-0.25);
+    }
+    swapRig(name) {
+      this.rigName = name;
+      this.rig = RIGS[name];
+    }
+    applySkin(skin) {
+      if (this.skin === skin) return;
+      this.skin = skin;
+      for (const name of this.rig.layers) {
+        const img = this.layerEls[name];
+        if (img) img.src = this.layerSrc(name);
+      }
+      this.refs.blush.forEach((el) => el.setAttribute("fill", SKINS[skin].blush));
+      this.host.dataset.skin = skin;
+    }
+    commit() {
+      if (this.visibleRig !== this.rigName) {
+        const figure = this.buildFigure(true);
+        this.flip.replaceChild(figure, this.figure);
+        this.figure = figure;
+        this.visibleRig = this.rigName;
+      }
+      this.host.dataset.state = this.state;
+      this.host.dataset.rig = this.rigName;
+      this.figure.setAttribute("aria-label", "Бестич: " + stateLabels[this.state]);
+      for (const [key, badge] of Object.entries(this.fxEls))
+        badge.classList.toggle("is-on", PROFILES[this.state].fx === key);
+      this.render();
+      for (const animation of this.fx.getAnimations({ subtree: true })) {
+        animation.pause();
+        animation.currentTime = this.clock;
+      }
+    }
+    step(frame, state, level) {
+      this.time = frame / 60;
+      this.clock = this.time * 1000;
+      this.inputLevel = state === "user-speaking" ? level : 0;
+      this.level = state === "user-speaking" ? 0 : level;
+      this.setState(state);
+      this.update(this.clock, 1 / 60);
+      for (const spring of Object.values(this.s)) {
+        spring.step(1 / 120);
+        spring.step(1 / 120);
+      }
+    }
+    layerSrc(name, skin) {
+      const file = this.rig.prefix + name + SKINS[skin || this.skin].suffix + ".webp";
+      return assetUrl(file);
+    }
+    update(now, dt) {
+      const t = this.time;
+      const profile = PROFILES[this.state];
+      const energy = profile.energy;
+      const s = this.s;
+      this.levelSmoothed = lerp(
+        this.levelSmoothed,
+        this.level,
+        this.level > this.levelSmoothed ? 0.55 : 0.18,
+      );
+      this.inputSmoothed = lerp(
+        this.inputSmoothed,
+        this.inputLevel,
+        this.inputLevel > this.inputSmoothed ? 0.5 : 0.12,
+      );
+      if (profile.aside && now > this.nextAsideAt) {
+        const a = profile.aside;
+        const away = this.rigName !== profile.frame;
+        this.nextAsideAt = now + (away ? rand(a.every[0], a.every[1]) : rand(a.hold[0], a.hold[1]));
+        this.swapRig(away ? (profile.frame ?? this.baseRig) : a.frame);
+      }
+      if (profile.gestures && now > this.nextGestureAt) {
+        this.nextGestureAt = now + rand(4000, 7000);
+        const options = TALK_GESTURES.filter((g) => g !== this.gesturePose);
+        this.gesturePose = pick(options);
+      }
+      const poseName = this.gesturePose || profile.pose;
+      const pose = POSES[poseName] || POSES.stand;
+      const limbs = {};
+      Object.keys(this.rig.pivots).forEach((name) => {
+        limbs[name] = pose.armR || 0;
+      });
+      const breath = Math.sin(t * 2 * Math.PI * 0.24);
+      let x = pose.shift || 0;
+      let y = breath * 1.1 - (pose.lift || 0);
+      let rot = (profile.tilt || 0) + (pose.lean || 0) + wobble(t * 0.3, 3) * 0.35 * energy;
+      let sx = 1 - breath * 0.005 - (pose.stretch || 0) * 0.5;
+      let sy = 1 + breath * 0.011 + (pose.stretch || 0);
+      if ("armR" in limbs) limbs.armR += breath * 1.2 * energy;
+      if (profile.fingerTap) limbs.armR += Math.max(0, Math.sin(t * 2.6)) * 5;
+      if (profile.talk) {
+        const lv = this.levelSmoothed;
+        const rise = lv - this.prevLevel;
+        if (rise > 0.05 && lv > 0.32 && now > this.nextBeatAt) {
+          this.nextBeatAt = now + rand(320, 620);
+          s.armR.kick(rand(110, 170));
+          s.y.kick(-rand(10, 18));
+          s.rot.kick(rand(-6, 6));
+          this.beat = 1;
+        }
+        y -= lv * 3;
+        sy += lv * 0.018;
+        sx -= lv * 0.008;
+      }
+      this.prevLevel = this.levelSmoothed;
+      this.beat = Math.max(0, this.beat - dt * 4);
+      if (profile.attentive) rot += Math.sin(t * 0.55) * 0.7;
+      if (profile.nod) {
+        const lv = this.inputSmoothed;
+        if (lv - this.prevInput > 0.04 && lv > 0.22 && now > this.nextNodAt) {
+          this.nextNodAt = now + rand(700, 1300);
+          s.y.kick(rand(28, 40));
+          s.rot.kick(rand(6, 10));
+          this.beat = 1;
+        }
+      }
+      this.prevInput = this.inputSmoothed;
+      if (profile.sleep) {
+        y += Math.sin(t * 1.3) * 2.5;
+        sy = 1 + Math.sin(t * 1.3) * 0.02;
+        rot = -3 + Math.sin(t * 0.6) * 1;
+      }
+      if (profile.peek) {
+        x += 92;
+        rot += -16;
+        if ("armR" in limbs) limbs.armR = -22 + Math.sin(t * 7) * 8;
+      }
+      let gx = -0.18;
+      let gy = 0;
+      const gazeMode = profile.gaze;
+      const face = pose.face || {};
+      let skew = profile.skew || 0;
+      if (gazeMode === "think") {
+        if (now > this.nextThinkAt) {
+          this.nextThinkAt = now + rand(1800, 3200);
+          this.thinkSpot = pick(THINK_SPOTS.filter((spot) => spot !== this.thinkSpot));
+        }
+        gx = this.thinkSpot[0];
+        gy = this.thinkSpot[1];
+        rot += gx * 1.5;
+        skew *= gx < 0 ? 1 : -1;
+      } else if (gazeMode === "scan") {
+        const period = 1.5;
+        const ph = (t % period) / period;
+        const line = Math.floor(t / period) % 3;
+        const [sx0, sy0] = this.rig.scanAt;
+        gx =
+          sx0 +
+          (ph < 0.82
+            ? lerp(-0.6, 0.6, ease(ph / 0.82))
+            : lerp(0.6, -0.6, ease((ph - 0.82) / 0.18)));
+        gy = sy0 - 0.15 + line * 0.15;
+        rot += gx * 0.8;
+        limbs.armR += gx * 7;
+      } else if (face.gaze) {
+        gx = face.gaze[0];
+        gy = face.gaze[1];
+      } else if (gazeMode === "up") {
+        gx = -0.55 + wobble(t * 0.5, 2) * 0.2;
+        gy = -0.75;
+      } else if (gazeMode === "down") {
+        gx = 0.35;
+        gy = 0.7;
+      }
+      if (now > this.nextSaccadeAt) {
+        this.nextSaccadeAt = now + rand(600, 2200);
+        this.saccade = [rand(-0.1, 0.1), rand(-0.06, 0.06)];
+      }
+      if (this.facing === "left") gx = -gx;
+      gx += this.saccade[0];
+      gy += this.saccade[1];
+      const smile = profile.smile + (face.smile || 0);
+      const happy = profile.happy || 0;
+      let browL = (profile.brow || [0, 0])[0] + (face.brow || [0, 0])[0];
+      let browR = (profile.brow || [0, 0])[1] + (face.brow || [0, 0])[1];
+      const tiltL = (profile.browTilt || [0, 0])[0];
+      const tiltR = (profile.browTilt || [0, 0])[1];
+      const blush = (profile.blush || 0.25) + (face.blush || 0);
+      const eyeScale = profile.eyes || 1;
+      const lid = profile.lid || 0;
+      let round = 0;
+      let wide = 0;
+      let mouthOpen = 0;
+      let blinkL = 0;
+      let blinkR = 0;
+      const squint = 0;
+      if (profile.talk || this.level > 0) {
+        const lv = this.levelSmoothed;
+        mouthOpen = clamp(lv * 1.25 - 0.04, 0, 0.9);
+        if (lv > 0.45 && random() < 0.04) this.visemeRound = 1;
+        this.visemeRound = Math.max(0, this.visemeRound - dt * 4);
+        round = this.visemeRound * 0.6;
+        wide = clamp(lv - 0.3, 0, 0.5);
+        browL -= lv * 2 + this.beat * 4;
+        browR -= lv * 3 + this.beat * 5;
+      }
+      if (this.state === "user-speaking") {
+        browL -= this.inputSmoothed * 3 + this.beat * 2;
+        browR -= this.inputSmoothed * 4 + this.beat * 3;
+      }
+      if (profile.sleep) {
+        blinkL = blinkR = 1;
+      } else {
+        if (now > this.nextBlinkAt && this.blinkStart < 0) this.blinkStart = now;
+        if (this.blinkStart >= 0) {
+          const p = (now - this.blinkStart) / 150;
+          const v = p < 0.4 ? p / 0.4 : 1 - (p - 0.4) / 0.6;
+          blinkL = blinkR = clamp(v, 0, 1);
+          if (p >= 1) {
+            this.blinkStart = -1;
+            this.nextBlinkAt = now + (random() < 0.18 ? 160 : rand(2400, 5600));
+          }
+        }
+      }
+      const ctx = {
+        x,
+        y,
+        rot,
+        sx,
+        sy,
+        gx,
+        gy,
+        smile,
+        happy,
+        browL,
+        browR,
+        tiltL,
+        tiltR,
+        eyeScale,
+        lid,
+        skew,
+        round,
+        wide,
+        mouthOpen,
+        blinkL,
+        blinkR,
+        squint,
+        blush,
+        limbs,
+      };
+      s.x.target = ctx.x;
+      s.y.target = ctx.y;
+      s.rot.target = ctx.rot;
+      s.sx.target = ctx.sx;
+      s.sy.target = ctx.sy;
+      s.gx.target = clamp(ctx.gx, -1.1, 1.1);
+      s.gy.target = clamp(ctx.gy, -1.1, 1.1);
+      s.smile.target = ctx.smile;
+      s.happy.target = ctx.happy;
+      s.squint.target = ctx.squint;
+      s.browL.target = ctx.browL;
+      s.browR.target = ctx.browR;
+      s.tiltL.target = ctx.tiltL;
+      s.tiltR.target = ctx.tiltR;
+      s.eyeScale.target = ctx.eyeScale;
+      s.lid.target = clamp(ctx.lid, 0, 1);
+      s.skew.target = clamp(ctx.skew, -1, 1);
+      s.round.target = ctx.round;
+      s.wide.target = ctx.wide;
+      s.blush.target = clamp(ctx.blush, 0, 1);
+      Object.keys(this.rig.pivots).forEach((name) => {
+        const [lo, hi] = this.rig.limits[name];
+        s[name].target = clamp(ctx.limbs[name], lo, hi);
+      });
+      this.mouthOpen = lerp(
+        this.mouthOpen,
+        ctx.mouthOpen,
+        ctx.mouthOpen > this.mouthOpen ? 0.6 : 0.25,
+      );
+      this.blink = [ctx.blinkL, ctx.blinkR];
+      let led = 0.65 + Math.sin(t * 2.2) * 0.1;
+      if (this.state === "listening") led = 0.75 + Math.sin(t * 4) * 0.2;
+      if (this.state === "user-speaking") led = 0.7 + this.inputSmoothed * 0.6;
+      if (this.state === "speaking") led = 0.7 + this.levelSmoothed * 0.5;
+      if (this.state === "connecting") led = Math.sin(t * 9) > 0 ? 1 : 0.2;
+      if (this.state === "sleep") led = 0.15;
+      s.led.target = led;
+      if (this.fxEls.listen)
+        this.fxEls.listen.style.setProperty("--lv", (0.35 + this.inputSmoothed * 0.9).toFixed(3));
+    }
+    render() {
+      const s = this.s;
+      // Original spin reaction, evaluated at the requested frame instead of a timeout.
+      const turn = Math.cos(clamp((this.spin - 0.1) / 0.8, 0, 1) * Math.PI * 2);
+      const liftSpin = Math.sin(clamp((this.spin - 0.05) / 0.9, 0, 1) * Math.PI);
+      this.spinLift = liftSpin;
+      this.body.style.transform =
+        "translate(" +
+        s.x.v.toFixed(2) +
+        "px," +
+        (s.y.v - liftSpin * 30).toFixed(2) +
+        "px) rotate(" +
+        s.rot.v.toFixed(2) +
+        "deg) scale(" +
+        (s.sx.v * turn).toFixed(4) +
+        "," +
+        s.sy.v.toFixed(4) +
+        ")";
+      Object.keys(this.rig.pivots).forEach((name) => {
+        const [lo, hi] = this.rig.limits[name];
+        this.limbEls[name].style.transform =
+          "rotate(" +
+          clamp(lerp(s[name].v, POSES.armsUp[name] ?? s[name].v, liftSpin), lo, hi).toFixed(2) +
+          "deg)";
+      });
+      const lift = clamp(-s.y.v / 60, -0.2, 0.8);
+      const shadowX =
+        (this.facing === "left" ? STAGE_W - this.feetStageX : this.feetStageX) + s.x.v;
+      this.shadow.style.left = shadowX + "px";
+      this.shadow.style.width = Math.max(40, this.rig.feetW * this.place.k * 0.9) + "px";
+      this.shadow.style.transform =
+        "translate(-50%, -50%) scale(" + (1 - lift * 0.35).toFixed(3) + ")";
+      this.shadow.style.opacity = (0.55 - lift * 0.3).toFixed(3);
+      this.fx.style.transform = "translate(" + s.x.v.toFixed(1) + "px," + s.y.v.toFixed(1) + "px)";
+      const hx = this.facing === "left" ? STAGE_W - this.headStage.x : this.headStage.x;
+      this.fx.style.setProperty("--hx", hx + "px");
+      this.fx.style.setProperty("--hy", this.headStage.y + "px");
+      this.fx.classList.toggle("is-left", this.facing === "left");
+      this.renderFace();
+    }
+    renderFace() {
+      const s = this.s;
+      const r = this.refs;
+      const ledColor = this.rig.ledColor || LED_COLORS[this.state] || LED_COLORS.idle;
+      const ledI = clamp(s.led.v, 0, 1.3);
+      r.ledFrame.setAttribute("stroke", ledColor);
+      r.ledFrame.setAttribute("stroke-opacity", clamp(0.35 + ledI * 0.7, 0, 1).toFixed(3));
+      r.ledHalo.setAttribute("fill", ledColor);
+      r.ledHalo.setAttribute("fill-opacity", (ledI * 0.32).toFixed(3));
+      const blush = clamp(s.blush.v + clamp(s.happy.v, 0, 1) * 0.15, 0, 1);
+      r.blush.forEach((el) => el.setAttribute("opacity", (blush * 0.62).toFixed(3)));
+      const happy = Math.max(this.spinLift, clamp(s.happy.v, 0, 1));
+      const squint = clamp(s.squint.v, 0, 1);
+      const lid = clamp(s.lid.v, 0, 1);
+      const es = clamp(s.eyeScale.v, 0.6, 1.4) * (this.rig.eyeSize || 1);
+      const gx = s.gx.v;
+      const gy = s.gy.v;
+      const happyMix = ease(clamp((happy - 0.3) / 0.35, 0, 1));
+      const squintMix = ease(clamp((squint - 0.25) / 0.4, 0, 1));
+      [0, 1].forEach((i) => {
+        const blink = this.blink ? this.blink[i] : 0;
+        const close = Math.max(blink, lid * 0.42);
+        const ref = r.eyes[i];
+        const w = 44 * es;
+        const h = Math.max(3.5, 52 * es * (1 - close * 0.96));
+        const cx = gx * 6;
+        const cy = gy * 5 + close * 14;
+        const closed = blink > 0.82;
+        const shapeOpacity = closed ? 0 : (1 - happyMix) * (1 - squintMix);
+        ref.shape.setAttribute("x", (cx - w / 2).toFixed(2));
+        ref.shape.setAttribute("y", (cy - h / 2).toFixed(2));
+        ref.shape.setAttribute("width", w.toFixed(2));
+        ref.shape.setAttribute("height", h.toFixed(2));
+        ref.shape.setAttribute("rx", Math.min(12.5 * es, h / 2).toFixed(2));
+        ref.shape.setAttribute("opacity", shapeOpacity.toFixed(3));
+        const hlR = 7.2 * es * clamp(1 - blink * 1.6, 0, 1) * clamp(h / (40 * es), 0.6, 1);
+        ref.hl.setAttribute("cx", (cx + 9.5 * es + gx * 3).toFixed(2));
+        ref.hl.setAttribute(
+          "cy",
+          (cy - h / 2 + Math.min(13.5 * es, h * 0.42) + gy * 2.5).toFixed(2),
+        );
+        ref.hl.setAttribute("r", hlR.toFixed(2));
+        ref.hl.setAttribute("opacity", shapeOpacity.toFixed(3));
+        ref.hl2.setAttribute("r", "0");
+        ref.happy.setAttribute("opacity", closed ? "0" : (happyMix * (1 - squintMix)).toFixed(3));
+        ref.happy.setAttribute(
+          "transform",
+          "translate(" + (gx * 3).toFixed(2) + " " + (gy * 2 + 2).toFixed(2) + ")",
+        );
+        ref.closed.setAttribute("opacity", closed && squintMix < 0.5 ? "1" : "0");
+        ref.squint.setAttribute("opacity", squintMix.toFixed(3));
+      });
+      const brow = (side, raise, tilt) => {
+        const sign = side === "L" ? -1 : 1;
+        const cx = sign * (side === "L" ? 56 : 54);
+        const baseY = side === "L" ? -47 : -52;
+        const y = baseY + raise - happy * 3;
+        const inner = [cx - sign * 25, y + 1 - tilt];
+        const outer = [cx + sign * 25, y + 3 + tilt * 0.35];
+        const ctrl = [cx + sign * 1, y - 6.5 - Math.max(0, -raise) * 0.25];
+        return (
+          "M" +
+          outer[0].toFixed(2) +
+          " " +
+          outer[1].toFixed(2) +
+          " Q" +
+          ctrl[0].toFixed(2) +
+          " " +
+          ctrl[1].toFixed(2) +
+          " " +
+          inner[0].toFixed(2) +
+          " " +
+          inner[1].toFixed(2)
+        );
+      };
+      r.browL.setAttribute("d", brow("L", s.browL.v, s.tiltL.v));
+      r.browR.setAttribute("d", brow("R", s.browR.v, s.tiltR.v));
+      const smile = clamp(s.smile.v + happy * 0.25, -1, 1.2);
+      const open = clamp(
+        Math.max(this.mouthOpen, 0.3 * this.spinLift) + (this.level > 0 ? 0 : happy * 0.35),
+        0,
+        1,
+      );
+      const round = clamp(s.round.v, 0, 1);
+      const wide = clamp(s.wide.v, 0, 1);
+      const sk = clamp(s.skew.v, -1, 1);
+      const hw =
+        ((54 * (1 + 0.18 * wide) * (1 - 0.48 * round) * (1 + 0.1 * open * (1 - round))) / 2) *
+        (1 - Math.abs(sk) * 0.15);
+      const cornerY = -smile * 7 + open * 2;
+      const cornerL = cornerY - sk * 4;
+      const cornerR = cornerY + sk * 3;
+      r.mouth.setAttribute("transform", "translate(" + (-sk * 6).toFixed(2) + " 55)");
+      if (open < 0.05) {
+        const midY = cornerY + smile * 13 + 1;
+        r.mouthLine.setAttribute(
+          "d",
+          "M" +
+            (-hw).toFixed(2) +
+            " " +
+            cornerL.toFixed(2) +
+            " Q" +
+            (-sk * 4).toFixed(2) +
+            " " +
+            midY.toFixed(2) +
+            " " +
+            hw.toFixed(2) +
+            " " +
+            cornerR.toFixed(2),
+        );
+        r.mouthLine.setAttribute("opacity", "1");
+        r.mouthFill.setAttribute("opacity", "0");
+        r.tongue.setAttribute("opacity", "0");
+      } else {
+        const upY =
+          cornerY -
+          open * 5 * (1 - 0.6 * Math.max(0, smile)) +
+          Math.max(0, smile) * 3 -
+          round * open * 10;
+        const lowY = cornerY + Math.max(0, smile) * 9 + open * 30 * (0.75 + 0.35 * round) + 2;
+        const k1 = 0.55 + round * 0.45;
+        const k2 = 0.6 + round * 0.4;
+        const d =
+          "M" +
+          (-hw).toFixed(2) +
+          " " +
+          cornerL.toFixed(2) +
+          " C" +
+          (-hw * k1).toFixed(2) +
+          " " +
+          upY.toFixed(2) +
+          " " +
+          (hw * k1).toFixed(2) +
+          " " +
+          upY.toFixed(2) +
+          " " +
+          hw.toFixed(2) +
+          " " +
+          cornerR.toFixed(2) +
+          " C" +
+          (hw * k2).toFixed(2) +
+          " " +
+          lowY.toFixed(2) +
+          " " +
+          (-hw * k2).toFixed(2) +
+          " " +
+          lowY.toFixed(2) +
+          " " +
+          (-hw).toFixed(2) +
+          " " +
+          cornerL.toFixed(2) +
+          " Z";
+        r.mouthFill.setAttribute("d", d);
+        r.mouthClip.setAttribute("d", d);
+        r.mouthFill.setAttribute("opacity", "1");
+        r.mouthLine.setAttribute("opacity", "0");
+        r.tongue.setAttribute("cx", "0");
+        r.tongue.setAttribute("cy", (lowY - 3).toFixed(2));
+        r.tongue.setAttribute("rx", (hw * 0.62).toFixed(2));
+        r.tongue.setAttribute("ry", (4 + open * 9).toFixed(2));
+        r.tongue.setAttribute("opacity", clamp((open - 0.18) * 3, 0, 1).toFixed(3));
+      }
+    }
+  }
+  function eyeMarkup(side, x, uid) {
+    const squint = side === "L" ? "M-15 -14 L13 0 L-15 14" : "M15 -14 L-13 0 L15 14";
+    return (
+      '<g class="bm-eye bm-eye--' +
+      side +
+      '" transform="translate(' +
+      x +
+      ' 0)">' +
+      '<rect class="bm-eye-shape" fill="url(#' +
+      uid +
+      '-eye)"/>' +
+      '<circle class="bm-eye-hl"/><circle class="bm-eye-hl2"/>' +
+      '<path class="bm-eye-happy" d="M-18 9 Q0 -15 18 9"/>' +
+      '<path class="bm-eye-closed" d="M-17 8 Q0 18 17 8"/>' +
+      '<path class="bm-eye-squint" d="' +
+      squint +
+      '" opacity="0"/>' +
+      "</g>"
+    );
+  }
+
+  const assets = /* rigs */ {};
+  const host = document.querySelector('#lesson .bm[data-active="true"]');
+  const engine = new MascotEngine(host);
+  const compactSlot = host.parentElement;
+  const fullSlot = document.querySelector("#lesson aside .bm[data-active=false]")?.parentElement;
+  const shell = host.closest("[data-mascot]");
+  const loaded = Promise.all(
+    Object.values(assets).map((src) => {
+      const image = new Image();
+      image.src = src;
+      return image.decode().then(() => image);
+    }),
+  );
+
+  function startPlayback() {
+    const contract = /* contract */ {};
+    const visible = (element) => !element.closest("[data-hidden]");
+    const status = document.querySelector('#lesson [role="status"][data-status]');
+    const label = status?.querySelector("span");
+    const markers = [
+      ...document.querySelectorAll(
+        "[data-mascot-state],[data-lesson-action],[data-lesson-caption]",
+      ),
+    ]
+      .filter(
+        (element) =>
+          visible(element) &&
+          element.dataset.start?.trim() &&
+          Number.isFinite(Number(element.dataset.start)) &&
+          Number(element.dataset.start) >= 0 &&
+          !element.matches(".clip,[data-bestgen-scene],[data-bestgen-group]"),
+      )
+      .sort((a, b) => a.dataset.start - b.dataset.start);
+
+    const events = markers
+      .filter((e) => contract.states.includes(e.dataset.mascotState))
+      .map((element) => ({
+        state: element.dataset.mascotState,
+        start: Number(element.dataset.start),
+        duration: Number(element.dataset.duration),
+      }))
+      .filter((event) => Object.hasOwn(PROFILES, event.state) && event.duration > 0)
+      .sort((a, b) => a.start - b.start);
+    const checkpoints = new Map();
+    const interval = 300;
+    let frame = -1;
+    let lastVoice = -Infinity;
+    let voiceKey;
+    function seek({
+      position: time,
+      speaker,
+      volume,
+      levelAt,
+      expanded,
+      skin,
+      previousSkin,
+      turnAt,
+      elapsed,
+    }) {
+      const slot = expanded && fullSlot ? fullSlot : compactSlot;
+      const moved = slot !== host.parentElement;
+      if (moved) {
+        slot.append(host);
+        engine.fit();
+      }
+      const spin = clamp((elapsed - turnAt) / 1.1, 0, 1);
+      const shown = spin < 0.3 ? previousSkin : skin;
+      const changed = moved || engine.skin !== shown || engine.spin !== spin;
+      engine.spin = spin;
+      engine.applySkin(shown);
+      const key = speaker + "/" + volume;
+      if (key !== voiceKey) {
+        checkpoints.clear();
+        engine.reset();
+        frame = -1;
+        lastVoice = -Infinity;
+        voiceKey = key;
+      }
+
+      const target = Math.floor(time * 60 + 1e-6);
+      if (!Number.isFinite(target) || target < 0 || (target === frame && !changed)) return;
+      const nearest = target - (target % interval);
+      const checkpoint = checkpoints.get(nearest);
+      if (checkpoint && (target < frame || nearest > frame)) {
+        engine.restore(checkpoint.snapshot);
+        frame = nearest;
+        lastVoice = checkpoint.lastVoice;
+      } else if (target < frame) {
+        engine.reset();
+        frame = -1;
+        lastVoice = -Infinity;
+      }
+      while (frame < target) {
+        const t = ++frame / 60;
+        const level = levelAt(t, speaker) * volume;
+        if (level > 0) lastVoice = t;
+        const event = events.findLast((e) => e.start <= t && t < e.start + e.duration);
+        engine.step(frame, event?.state ?? (t - lastVoice < 0.18 ? "speaking" : "idle"), level);
+        if (frame % interval === 0 && !checkpoints.has(frame))
+          checkpoints.set(frame, { snapshot: engine.checkpoint(), lastVoice });
+      }
+      engine.commit();
+      if (shell) shell.dataset.mascot = engine.state;
+      if (
+        label &&
+        (document.querySelector("audio[data-bestgen-levels]") || events.length) &&
+        status.dataset.currentState !== engine.state
+      ) {
+        status.dataset.status = engine.state;
+        status.dataset.currentState = engine.state;
+        label.textContent = "Бестич " + stateLabels[engine.state];
+      }
+    }
+    window.addEventListener("hf-seek", ({ detail }) => {
+      detail.waitUntil?.(loaded);
+    });
+    window.addEventListener("lesson-frame", ({ detail }) => seek(detail));
+    window.dispatchEvent(
+      new CustomEvent("lesson-ready", { detail: { events: markers, contract } }),
+    );
+  }
+  if (document.readyState === "loading")
+    document.addEventListener("DOMContentLoaded", startPlayback, { once: true });
+  else startPlayback();
+})();
+</script>

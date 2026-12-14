@@ -1,0 +1,44 @@
+diff --git a/build/index.mjs b/build/index.mjs
+--- a/build/index.mjs
++++ b/build/index.mjs
+@@ -69,6 +69,10 @@
+ 			clientId
+ 		}, clientId);
+ 	}
++	compactContext(generation, expectedSdkSessionId) {
++		if (this.#ws?.readyState !== 1 || !this.#attachedHere) throw new Error("session socket is not attached");
++		this.#ws.send(JSON.stringify({ type: "compact_context", generation, expectedSdkSessionId }));
++	}
+ 	approve(requestId, updatedInput) {
+ 		this.#sendFrame({
+ 			type: "permission_decision",
+@@ -259,6 +263,8 @@
+ 				}
+ 				this.#flushOutbox(ws);
+ 				this.#events.emit("attached", frame);
++			} else if (frame.type === "context_compaction_accepted") {
++				this.#events.emit("contextCompactionAccepted");
+ 			} else if (frame.type === "event") {
+ 				if (frame.event.seq <= this.#lastSeq) return;
+ 				this.#lastSeq = frame.event.seq;
+diff --git a/build/index.d.mts b/build/index.d.mts
+--- a/build/index.d.mts
++++ b/build/index.d.mts
+@@ -8,7 +8,8 @@
+   conversation?: number;
+ };
+ type SessionHandleEvents = {
+-  attached: AttachedFrame;
++  attached: AttachedFrame & { compactContext?: true };
++  contextCompactionAccepted: void;
+   event: SessionEvent;
+   protocolError: string;
+   connectionChange: boolean;
+@@ -48,6 +49,7 @@
+   get everConnected(): boolean;
+   on<K extends keyof SessionHandleEvents>(kind: K, listener: Listener<SessionHandleEvents[K]>): () => void;
+   send(text: string, attachmentIds?: string[]): void;
++  compactContext(generation: number, expectedSdkSessionId: string): void;
+   approve(requestId: string, updatedInput?: Record<string, unknown>): void;
+   deny(requestId: string, message?: string, interrupt?: boolean): void;
+   interrupt(): void;

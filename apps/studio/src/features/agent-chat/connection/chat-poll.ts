@@ -25,10 +25,13 @@ export function applyChatResponse(previous: Chat | undefined, response: ChatResp
   return { ...state, messages: updated };
 }
 
-export async function pollChat(path: string, cursor: string, etag?: string) {
+export async function pollChat(path: string, cursor: string, etag?: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ since: cursor });
   const response = await fetch(`/api/bestgen${path}?${query}`, {
     cache: "no-store",
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
+      : AbortSignal.timeout(15000),
     headers: etag ? { "If-None-Match": etag } : undefined,
   });
   if (response.status === 304) return undefined;

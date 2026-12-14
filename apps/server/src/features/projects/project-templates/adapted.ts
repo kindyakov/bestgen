@@ -1,8 +1,19 @@
-import { insertHtmlBeforeClosing, updateCompositionFrame } from "@bestgen/hyperframes/editing";
+import {
+  lessonContract,
+  lessonClock,
+  insertHtmlBeforeClosing,
+  updateCompositionFrame,
+} from "@bestgen/hyperframes/editing";
 import boldPoster from "./bold-poster/index.html" with { type: "text" };
 import boldSignal from "./bold-signal/index.html" with { type: "text" };
 import editorialChart from "./editorial-chart/index.html" with { type: "text" };
 import glitchTitle from "./glitch-title/index.html" with { type: "text" };
+import desktop from "./lesson-player/desktop.html" with { type: "text" };
+import controls from "./lesson-player/controls.html" with { type: "text" };
+import engine from "./lesson-player/engine.html" with { type: "text" };
+import rigs from "./lesson-player/rigs.json";
+import lesson from "./lesson-player/index.html" with { type: "text" };
+import mobile from "./lesson-player/mobile.html" with { type: "text" };
 import license from "./html-video-LICENSE.txt" with { type: "text" };
 import lightLeakCinema from "./light-leak-cinema/index.html" with { type: "text" };
 import liquidHero from "./liquid-hero/index.html" with { type: "text" };
@@ -63,11 +74,38 @@ export const adaptedProjectTemplates = {
     description: "Знак собирается из фигур, затем появляются название и подпись.",
     html: htmlText(logoOutro),
   },
+  "lesson-player": {
+    name: "Плеер урока",
+    description: "Два пустых слайда с Бестичем и панелью управления уроком.",
+    html: htmlText(lesson),
+  },
 } as const;
 
+function frame(html: string, format: ProjectFormat) {
+  return format === "9:16"
+    ? updateCompositionFrame(html, { format, width: 1080, height: 1920 })
+    : html;
+}
+
+export function lessonPlayerComposition(format: ProjectFormat) {
+  const [before, after] = htmlText(format === "9:16" ? mobile : desktop).split("<!-- slides -->");
+  if (!before || !after) throw new Error("В плеере урока отсутствует область слайдов.");
+  return frame(adaptedProjectTemplates["lesson-player"].html, format)
+    .replace("<!-- player -->", () => before)
+    .replace("<!-- /player -->", () => after)
+    .replace(
+      "</main>",
+      () =>
+        "</main>\n" +
+        htmlText(controls).replace("/* clock */ null", () => lessonClock.toString()) +
+        htmlText(engine)
+          .replace("/* contract */ {}", () => JSON.stringify(lessonContract))
+          .replace("/* rigs */ {}", () => JSON.stringify(rigs)),
+    );
+}
+
 export function adaptedProjectComposition(html: string, format: ProjectFormat) {
-  const composition =
-    format === "9:16" ? updateCompositionFrame(html, { format, width: 1080, height: 1920 }) : html;
+  const composition = frame(html, format);
   return insertHtmlBeforeClosing(
     composition,
     "html",

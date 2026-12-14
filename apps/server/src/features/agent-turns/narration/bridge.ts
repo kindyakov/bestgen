@@ -134,7 +134,12 @@ export async function startAgentVoice(
               draft && workspace,
             );
             for (const result of generated) {
-              if ("file" in result) await draft?.onStagedClip?.(result.file);
+              if ("file" in result)
+                await draft?.onStagedClip?.(
+                  result.file,
+                  lines.find((line) => line.id === result.id)!.text,
+                  result.duration,
+                );
             }
             response = { lines: generated };
           } else {

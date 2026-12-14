@@ -77,10 +77,13 @@ export async function fixtureResponse(
     });
   }
   if (request.method() === "GET" && path.endsWith("/chat/codex")) {
-    const etag = '"fixture-chat"';
+    const body = JSON.stringify(chat);
+    const etag = `"fixture-chat-${Bun.hash(body)}"`;
     if (request.headers()["if-none-match"] === etag)
       return new Response(null, { status: 304, headers: { ETag: etag } });
-    return Response.json(chat, { headers: { ETag: etag } });
+    return new Response(body, {
+      headers: { ETag: etag, "Content-Type": "application/json" },
+    });
   }
   if (request.method() === "GET" && path.endsWith("/chat/codex/options")) {
     if (chat.contextUsage) {
@@ -92,13 +95,16 @@ export async function fixtureResponse(
         model: "fixture-model",
         accepts: ["image/png"],
         reasoningEfforts: [],
-        skills: [],
+        skills: [{ name: "motion", description: "Анимация" }],
       });
     }
     return Response.json({ models: [], accepts: [], reasoningEfforts: [], skills: [] });
   }
   if (request.method() === "GET" && path.endsWith(`/chat/codex/images/${chatImageFixture}`)) {
     return new Response(fixturePng, { headers: { "Content-Type": "image/png" } });
+  }
+  if (request.method() === "GET" && path.includes("/chat/codex/images/")) {
+    return new Response(null, { status: 404 });
   }
   if (request.method() === "POST" && path.endsWith("/explorer")) {
     return Response.json({ opened: true });
