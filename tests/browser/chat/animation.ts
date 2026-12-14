@@ -35,11 +35,14 @@ export async function checkChatAnimation(studio: Studio) {
     await studio.check(
       "Animation settings survive reload and change the visible movement before a single chat reply",
       async (page) => {
+        await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+        const play = `${surface} button[aria-label="Запустить предпросмотр"]`;
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
         await waitForStudioReady(page);
         await page.locator('[aria-label="Сообщение агенту"][contenteditable]').click();
         await page.keyboard.type("Настрой анимацию");
         await page.locator('button[aria-label="Отправить"]').click();
+        await page.locator(play).click();
         await page.waitForFunction(
           (selector) =>
             Boolean(document.querySelector(selector)?.getAnimations({ subtree: true }).length),
@@ -76,6 +79,7 @@ export async function checkChatAnimation(studio: Studio) {
         await fixture.restart();
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
         await waitForStudioReady(page);
+        await page.locator(play).click();
 
         await page.waitForFunction(
           (selector) => {
