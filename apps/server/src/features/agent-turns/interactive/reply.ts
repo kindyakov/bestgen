@@ -1,3 +1,4 @@
+import { animationForm } from "@bestgen/interactive-chat/animation";
 import { components } from "@bestgen/interactive-chat/catalog";
 import { choiceReplyText, surfaceComponents } from "@bestgen/interactive-chat/message";
 import type { InteractiveRequest } from "@bestgen/interactive-chat/message";
@@ -13,15 +14,13 @@ export function prepareInteractiveReply(chat: ChatState, request: InteractiveReq
 
   const nodes = surfaceComponents(interactive.messages);
   const button = nodes.find(({ component }) => component === "Button");
-  const group = nodes.find(({ component }) => component === "RadioGroup");
   const event = components.Button.schema.pick({ action: true }).parse({ action: button?.action })
     .action.event;
   if (request.action !== event.name) throw new Error("Неизвестное действие карточки.");
-  const { options } = components.RadioGroup.schema
-    .pick({ options: true })
-    .parse({ options: group?.options });
-  const choice = options.find(({ value }) => value === request.values.choice);
-  if (!choice) throw new Error("Выберите один из вариантов карточки.");
+  const text = "duration" in event.context
+    ? animationForm(interactive.messages)?.replyText(event.userMessage, request.values)
+    : prepareChoice(nodes, event.userMessage, request.values);
+  if (!text) throw new Error("Карточка анимации недоступна.");
   const entry: ChatMessage = {
     ...original,
     interactive: { ...interactive, response: request.values },
@@ -30,6 +29,14 @@ export function prepareInteractiveReply(chat: ChatState, request: InteractiveReq
     entry,
     index,
     session: interactive.session,
-    text: choiceReplyText(event.userMessage, choice.label, request.values),
+    text,
   };
+}
+
+function prepareChoice(nodes: ReturnType<typeof surfaceComponents>, instruction: string, values: InteractiveRequest["values"]) {
+  const group = nodes.find(({ component }) => component === "RadioGroup");
+  const { options } = components.RadioGroup.schema.pick({ options: true }).parse({ options: group?.options });
+  const choice = "choice" in values && options.find(({ value }) => value === values.choice);
+  if (!choice || !("choice" in values)) throw new Error("Выберите один из вариантов карточки.");
+  return choiceReplyText(instruction, choice.label, values);
 }

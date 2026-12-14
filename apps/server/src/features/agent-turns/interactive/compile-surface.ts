@@ -1,7 +1,9 @@
 import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, SkillGenerator } from "@a2ui/agent";
 import { MessageProcessor } from "@a2ui/web_core";
+import { animationBindings, animationForm } from "@bestgen/interactive-chat/animation";
 import { catalog, choicePath, commentPath, components } from "@bestgen/interactive-chat/catalog";
 import { surfaceComponents, type InteractiveMessage } from "@bestgen/interactive-chat/message";
+import { animationExample } from "./animation-example";
 
 const format = new ExpressFormatFactory({
   version: "1.0",
@@ -29,8 +31,10 @@ let help: string | undefined;
 export function interactiveHelp() {
   return (help ??= [
     "# bestgen-ui",
-    "Покажи выбор с комментарием, когда ответ нужен для продолжения работы. Опубликуй одну новую карточку за ход и заверши ход. Запиши блок A2UI Express в файл рядом с publish.mjs и передай путь локальной команде. Сохрани ID поверхности уникальным в чате. Используй ровно по одному RadioGroup, TextArea и Button. Начальные значения /choice и /comment оставь пустыми. Полное поручение userMessage будет показано автору. При ошибке исправь описание. Если опубликовать его не удаётся, предложи автору тот же выбор обычным текстом.",
+    "Покажи интерактивную карточку, когда ответ нужен для продолжения работы. Опубликуй одну новую карточку за ход и заверши ход. Запиши блок A2UI Express в файл рядом с publish.mjs и передай путь локальной команде. Сохрани ID поверхности уникальным в чате. Для выбора с комментарием используй ровно по одному RadioGroup, TextArea и Button. Начальные значения /choice и /comment оставь пустыми. Полное поручение userMessage будет показано автору. При ошибке исправь описание. Если опубликовать его не удаётся, предложи автору тот же выбор обычным текстом.",
     example,
+    "Для настройки анимации укажи ID целевой сцены в Row.motionScene. Slider и NumberField задают длительность одного движения в секундах с одинаковыми границами и шагом. Используй направление из left, right, up, down, а для плавности Switch. Превью показывает движение на демонстрационном элементе. Выбери подходящие границы и начальные значения, обязательно передай все три поля через Event.",
+    animationExample,
     new SkillGenerator(format.createFormat([catalog]))
       .generateSkill({ name: "bestgen-ui" })
       .toMarkdown(),
@@ -63,12 +67,23 @@ export function compileSurface(source: string): Pick<InteractiveMessage, "surfac
       throw new Error(
         "Карточка должна содержать до 40 компонентов с уникальными идентификаторами.",
       );
+    const button = oneComponent(nodes, "Button", components.Button.schema);
+    const initialData = surface.dataModel.get("/");
+    const motion = animationForm(wire);
+    if (motion) {
+      animationBindings.parse(button.action.event.context);
+      if (nodes.some(({ component }) => component === "RadioGroup" || component === "TextArea"))
+        throw new Error("Убери отдельные поля выбора из карточки анимации.");
+      motion.validate(initialData);
+      return { surfaceId, messages: wire };
+    }
+    if (!("choice" in button.action.event.context) || nodes.some(({ component }) =>
+      component === "Slider" || component === "NumberField" || component === "Select" || component === "Switch"))
+      throw new Error("Для карточки анимации укажи целевую сцену в Row.motionScene.");
     const choice = oneComponent(nodes, "RadioGroup", components.RadioGroup.schema);
     oneComponent(nodes, "TextArea", components.TextArea.schema);
-    oneComponent(nodes, "Button", components.Button.schema);
     if (new Set(choice.options.map(({ value }) => value)).size !== choice.options.length)
       throw new Error("Задай разные значения вариантов выбора.");
-    const initialData = surface.dataModel.get("/");
     if (
       Object.keys(initialData).some((key) => key !== "choice" && key !== "comment") ||
       surface.dataModel.get(choicePath) !== "" ||

@@ -32,10 +32,16 @@ const choiceValues = z
     comment: z.string().max(maxCommentLength),
   })
   .openapi("InteractiveChoiceValues");
+const animationValues = z.strictObject({
+  duration: z.number(),
+  direction: z.enum(["left", "right", "up", "down"]),
+  smooth: z.boolean(),
+}).openapi("InteractiveAnimationValues");
+const interactiveValues = z.union([choiceValues, animationValues]);
 export const interactiveAnswer = z.strictObject({
   messageId: z.uuid(),
   action: z.string().min(1).max(100),
-  values: choiceValues,
+  values: interactiveValues,
 });
 const interactiveMessage = z
   .object({
@@ -44,7 +50,7 @@ const interactiveMessage = z
     messages: z.array(z.record(z.string(), z.unknown())).openapi({
       description: "Сообщения от агента к рендереру по протоколу A2UI v1.0.",
     }),
-    response: choiceValues.optional(),
+    response: interactiveValues.optional(),
   })
   .openapi("InteractiveChatMessage");
 export const permission = z.object({ permission: z.string(), allow: z.boolean() });

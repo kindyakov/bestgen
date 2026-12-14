@@ -1,6 +1,7 @@
 import { Catalog } from "@a2ui/web_core";
 import { componentId, markChildRef } from "@a2ui/web_core/v1_0";
 import { z } from "zod";
+import { animationBindings, animationFields } from "./animation";
 
 export const choicePath = "/choice";
 export const commentPath = "/comment";
@@ -14,6 +15,7 @@ const binding = <T extends string>(path: T) =>
   ]);
 
 export const components = {
+  ...animationFields,
   Column: {
     name: "Column",
     schema: z
@@ -68,9 +70,10 @@ export const components = {
                   .min(1)
                   .max(1000)
                   .describe("Full instruction visible to the author before sending."),
-                context: z
-                  .object({ choice: binding(choicePath), comment: binding(commentPath) })
-                  .strict(),
+                context: z.union([
+                  z.object({ choice: binding(choicePath), comment: binding(commentPath) }).strict(),
+                  animationBindings,
+                ]),
               })
               .strict(),
           })

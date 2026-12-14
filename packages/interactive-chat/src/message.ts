@@ -1,4 +1,5 @@
 import type { AgentToRendererMessage } from "@a2ui/web_core/v1_0";
+import type { AnimationValues } from "./animation";
 
 export function surfaceComponents(messages: AgentToRendererMessage[]) {
   return messages.flatMap((message) => {
@@ -11,12 +12,13 @@ export function surfaceComponents(messages: AgentToRendererMessage[]) {
 export type InteractiveSession = { sessionId: string; conversation: number };
 
 export type ChoiceValues = { choice: string; comment: string };
+export type InteractiveValues = ChoiceValues | AnimationValues;
 
 export type InteractiveMessage = {
   surfaceId: string;
   session: InteractiveSession;
   messages: AgentToRendererMessage[];
-  response?: ChoiceValues;
+  response?: InteractiveValues;
 };
 
 export function choiceReplyText(
@@ -34,5 +36,5 @@ export function choiceReplyText(
 export type InteractiveRequest = {
   messageId: string;
   action: string;
-  values: ChoiceValues;
+  values: InteractiveValues;
 };
