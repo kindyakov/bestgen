@@ -73,6 +73,18 @@ export async function checkStyleComparison(studio: Studio) {
         });
         assert.deepEqual(overflow, []);
         assert.equal((await page.$$(surface + " iframe")).length, 3);
+        const divider = '[role="slider"][aria-label="Сравнение заставок"]';
+        await page.focus(`${surface} ${divider}`);
+        await page.keyboard.press("ArrowRight");
+        await page.waitForFunction(
+          (selector) =>
+            Number(document.querySelector(selector)?.getAttribute("aria-valuenow")) > 50,
+          {},
+          `${surface} ${divider}`,
+        );
+        const split = await page.$eval(`${surface} ${divider}`, (thumb) =>
+          thumb.getAttribute("aria-valuenow"),
+        );
         await page.locator(`${surface} [aria-label="Открыть Атлас"]`).click();
         await page.waitForSelector(`${modal} iframe[title="Атлас"][sandbox=""]`, { visible: true });
         const frame = await (await page.$(`${modal} iframe[title="Атлас"]`))?.contentFrame();
@@ -82,13 +94,6 @@ export async function checkStyleComparison(studio: Studio) {
           /На краю моря/,
         );
         await page.locator('[aria-label="Закрыть просмотр макета"]').click();
-        const divider = '[role="slider"][aria-label="Сравнение заставок"]';
-        await page.focus(`${surface} ${divider}`);
-        await page.keyboard.press("ArrowRight");
-        const split = await page.$eval(`${surface} ${divider}`, (thumb) =>
-          thumb.getAttribute("aria-valuenow"),
-        );
-        assert.ok(Number(split) > 50);
         await page.locator(`${surface} [aria-label="Развернуть интерактивное сообщение"]`).click();
         await page.waitForSelector(`${modal} iframe[title="Атлас"]`, { visible: true });
         assert.equal(
