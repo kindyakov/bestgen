@@ -19,6 +19,7 @@ import { checkChatReconnect } from "./chat/reconnect";
 import { checkChatComposer } from "./chat/composer";
 import { checkChatCommands } from "./chat/commands";
 import { checkChatInteractive } from "./chat/interactive";
+import { checkStyleComparison } from "./chat/style-comparison";
 import { checkChatHistory } from "./chat/history";
 import { checkChatCodexInteractions } from "./chat/codex-interactions";
 
@@ -49,6 +50,7 @@ const groups = {
   "chat/commands": ({ studio }: Suite) => checkChatCommands(studio),
   "chat/composer": ({ studio }: Suite) => checkChatComposer(studio),
   "chat/interactive": ({ studio }: Suite) => checkChatInteractive(studio),
+  "chat/style-comparison": ({ studio }: Suite) => checkStyleComparison(studio),
   "chat/history": ({ studio }: Suite) => checkChatHistory(studio),
   "chat/codex-interactions": ({ studio }: Suite) => checkChatCodexInteractions(studio),
 };

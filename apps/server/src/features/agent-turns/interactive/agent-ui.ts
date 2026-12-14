@@ -6,6 +6,7 @@ import type { InteractiveSession } from "@bestgen/interactive-chat/message";
 import type { ChatState } from "@bestgen/workerdeck/chat";
 import { writeProjectFile } from "../../projects/project-files";
 import { trackAppendedMessages } from "../history/chat-history";
+import { captureInteractiveMedia } from "./media-snapshots";
 import { compileSurface, interactiveHelp } from "./compile-surface";
 import { publishScript } from "./publish-script";
 
@@ -17,6 +18,7 @@ export async function startAgentUi(
   turn: string,
   session: InteractiveSession,
   chat: ChatState,
+  historyDirectory: string,
 ) {
   const directory = `.bestgen-ui-${turn}`;
   const folder = join(workspace, directory);
@@ -53,6 +55,8 @@ export async function startAgentUi(
       )
     )
       throw new Error("Эта поверхность уже есть в чате. Выбери новый идентификатор.");
+    const snapshots = await captureInteractiveMedia(workspace, historyDirectory, surface.messages);
+    controller.signal.throwIfAborted();
     const previousLength = chat.messages.length;
     chat.messages.push({
       id: randomUUID(),
@@ -60,7 +64,7 @@ export async function startAgentUi(
       text: "",
       turn,
       createdAt: Date.now(),
-      interactive: { ...surface, session },
+      interactive: { ...surface, session, ...(snapshots && { snapshots }) },
     });
     trackAppendedMessages(chat, previousLength);
     published = true;

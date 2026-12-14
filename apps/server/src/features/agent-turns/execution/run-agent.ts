@@ -15,6 +15,7 @@ import { projectPath } from "../../projects/project-files";
 import { openProject, openSavedProject } from "../../projects/project.service";
 import { turnTranscript } from "./turn-transcript";
 import { trackAppendedMessages } from "../history/chat-history";
+import { conversationDirectory } from "../history/chat-storage";
 import { startAgentVoice } from "../narration/bridge";
 import { startAgentUi } from "../interactive/agent-ui";
 import { startAgentMotion } from "../motion/agent-motion";
@@ -118,6 +119,7 @@ export async function runAgent(
             conversation: session.conversation ?? 1,
           },
           chat,
+          conversationDirectory(id, engine),
         ).catch(async (error: unknown) => {
           await Promise.all([voice?.close(), motion?.close()]);
           throw error;

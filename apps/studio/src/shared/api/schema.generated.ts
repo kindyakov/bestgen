@@ -4734,6 +4734,141 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projects/{id}/chat/codex/interactive-media/{mediaId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+          mediaId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Снимок изображения или изолированный HTML */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/octet-stream": string;
+          };
+        };
+        /** @description Снимок недоступен */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/projects/{id}/chat/codex/interactive-materials": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            libraryFolder?: string;
+            asset?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Список материалов или выбранное изображение */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              assets: {
+                value: string;
+                label: string;
+                /** @enum {string} */
+                source: "variant" | "library";
+              }[];
+              libraryUnavailable?: boolean;
+            };
+            "application/octet-stream": string;
+          };
+        };
+        /** @description Запрос не из локальной студии */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Вариант недоступен */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Материал недоступен */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/projects/{id}/chat/{engine}/images/{imageId}": {
     parameters: {
       query?: never;
@@ -6190,6 +6325,7 @@ export interface paths {
             messageId: string;
             action: string;
             values: components["schemas"]["InteractiveChoiceValues"];
+            libraryFolder?: string;
           };
         };
       };
@@ -6955,10 +7091,26 @@ export interface components {
         [key: string]: unknown;
       }[];
       response?: components["schemas"]["InteractiveChoiceValues"];
+      responseAction?: string;
+      responseAssetLabel?: string;
+      snapshots?: {
+        [key: string]:
+          | {
+              mediaId: string;
+              /** @enum {string} */
+              kind: "image" | "html";
+            }
+          | {
+              /** @enum {boolean} */
+              unavailable: true;
+            };
+      };
     };
     InteractiveChoiceValues: {
       choice: string;
       comment: string;
+      color?: string;
+      asset?: string;
     };
   };
   responses: never;

@@ -1,6 +1,14 @@
 import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, SkillGenerator } from "@a2ui/agent";
 import { MessageProcessor } from "@a2ui/web_core";
-import { catalog, choicePath, commentPath, components } from "@bestgen/interactive-chat/catalog";
+import {
+  assetPath,
+  catalog,
+  choicePath,
+  colorPath,
+  commentPath,
+  components,
+  hexColor,
+} from "@bestgen/interactive-chat/catalog";
 import { surfaceComponents, type InteractiveMessage } from "@bestgen/interactive-chat/message";
 
 const format = new ExpressFormatFactory({
@@ -31,6 +39,13 @@ export function interactiveHelp() {
     "# bestgen-ui",
     "Покажи выбор с комментарием, когда ответ нужен для продолжения работы. Опубликуй одну новую карточку за ход и заверши ход. Запиши блок A2UI Express в файл рядом с publish.mjs и передай путь локальной команде. Сохрани ID поверхности уникальным в чате. Используй ровно по одному RadioGroup, TextArea и Button. Начальные значения /choice и /comment оставь пустыми. Полное поручение userMessage будет показано автору. При ошибке исправь описание. Если опубликовать его не удаётся, предложи автору тот же выбор обычным текстом.",
     example,
+    [
+      "## Сравнение оформления",
+      "Размести по одному Image или HtmlPreview на концепцию внутри Grid и используй те же названия в RadioGroup. Для HtmlPreview подготовь статичный HTML со встроенными стилями. Image и BeforeAfter принимают PNG, JPEG, WebP или AVIF. Пути относительные к варианту. Bestgen сохраняет снимки файлов при публикации.",
+      'AssetPicker(label="Изображение", value=$/asset) показывает разрешённые изображения варианта и выбранной автором библиотеки. Инициализируй $/asset пустой строкой и добавь asset: $/asset в контекст Button. Если Image должен показывать выбранный материал, добавь useSelectedAsset=true.',
+      'ColorPicker(label="Акцент", value=$/color) требует начального шестизначного HEX-цвета и color: $/color в контексте Button.',
+      'ApplyStyle(styles={atlas: "Фактура бумаги, крупные заголовки.", map: "Контрастные подписи и тёмный фон."}) даёт автору возможность заменить документ «Стиль ролика». Ключи должны совпадать со значениями RadioGroup. Studio сама показывает название операции, целевой вариант и кнопку согласия.',
+    ].join("\n\n"),
     new SkillGenerator(format.createFormat([catalog]))
       .generateSkill({ name: "bestgen-ui" })
       .toMarkdown(),
@@ -65,16 +80,44 @@ export function compileSurface(source: string): Pick<InteractiveMessage, "surfac
       );
     const choice = oneComponent(nodes, "RadioGroup", components.RadioGroup.schema);
     oneComponent(nodes, "TextArea", components.TextArea.schema);
-    oneComponent(nodes, "Button", components.Button.schema);
+    const button = oneComponent(nodes, "Button", components.Button.schema);
+    const style = nodes.filter(({ component }) => component === "ApplyStyle");
+    const assetPicker = nodes.filter(({ component }) => component === "AssetPicker");
+    const colorPicker = nodes.filter(({ component }) => component === "ColorPicker");
+    if ([style, assetPicker, colorPicker].some((entries) => entries.length > 1))
+      throw new Error("Добавь не более одного ApplyStyle, AssetPicker и ColorPicker.");
+    if (style.length) {
+      const { styles } = oneComponent(nodes, "ApplyStyle", components.ApplyStyle.schema);
+      if (
+        Object.keys(styles).length !== choice.options.length ||
+        choice.options.some(({ value }) => !Object.hasOwn(styles, value))
+      )
+        throw new Error("Для ApplyStyle укажи стиль для каждого варианта выбора.");
+    }
+    if (
+      Boolean(button.action.event.context.color) !== Boolean(colorPicker.length) ||
+      Boolean(button.action.event.context.asset) !== Boolean(assetPicker.length)
+    )
+      throw new Error("Добавь в контекст Button привязки для каждого ColorPicker и AssetPicker.");
     if (new Set(choice.options.map(({ value }) => value)).size !== choice.options.length)
       throw new Error("Задай разные значения вариантов выбора.");
     const initialData = surface.dataModel.get("/");
+    const fields = [
+      "choice",
+      "comment",
+      ...(assetPicker.length ? ["asset"] : []),
+      ...(colorPicker.length ? ["color"] : []),
+    ];
     if (
-      Object.keys(initialData).some((key) => key !== "choice" && key !== "comment") ||
+      Object.keys(initialData).some((key) => !fields.includes(key)) ||
       surface.dataModel.get(choicePath) !== "" ||
-      surface.dataModel.get(commentPath) !== ""
+      surface.dataModel.get(commentPath) !== "" ||
+      (assetPicker.length && surface.dataModel.get(assetPath) !== "") ||
+      (colorPicker.length && !hexColor.safeParse(surface.dataModel.get(colorPath)).success)
     )
-      throw new Error("Инициализируй только /choice и /comment пустыми строками.");
+      throw new Error(
+        "Инициализируй /choice, /comment и /asset пустыми строками, а /color — HEX-цветом.",
+      );
     return { surfaceId, messages: wire };
   } finally {
     renderer.dispose();

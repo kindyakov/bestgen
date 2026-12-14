@@ -34,6 +34,7 @@ import {
 } from "./session/chat-session";
 export type { Engine } from "./session/chat-session";
 import { prepareInteractiveReply } from "./interactive/reply";
+import { applyStyleDocument } from "../video-brief/style-application";
 import { runAgent, type SendOptions } from "./execution/run-agent";
 import * as controls from "./execution/request-control";
 export type { SendOptions } from "./execution/run-agent";
@@ -128,19 +129,35 @@ export async function sendChat(
   if (!unlock) throw new Error("Предыдущая правка проекта ещё выполняется.");
   let chat: Chat;
   let attachments: ChatAttachment[] | undefined;
-  let reply: ReturnType<typeof prepareInteractiveReply> | undefined;
+  let reply: Awaited<ReturnType<typeof prepareInteractiveReply>> | undefined;
   try {
     chat = await readChat(id, engine);
     if (chat.running) throw new Error("Предыдущая правка проекта ещё выполняется.");
     if (interactive) {
       if (engine !== "codex") throw new Error("Интерактивные сообщения доступны с Codex.");
-      reply = prepareInteractiveReply(chat, interactive);
+      reply = await prepareInteractiveReply(chat, interactive, project.folder);
       const client = await workerDeck();
       const session = agentSession(await client.listSessions(), id, engine);
       if (!sameInteractiveSession(session, reply.session))
         throw new Error("Контекст карточки изменился. Продолжите обсуждение текстом.");
       if (session?.status !== "idle" && session?.status !== "parked")
         throw new Error("Дождитесь завершения активного запроса Codex.");
+      if (reply.document !== undefined) {
+        await applyStyleDocument(
+          project.folder,
+          interactive.messageId,
+          reply.document,
+          JSON.stringify(interactive.values),
+          reply.material,
+        );
+        const messages = chat.messages.slice();
+        messages[reply.index] = reply.entry;
+        await persistChat(id, engine, { ...chat, messages }, { durable: true });
+        chat.messages = messages;
+        trackChangedMessages(chat, [reply.index]);
+        unlock();
+        return chat;
+      }
       text = reply.text;
     }
     if (options.messageId) {
