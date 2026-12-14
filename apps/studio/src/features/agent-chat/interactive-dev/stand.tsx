@@ -3,6 +3,7 @@ import { components } from "@bestgen/interactive-chat/catalog";
 import type { InteractiveMessage, InteractiveRequest } from "@bestgen/interactive-chat/message";
 import { useCallback, useEffect, useState } from "react";
 import { InteractiveCard } from "../interactive/interactive-card";
+import { styleExample, styleResources } from "./style-example";
 
 const example = `<a2ui>
 surface("demo")
@@ -26,6 +27,7 @@ const examples: { name: string; components: string[]; source: string }[] = [
     components: ["Column", "Card", "Text", "RadioGroup", "TextArea", "Button"],
     source: example,
   },
+  styleExample,
 ];
 
 export function InteractiveStand() {
@@ -181,6 +183,8 @@ export function InteractiveStand() {
                 }
                 disabled={state === "disabled"}
                 onReply={respond}
+                resources={styleResources}
+                variantName="Пример на стенде"
               />
             )}
           </div>

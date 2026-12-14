@@ -38,7 +38,14 @@ export async function checkStyleComparison(studio: Studio) {
       "Style comparison shares local choices between chat and dialog",
       async (page) => {
         await page.goto(studio.origin, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector('[data-studio-loading="true"]', { hidden: true });
+        await page.waitForFunction(() => {
+          const loader = document.querySelector("[data-studio-loading]");
+          return (
+            !loader ||
+            (loader.getAttribute("data-studio-loading") === "false" &&
+              Number(getComputedStyle(loader).opacity) < 0.02)
+          );
+        });
         const key = `${surface} iframe[title="Атлас"]`;
         await page.waitForSelector(key, { visible: true });
         const originalDocument = await fixture.request(
@@ -89,17 +96,37 @@ export async function checkStyleComparison(studio: Studio) {
           ),
           1,
         );
-        await page.locator(`${modal} label ::-p-text(Студия)`).click();
+        const radio = `${modal} [role="radio"]`;
+        await page.$$eval(radio, (options) => (options[1] as HTMLElement).focus());
+        await page.keyboard.press("Space");
+        assert.equal(
+          await page.$$eval(radio, (options) => options[1]?.getAttribute("aria-checked")),
+          "true",
+        );
         await page.focus(`${modal} textarea`);
         await page.keyboard.type("Больше воздуха.");
         await page.focus(`${modal} input[aria-label="Акцент, HEX"]`);
-        await page.keyboard.press("Control+a");
+        await page.keyboard.down("Control");
+        await page.keyboard.press("a");
+        await page.keyboard.up("Control");
         await page.keyboard.type("#4a80ff");
         await page.keyboard.press("Enter");
-        await page.locator(`${modal} [aria-label="Изображение"]`).click();
+        const material = `${modal} [role="combobox"][aria-label="Изображение"]`;
+        await page.locator(material).click();
         await page
-          .locator('::-p-aria([name="Вариант · assets/reference.webp"][role="option"])')
-          .click();
+          .waitForSelector('[role="option"]', { visible: true, timeout: 3000 })
+          .catch(async (cause: unknown) => {
+            const controls = await page.$$eval(
+              `${material}, [data-slot="select-content"]`,
+              (elements) => elements.map((element) => element.outerHTML),
+            );
+            throw new Error(JSON.stringify(controls), { cause });
+          });
+        const choice = await page.$$eval('[role="option"]', (options) =>
+          options.map((option) => option.textContent?.trim()),
+        );
+        assert.ok(choice.includes("Вариант · assets/reference.webp"), JSON.stringify(choice));
+        await page.locator("::-p-text(Вариант · assets/reference.webp)").click();
         await page.waitForSelector(`${modal} img[src^="blob:"]`, { visible: true });
         assert.match(
           await page.$eval(modal, (dialog) => dialog.textContent ?? ""),
