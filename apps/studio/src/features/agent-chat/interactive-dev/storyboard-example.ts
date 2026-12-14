@@ -1,5 +1,5 @@
 import { storyboardExample } from "@bestgen/interactive-chat/examples/storyboard";
-import type { InteractiveResources } from "../interactive/surface-interaction";
+import type { InteractiveResources } from "../interactive/surface/surface-interaction";
 
 export const storyboardStandExample = {
   name: "Замечание к сцене",

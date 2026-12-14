@@ -1,9 +1,9 @@
 import type { AgentToRendererMessage } from "@a2ui/web_core/v1_0";
 import { getComponentReferences } from "@a2ui/web_core/v1_0";
-import type { AnimationValues } from "./animation";
-import type { ReviewValues } from "./review";
-import { catalog } from "./catalog";
-import type { StoryboardScene, StoryboardValues } from "./storyboard";
+import type { AnimationValues } from "./catalog/animation";
+import type { ReviewValues } from "./catalog/review";
+import { catalog } from "./catalog/catalog";
+import type { StoryboardScene, StoryboardValues } from "./catalog/storyboard";
 
 export function surfaceComponents(messages: AgentToRendererMessage[]) {
   const nodes = messages.flatMap((message) => {

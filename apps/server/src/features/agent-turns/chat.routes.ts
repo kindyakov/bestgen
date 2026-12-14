@@ -22,7 +22,7 @@ import {
   cancelInteractiveChat,
   undoTurn,
 } from "./chat.service";
-import { registerInteractiveMediaRoutes } from "./interactive/media.routes";
+import { registerInteractiveMediaRoutes } from "./interactive/media/media.routes";
 import {
   compact,
   closeInteractiveMessage,

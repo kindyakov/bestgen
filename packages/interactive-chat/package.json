@@ -3,16 +3,16 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./animation": "./src/animation.ts",
+    "./animation": "./src/catalog/animation.ts",
     "./examples/animation": "./src/examples/animation.ts",
     "./examples/storyboard": "./src/examples/storyboard.ts",
     "./examples/style": "./src/examples/style.ts",
     "./examples/voice": "./src/examples/voice.ts",
-    "./catalog": "./src/catalog.ts",
-    "./storyboard": "./src/storyboard.ts",
+    "./catalog": "./src/catalog/catalog.ts",
+    "./storyboard": "./src/catalog/storyboard.ts",
     "./message": "./src/message.ts",
-    "./voice": "./src/voice.ts",
-    "./review": "./src/review.ts",
+    "./voice": "./src/catalog/voice.ts",
+    "./review": "./src/catalog/review.ts",
     "./examples/review": "./src/examples/review.ts"
   },
   "dependencies": {

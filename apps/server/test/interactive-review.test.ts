@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { expect, test } from "bun:test";
-import { compileSurface } from "../src/features/agent-turns/interactive/compile-surface";
+import { compileSurface } from "../src/features/agent-turns/interactive/publication/compile-surface";
 import { chatFixture } from "./agent-chat-fixture";
 import { publishCard } from "./interactive-card-fixture";
 

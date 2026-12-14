@@ -1,5 +1,5 @@
 import { styleExampleSource } from "@bestgen/interactive-chat/examples/style";
-import type { InteractiveResources } from "../interactive/surface-interaction";
+import type { InteractiveResources } from "../interactive/surface/surface-interaction";
 
 const poster = "/project-template-previews/bold-poster-1920.webp";
 const editorial = "/project-template-previews/editorial-chart-1920.webp";

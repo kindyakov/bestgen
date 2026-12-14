@@ -23,7 +23,7 @@ import { ChatNavigator, ChatReadingActions, ChatSearch } from "./history/chat-hi
 import { ChatAgentResponse, CopyChatMessage } from "./history/chat-message-copy";
 import { useChatReading } from "./history/chat-reading";
 import { InteractiveCard } from "./interactive/interactive-card";
-import { interactiveDraftKey } from "./interactive/card-draft";
+import { interactiveDraftKey } from "./interactive/card/card-draft";
 
 type ToolEntry = Extract<ChatEntry, { kind: "tool" }>;
 type SummaryEntry = Extract<ChatEntry, { kind: "result" }>;

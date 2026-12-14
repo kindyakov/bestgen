@@ -39,20 +39,20 @@ import {
 } from "@ui-sdk/react/dialog";
 import { Maximize2, X } from "lucide-react";
 import { ActionButton } from "@/shared/ui/action-button";
-import { readCardDraft, saveCardDraft, type CardDraft } from "./card-draft";
-import { useCardActions } from "./card-actions";
-import { CardHistoryControls } from "./card-history-controls";
-import { sceneRemarksPath } from "./render-storyboard-catalog";
-import { renderCatalog } from "./render-catalog";
-import { interactiveMediaUrl } from "./media-url";
+import { readCardDraft, saveCardDraft, type CardDraft } from "./card/card-draft";
+import { useCardActions } from "./card/card-actions";
+import { CardHistoryControls } from "./card/card-history-controls";
+import { sceneRemarksPath } from "./surface/form-values";
+import { renderCatalog } from "./catalog/render-catalog";
+import { interactiveMediaUrl } from "./media/media-url";
 import {
   type InteractiveResources,
   type MediaView,
   type StoryboardProject,
   SurfaceInteraction,
-} from "./surface-interaction";
-import { StyleMediaDialog } from "./style-media";
-import { useStyleMaterials } from "./style-materials";
+} from "./surface/surface-interaction";
+import { StyleMediaDialog } from "./media/style-media";
+import { useStyleMaterials } from "./card/style-materials";
 
 type Surface = SurfaceModel<ReturnType<typeof createComponentImplementation>>;
 

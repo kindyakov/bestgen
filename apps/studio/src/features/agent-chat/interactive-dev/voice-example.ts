@@ -1,6 +1,6 @@
 import { voiceExampleSamples, voiceExampleSource } from "@bestgen/interactive-chat/examples/voice";
 import { voiceSnapshotKey } from "@bestgen/interactive-chat/voice";
-import type { InteractiveResources } from "../interactive/surface-interaction";
+import type { InteractiveResources } from "../interactive/surface/surface-interaction";
 
 export const voiceExample = {
   name: "Прослушивание и выбор голоса",

@@ -31,22 +31,22 @@ import { readTurnId } from "./edits/turn-receipt";
 import { restoreTurnEdit } from "./edits/turn-edit";
 import { agentSession, contextReading, reconcileTurn, type Engine } from "./session/chat-session";
 export type { Engine } from "./session/chat-session";
-import { closeInteractiveCard } from "./interactive/close-card";
+import { closeInteractiveCard } from "./interactive/replies/close-card";
 import { applyStyleAction } from "@bestgen/interactive-chat/catalog";
-import { interactiveReplyMaterial } from "./interactive/materials";
-import { beginIdleInteractiveReply } from "./interactive/idle-reply";
-import type { prepareInteractiveReply } from "./interactive/reply";
+import { interactiveReplyMaterial } from "./interactive/media/materials";
+import { beginIdleInteractiveReply } from "./interactive/replies/idle-reply";
+import type { prepareInteractiveReply } from "./interactive/replies/reply";
 import {
   cancelInteractiveReply,
   deliverNextInteractiveReply,
   enqueueInteractiveReply,
   hasCanceledInteractiveReply,
-} from "./interactive/delivery";
+} from "./interactive/replies/delivery";
 import {
   idleReplyDelivery,
   withInteractiveDelivery,
   type InteractivePromptDelivery,
-} from "./interactive/reply-receipt";
+} from "./interactive/replies/reply-receipt";
 import { runAgent, type SendOptions } from "./execution/run-agent";
 import * as controls from "./execution/request-control";
 export type { SendOptions } from "./execution/run-agent";

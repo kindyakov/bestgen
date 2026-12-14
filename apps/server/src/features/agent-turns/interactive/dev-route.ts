@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { compileSurface } from "./compile-surface";
+import { compileSurface } from "./publication/compile-surface";
 
 export function registerInteractiveDevRoute(api: OpenAPIHono) {
   api.post("/dev/interactive/compile", async (c) => {
