@@ -1,3 +1,5 @@
+import type { StoryboardScene } from "@bestgen/interactive-chat/storyboard";
+import type { OpenProject } from "@/shared/api/projects";
 import type { animationForm } from "@bestgen/interactive-chat/animation";
 import { useSignalValue } from "@a2ui/react";
 import type { DataModel } from "@a2ui/web_core";
@@ -10,13 +12,26 @@ export type MediaView = { kind: "html" | "image"; title: string; url: string };
 export type InteractiveResources = {
   media: Readonly<Record<string, string>>;
   assets: (InteractiveAsset & { url: string })[];
+  storyboard?: {
+    scenes: Readonly<Record<string, { text: string; color: string }>>;
+    video: Readonly<Record<string, string>>;
+  };
 };
+
+export type StoryboardProject = Pick<
+  OpenProject,
+  "projectId" | "revision" | "previewUrl" | "files"
+>;
 
 export const SurfaceInteraction = createContext<{
   disabled: boolean;
   readOnly: boolean;
   labels: ReadonlyMap<string, string>;
   motion?: ReturnType<typeof animationForm>;
+  scenes?: StoryboardScene[];
+  project?: StoryboardProject;
+  openScenePreview?: string;
+  onOpenScenePreview?: (sceneId: string | undefined) => void;
   variantName?: string;
   busy?: boolean;
   rich?: boolean;

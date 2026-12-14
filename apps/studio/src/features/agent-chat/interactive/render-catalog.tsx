@@ -8,6 +8,7 @@ import {
   commentPath,
   maxCommentLength,
 } from "@bestgen/interactive-chat/catalog";
+import { storyboardReplyText, storyboardSceneLabel } from "@bestgen/interactive-chat/storyboard";
 import { choiceReplyText } from "@bestgen/interactive-chat/message";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
@@ -15,6 +16,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { useContext, useId } from "react";
 import { ActionButton } from "@/shared/ui/action-button";
 import { animationImplementations, useAnimationValues } from "./animation-components";
+import { storyboardImplementations, useStoryboardValues } from "./render-storyboard-catalog";
 import { styleImplementations } from "./render-style-catalog";
 import { SurfaceInteraction, useChoiceValues } from "./surface-interaction";
 
@@ -23,6 +25,7 @@ export { SurfaceInteraction } from "./surface-interaction";
 const implementations = {
   ...animationImplementations,
   ...styleImplementations,
+  ...storyboardImplementations,
   Column: createComponentImplementation(components.Column, ({ props, buildChild }) => (
     <div className="grid min-w-0 gap-4">
       {props.children.map((child) => (
@@ -121,6 +124,7 @@ const implementations = {
       readOnly,
       labels,
       motion,
+      scenes,
       assets,
       selectedAssetImage,
       responseAssetLabel,
@@ -130,6 +134,7 @@ const implementations = {
     const model = context.dataContext.dataModel;
     const values = useChoiceValues(model);
     const animation = useAnimationValues(model);
+    const storyboard = useStoryboardValues(model);
     const { action } = components.Button.schema.pick({ action: true }).parse({
       action: context.componentModel.properties.action,
     });
@@ -138,7 +143,21 @@ const implementations = {
       responseAssetLabel ?? assets?.find(({ value }) => value === values.asset)?.label;
     let text = choiceReplyText(action.event.userMessage, label, values, material);
     let valid = Boolean(label) || props.final === false;
-    if (motion) {
+    if (scenes) {
+      const target = scenes.find(({ id }) => id === storyboard.sceneId);
+      try {
+        text = storyboardReplyText(action.event.userMessage, scenes, storyboard);
+        valid = true;
+      } catch {
+        text = [
+          action.event.userMessage,
+          target && `Сцена: ${storyboardSceneLabel(target)} (${target.id})`,
+        ]
+          .filter(Boolean)
+          .join("\n");
+        valid = false;
+      }
+    } else if (motion) {
       try {
         text = motion.replyText(action.event.userMessage, animation);
         valid = true;

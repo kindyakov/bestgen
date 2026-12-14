@@ -12,6 +12,16 @@ export function readTimeline(project: OpenProject) {
   return apiRequest<Read>(`/projects/${project.projectId}/timeline/${project.revision}`);
 }
 
+type Scenes =
+  paths["/projects/{id}/scenes/{revision}"]["get"]["responses"][200]["content"]["application/json"];
+
+export function readSceneTimings({
+  projectId,
+  revision,
+}: Pick<OpenProject, "projectId" | "revision">) {
+  return apiRequest<Scenes>(`/projects/${projectId}/scenes/${revision}`);
+}
+
 export function updateTimeline(project: OpenProject, changes: TimelineChange[]) {
   return apiRequest<OpenProject>(`/projects/${project.projectId}/timeline`, "PUT", {
     changes,

@@ -86,6 +86,35 @@ export function registerTimelineRoutes(api: OpenAPIHono) {
       422: problem("Правка не применена"),
     },
   });
+  api.openAPIRegistry.registerPath({
+    method: "get",
+    path: "/projects/{id}/scenes/{revision}",
+    request: { params: revision.extend({ id: z.string() }) },
+    responses: {
+      200: jsonResponse(
+        z.array(z.object({ id: z.string(), startTime: z.number(), duration: z.number() })),
+        "Границы сцен ревизии",
+      ),
+      404: problem("Ревизия не найдена"),
+      422: problem("Список сцен недоступен"),
+    },
+  });
+  api.get("/projects/:id/scenes/:revision", async (c) => {
+    const snapshot = compositionSnapshot(c.req.param("id"), c.req.param("revision"));
+    if (!snapshot) return c.json({ message: "Обновите превью проекта." }, 404);
+    try {
+      const source = await readFile(join(snapshot, "index.html"), "utf8");
+      return c.json(
+        editableScenes(source).scenes.map(({ id, startTime, duration }) => ({
+          id,
+          startTime,
+          duration,
+        })),
+      );
+    } catch {
+      return c.json({ message: "Не удалось прочитать список сцен." }, 422);
+    }
+  });
   api.get("/projects/:id/timeline/:revision", async (c) => {
     const snapshot = compositionSnapshot(c.req.param("id"), c.req.param("revision"));
     if (!snapshot) return c.json({ message: "Обновите превью проекта." }, 404);

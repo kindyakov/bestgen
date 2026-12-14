@@ -2,6 +2,7 @@ import type { AgentToRendererMessage } from "@a2ui/web_core/v1_0";
 import { getComponentReferences } from "@a2ui/web_core/v1_0";
 import type { AnimationValues } from "./animation";
 import { catalog } from "./catalog";
+import type { StoryboardScene, StoryboardValues } from "./storyboard";
 
 export function surfaceComponents(messages: AgentToRendererMessage[]) {
   const nodes = messages.flatMap((message) => {
@@ -24,7 +25,7 @@ export function surfaceComponents(messages: AgentToRendererMessage[]) {
 export type InteractiveSession = { sessionId: string; conversation: number };
 
 export type ChoiceValues = { choice: string; comment: string; color?: string; asset?: string };
-export type InteractiveValues = ChoiceValues | AnimationValues;
+export type InteractiveValues = ChoiceValues | AnimationValues | StoryboardValues;
 
 export type InteractiveAsset = { value: string; label: string; source: "variant" | "library" };
 
@@ -41,6 +42,7 @@ export type InteractiveMessage = {
   responseAction?: string;
   responseAssetLabel?: string;
   snapshots?: Record<string, InteractiveSnapshot>;
+  scenes?: StoryboardScene[];
   closed?: boolean;
   delivery?: InteractiveDelivery;
 };

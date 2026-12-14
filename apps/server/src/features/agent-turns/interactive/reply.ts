@@ -6,6 +6,7 @@ import {
   surfaceComponents,
   type InteractiveRequest,
 } from "@bestgen/interactive-chat/message";
+import { storyboardReplyText } from "@bestgen/interactive-chat/storyboard";
 import type { ChatMessage, ChatState } from "@bestgen/workerdeck/chat";
 import type { resolveInteractiveMaterial } from "./materials";
 
@@ -44,7 +45,12 @@ export function prepareInteractiveReply(
   const { text, document } =
     "duration" in event.context
       ? { text: animationForm(nodes)?.replyText(event.userMessage, values), document: undefined }
-      : prepareChoice(nodes, event, values, final, applying, apply, asset);
+      : "sceneId" in event.context
+        ? {
+            text: storyboardReplyText(event.userMessage, interactive.scenes ?? [], values),
+            document: undefined,
+          }
+        : prepareChoice(nodes, event, values, final, applying, apply, asset);
   if (!text) throw new Error("Карточка анимации недоступна.");
   if (request.shownText !== undefined && request.shownText !== text)
     throw new Error("Поручение изменилось. Проверьте текст карточки перед отправкой.");

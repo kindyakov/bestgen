@@ -2,8 +2,15 @@ import { A2uiGenerator, CatalogConfig, ExpressFormatFactory, SkillGenerator } fr
 import { MessageProcessor } from "@a2ui/web_core";
 import { animationBindings, animationForm } from "@bestgen/interactive-chat/animation";
 import { applyStyleAction, catalog, components, hexColor } from "@bestgen/interactive-chat/catalog";
+import { storyboardExample } from "@bestgen/interactive-chat/examples/storyboard";
 import { animationExample } from "@bestgen/interactive-chat/examples/animation";
 import { surfaceComponents, type InteractiveMessage } from "@bestgen/interactive-chat/message";
+
+import {
+  readStoryboardValues,
+  storyboardBindings,
+  storyboardForm,
+} from "@bestgen/interactive-chat/storyboard";
 
 const format = new ExpressFormatFactory({
   version: "1.0",
@@ -35,6 +42,8 @@ export function interactiveHelp() {
     example,
     "Для настройки анимации укажи ID целевой сцены в Row.motionScene. Slider и NumberField задают длительность одного движения в секундах с одинаковыми границами и шагом. Используй направление из left, right, up, down, а для плавности Switch. Превью показывает движение на демонстрационном элементе. Выбери подходящие границы и начальные значения, обязательно передай все три поля через Event.",
     animationExample,
+    "Для раскадровки получи идентификаторы через команду монтажа list_scenes. Укажи нужные ID в Tabs.scenes. Bestgen сам показывает названия и порядок сцен из варианта. По одной привязке $/sceneId вкладки и ScenePreview выбирают отрезок монтажа. TextField сохраняет отдельное замечание для каждой сцены. Передавай sceneId и comment в Event. Video может дополнительно показать готовый MP4 или WebM по относительному пути варианта.",
+    storyboardExample,
     [
       "## Сравнение оформления",
       "Размести по одному Image или HtmlPreview на концепцию внутри Grid и используй те же названия в RadioGroup. Для HtmlPreview подготовь статичный HTML со встроенными стилями. Image и BeforeAfter принимают PNG, JPEG, WebP или AVIF. Пути относительные к варианту. Bestgen сохраняет снимки файлов при публикации.",
@@ -95,7 +104,27 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
       );
     const initialData = surface.dataModel.get("/");
     const motion = animationForm(nodes);
-    if (motion) {
+    const scenes = storyboardForm(nodes);
+    if (scenes) {
+      for (const { context } of events) storyboardBindings.parse(context);
+      oneComponent(nodes, "ScenePreview", components.ScenePreview.schema);
+      oneComponent(nodes, "TextField", components.TextField.schema);
+      const initial = readStoryboardValues(initialData);
+      if (
+        motion ||
+        !initial ||
+        initial.comment ||
+        !scenes.includes(initial.sceneId) ||
+        nodes.some(({ component }) =>
+          ["RadioGroup", "TextArea", "ApplyStyle", "ColorPicker", "AssetPicker"].includes(
+            component,
+          ),
+        )
+      )
+        throw new Error(
+          "Инициализируй /sceneId одной из сцен Tabs и оставь /comment пустым. Убери остальные поля выбора.",
+        );
+    } else if (motion) {
       for (const { context } of events) animationBindings.parse(context);
       if (
         nodes.some(({ component }) =>

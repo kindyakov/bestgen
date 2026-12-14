@@ -2,6 +2,7 @@ import { Catalog } from "@a2ui/web_core";
 import { componentId, markChildRef } from "@a2ui/web_core/v1_0";
 import { z } from "zod";
 import { animationBindings, animationFields } from "./animation";
+import { storyboardBindings, storyboardComponents } from "./storyboard";
 import { assetPath, binding, choiceId, colorPath, label, styleComponents } from "./style-catalog";
 
 export { applyStyleAction, assetPath, colorPath, hexColor, hexPattern } from "./style-catalog";
@@ -13,6 +14,7 @@ export const maxCommentLength = 2000;
 export const components = {
   ...animationFields,
   ...styleComponents,
+  ...storyboardComponents,
   Column: {
     name: "Column",
     schema: z
@@ -81,6 +83,7 @@ export const components = {
                     })
                     .strict(),
                   animationBindings,
+                  storyboardBindings,
                 ]),
               })
               .strict(),

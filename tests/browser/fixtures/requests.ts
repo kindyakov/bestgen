@@ -163,7 +163,10 @@ export async function fixtureResponse(
   }
   if (
     request.method() === "GET" &&
-    (path.startsWith("/preview/") || path.includes("/timeline/") || path.includes("/brief/"))
+    (path.startsWith("/preview/") ||
+      path.includes("/timeline/") ||
+      path.includes("/scenes/") ||
+      path.includes("/brief/"))
   ) {
     if (path.startsWith("/preview/") && path.endsWith("/index.html")) await gates?.preview;
     return api.request(path + new URL(request.url()).search);

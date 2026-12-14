@@ -10,6 +10,7 @@ import { trackAppendedMessages, trackChangedMessages } from "../history/chat-his
 import { compileSurface, interactiveHelp } from "./compile-surface";
 import { closeInteractiveCard } from "./close-card";
 import { publishScript } from "./publish-script";
+import { collectStoryboardScenes } from "./storyboard-scenes";
 
 const log = logger("agent-ui");
 const requestName = /^([a-f0-9-]{36})\.(request|close)$/;
@@ -76,6 +77,7 @@ export async function startAgentUi(
     const target = active.find(({ card }) => card.surfaceId === surface.surfaceId);
     if (!target && entries.some(({ card }) => card.surfaceId === surface.surfaceId))
       throw new Error("Эта поверхность уже есть в чате и недоступна для обновления.");
+    const scenes = await collectStoryboardScenes(workspace, surface.messages);
     const snapshots = await captureInteractiveMedia(
       workspace,
       historyDirectory,
@@ -95,7 +97,7 @@ export async function startAgentUi(
         throw new Error("Эта поверхность уже недоступна для обновления.");
       const updated = {
         ...current,
-        interactive: { ...current.interactive, ...surface, snapshots },
+        interactive: { ...current.interactive, ...surface, snapshots, scenes },
       };
       chat.messages[target.index] = updated;
       try {
@@ -117,7 +119,12 @@ export async function startAgentUi(
       text: "",
       turn,
       createdAt: Date.now(),
-      interactive: { ...surface, session, ...(snapshots && { snapshots }) },
+      interactive: {
+        ...surface,
+        session,
+        ...(snapshots && { snapshots }),
+        ...(scenes && { scenes }),
+      },
     };
     chat.messages.push(entry);
     try {

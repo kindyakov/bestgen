@@ -1,7 +1,12 @@
 import { readAnimationValues } from "@bestgen/interactive-chat/animation";
+import { maxSceneCommentLength, readStoryboardValues } from "@bestgen/interactive-chat/storyboard";
 import type { InteractiveMessage, InteractiveValues } from "@bestgen/interactive-chat/message";
 
-type CardDraft = { folded?: boolean; values?: InteractiveValues };
+export type CardDraft = {
+  folded?: boolean;
+  values?: InteractiveValues;
+  sceneRemarks?: Record<string, string>;
+};
 const latest = new Map<string, CardDraft>();
 
 export function interactiveDraftKey(
@@ -21,6 +26,7 @@ export function readCardDraft(key: string): CardDraft {
     const draft: CardDraft = {
       folded: stored?.folded === true,
       values: readValues(stored?.values),
+      sceneRemarks: readRemarks(stored?.sceneRemarks),
     };
     latest.set(key, draft);
     return draft;
@@ -44,7 +50,16 @@ function readValues(values: InteractiveValues | undefined) {
       ...(typeof asset === "string" && { asset }),
     };
   }
-  return readAnimationValues(values);
+  return readStoryboardValues(values) ?? readAnimationValues(values);
+}
+
+function readRemarks(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([, comment]) => typeof comment === "string" && comment.length <= maxSceneCommentLength,
+    ),
+  );
 }
 
 export function saveCardDraft(key: string, change: CardDraft) {

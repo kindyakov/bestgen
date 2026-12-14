@@ -2,10 +2,20 @@
 import { components } from "@bestgen/interactive-chat/catalog";
 import { readAnimationValues } from "@bestgen/interactive-chat/animation";
 import { animationExample } from "@bestgen/interactive-chat/examples/animation";
-import type { InteractiveMessage, InteractiveRequest } from "@bestgen/interactive-chat/message";
+import {
+  surfaceComponents,
+  type InteractiveMessage,
+  type InteractiveRequest,
+} from "@bestgen/interactive-chat/message";
+import { readStoryboardValues, storyboardForm } from "@bestgen/interactive-chat/storyboard";
 import { useCallback, useEffect, useState } from "react";
 import { InteractiveCard } from "../interactive/interactive-card";
 import { styleExample, styleResources } from "./style-example";
+import {
+  storyboardDemoScenes,
+  storyboardDemoResources,
+  storyboardStandExample,
+} from "./storyboard-example";
 
 const example = `<a2ui>
 surface("demo")
@@ -35,6 +45,7 @@ const examples: { name: string; components: string[]; source: string }[] = [
     source: animationExample,
   },
   styleExample,
+  storyboardStandExample,
 ];
 
 export function InteractiveStand() {
@@ -58,7 +69,13 @@ export function InteractiveStand() {
       const data = await result.json();
       if (!result.ok) throw new Error(data.message || "Ошибка проверки");
       setReply(undefined);
-      setMessage({ ...data, session: { sessionId: "demo", conversation: 0 } });
+      const surface: Pick<InteractiveMessage, "surfaceId" | "messages"> = data;
+      const scenes = storyboardForm(surfaceComponents(surface.messages))?.map((id, index) => ({
+        id,
+        position: index + 1,
+        name: Object.hasOwn(storyboardDemoScenes, id) ? "Заставка" : id,
+      }));
+      setMessage({ ...surface, scenes, session: { sessionId: "demo", conversation: 0 } });
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Ошибка проверки");
     }
@@ -71,7 +88,9 @@ export function InteractiveStand() {
   }, []);
   const initialData = message?.messages.find((wire) => "updateDataModel" in wire)?.updateDataModel
     .value;
+  const storyboard = readStoryboardValues(initialData);
   const answered = reply?.values ??
+    (storyboard && { ...storyboard, comment: "Пример замечания" }) ??
     readAnimationValues(initialData) ?? { choice: "atlas", comment: "Пример ответа" };
   return (
     <main data-theme={theme} data-stand-theme={theme} className="min-h-screen bg-base p-6 text-ink">
@@ -191,7 +210,7 @@ export function InteractiveStand() {
                 message={state === "answered" ? { ...message, response: answered } : message}
                 disabled={state === "disabled"}
                 onReply={respond}
-                resources={styleResources}
+                resources={{ ...styleResources, storyboard: storyboardDemoResources }}
                 variantName="Пример на стенде"
               />
             )}

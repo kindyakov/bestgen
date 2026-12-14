@@ -1772,6 +1772,70 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/projects/{id}/scenes/{revision}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          revision: string;
+          id: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Границы сцен ревизии */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              id: string;
+              startTime: number;
+              duration: number;
+            }[];
+          };
+        };
+        /** @description Ревизия не найдена */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+        /** @description Список сцен недоступен */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              message: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/motion": {
     parameters: {
       query?: never;
@@ -6326,7 +6390,8 @@ export interface paths {
             action: string;
             values:
               | components["schemas"]["InteractiveChoiceValues"]
-              | components["schemas"]["InteractiveAnimationValues"];
+              | components["schemas"]["InteractiveAnimationValues"]
+              | components["schemas"]["InteractiveStoryboardValues"];
             libraryFolder?: string;
             shownText?: string;
             /** Format: uuid */
@@ -7695,9 +7760,15 @@ export interface components {
       }[];
       response?:
         | components["schemas"]["InteractiveChoiceValues"]
-        | components["schemas"]["InteractiveAnimationValues"];
+        | components["schemas"]["InteractiveAnimationValues"]
+        | components["schemas"]["InteractiveStoryboardValues"];
       responseAction?: string;
       responseAssetLabel?: string;
+      scenes?: {
+        id: string;
+        name: string;
+        position: number;
+      }[];
       snapshots?: {
         [key: string]:
           | {
@@ -7722,6 +7793,10 @@ export interface components {
       /** @enum {string} */
       direction: "left" | "right" | "up" | "down";
       smooth: boolean;
+    };
+    InteractiveStoryboardValues: {
+      sceneId: string;
+      comment: string;
     };
   };
   responses: never;

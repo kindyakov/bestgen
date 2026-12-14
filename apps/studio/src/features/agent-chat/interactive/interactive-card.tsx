@@ -22,6 +22,11 @@ import {
   type InteractiveRequest,
   type InteractiveValues,
 } from "@bestgen/interactive-chat/message";
+import {
+  readStoryboardValues,
+  sceneCommentPath,
+  sceneIdPath,
+} from "@bestgen/interactive-chat/storyboard";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Dialog,
@@ -32,12 +37,14 @@ import {
 } from "@ui-sdk/react/dialog";
 import { Maximize2, X } from "lucide-react";
 import { ActionButton } from "@/shared/ui/action-button";
-import { readCardDraft, saveCardDraft } from "./card-draft";
+import { readCardDraft, saveCardDraft, type CardDraft } from "./card-draft";
 import { CardHistoryControls } from "./card-history-controls";
+import { sceneRemarksPath } from "./render-storyboard-catalog";
 import { renderCatalog } from "./render-catalog";
 import {
   type InteractiveResources,
   type MediaView,
+  type StoryboardProject,
   SurfaceInteraction,
 } from "./surface-interaction";
 import { StyleMediaDialog } from "./style-media";
@@ -53,6 +60,8 @@ function showResponse(surface: Surface, values: InteractiveValues) {
       .set(commentPath, values.comment)
       .set(colorPath, values.color)
       .set(assetPath, values.asset);
+  else if ("sceneId" in values)
+    model.set(sceneIdPath, values.sceneId).set(sceneCommentPath, values.comment);
   else
     model
       .set(durationPath, values.duration)
@@ -66,6 +75,7 @@ export function InteractiveCard({
   disabled,
   onReply,
   chatPath,
+  project,
   variantName,
   resources,
   busy,
@@ -78,6 +88,7 @@ export function InteractiveCard({
   disabled: boolean;
   onReply: (reply: InteractiveRequest) => Promise<void>;
   chatPath?: string;
+  project?: StoryboardProject;
   variantName?: string;
   resources?: InteractiveResources;
   busy?: boolean;
@@ -90,12 +101,13 @@ export function InteractiveCard({
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const pending = useRef(false);
-  const draft = useRef<InteractiveValues | undefined>(undefined);
+  const draft = useRef<CardDraft>({});
   const [folded, setFolded] = useState(() => Boolean(draftKey && readCardDraft(draftKey).folded));
   const contentId = useId();
   const focusStatus = useRef(false);
   const status = useRef<HTMLParagraphElement>(null);
   const [expanded, setExpanded] = useState(false);
+  const [openScenePreview, setOpenScenePreview] = useState<string>();
   const [media, setMedia] = useState<MediaView>();
   const mediaTrigger = useRef<HTMLElement>(null);
   const readOnly = Boolean(message.response || message.closed);
@@ -107,9 +119,12 @@ export function InteractiveCard({
   );
   const summary = typeof heading?.text === "string" ? heading.text : "Интерактивное сообщение";
   const motion = useMemo(() => animationForm(nodes), [nodes]);
-  const rich = nodes.some(({ component }) =>
-    ["Grid", "Image", "HtmlPreview", "BeforeAfter", "ApplyStyle"].includes(component),
-  );
+  const scenes = message.scenes;
+  const rich =
+    Boolean(scenes) ||
+    nodes.some(({ component }) =>
+      ["Grid", "Image", "HtmlPreview", "BeforeAfter", "ApplyStyle"].includes(component),
+    );
   const hasAssets = nodes.some(({ component }) => component === "AssetPicker");
   const { libraryFolder, ...materials } = useStyleMaterials(
     hasAssets ? chatPath : undefined,
@@ -132,8 +147,22 @@ export function InteractiveCard({
     try {
       processor.processMessages(message.messages);
       const rendered = processor.getSurface(message.surfaceId);
-      const restored = !readOnly && (draftKey ? readCardDraft(draftKey).values : draft.current);
-      if (rendered && motion && restored && "duration" in restored) {
+      const saved = draftKey ? readCardDraft(draftKey) : draft.current;
+      const restored = !readOnly && saved.values;
+      if (rendered && scenes && restored && "sceneId" in restored) {
+        const remarks = saved.sceneRemarks ?? {};
+        rendered.dataModel.set(sceneRemarksPath, remarks);
+        if (scenes.some(({ id }) => id === restored.sceneId)) {
+          showResponse(rendered, restored);
+        } else {
+          const first = rendered.dataModel.get<string>(sceneIdPath);
+          rendered.dataModel.set(
+            sceneCommentPath,
+            first && Object.hasOwn(remarks, first) ? remarks[first] : "",
+          );
+          setError("Список сцен изменился. Проверьте получателя замечания.");
+        }
+      } else if (rendered && motion && restored && "duration" in restored) {
         try {
           showResponse(rendered, motion.validate(restored).values);
         } catch {
@@ -160,38 +189,49 @@ export function InteractiveCard({
     return () => {
       processor.dispose();
     };
-  }, [draftKey, labels, message.messages, message.surfaceId, motion, readOnly]);
+  }, [draftKey, labels, message.messages, message.surfaceId, motion, readOnly, scenes]);
 
   useEffect(() => {
     if (!surface || readOnly) return;
     const { dataModel } = surface;
     const remember = () => {
-      const values = motion
-        ? readAnimationValues({
-            duration: dataModel.get(durationPath),
-            direction: dataModel.get(directionPath),
-            smooth: dataModel.get(smoothPath),
+      const values = scenes
+        ? readStoryboardValues({
+            sceneId: dataModel.get(sceneIdPath),
+            comment: dataModel.get(sceneCommentPath),
           })
-        : {
-            choice: String(dataModel.get(choicePath) ?? ""),
-            comment: String(dataModel.get(commentPath) ?? ""),
-            color: dataModel.get<string | undefined>(colorPath),
-            asset: dataModel.get<string | undefined>(assetPath),
-          };
+        : motion
+          ? readAnimationValues({
+              duration: dataModel.get(durationPath),
+              direction: dataModel.get(directionPath),
+              smooth: dataModel.get(smoothPath),
+            })
+          : {
+              choice: String(dataModel.get(choicePath) ?? ""),
+              comment: String(dataModel.get(commentPath) ?? ""),
+              color: dataModel.get<string | undefined>(colorPath),
+              asset: dataModel.get<string | undefined>(assetPath),
+            };
       if (!values) return;
-      draft.current = values;
-      if (draftKey) saveCardDraft(draftKey, { values });
+      draft.current = {
+        values,
+        sceneRemarks: scenes ? dataModel.get<Record<string, string>>(sceneRemarksPath) : undefined,
+      };
+      if (draftKey) saveCardDraft(draftKey, draft.current);
     };
-    const fields = motion
-      ? [durationPath, directionPath, smoothPath]
-      : [choicePath, commentPath, colorPath, assetPath];
+    const fields = scenes
+      ? [sceneIdPath, sceneCommentPath, sceneRemarksPath]
+      : motion
+        ? [durationPath, directionPath, smoothPath]
+        : [choicePath, commentPath, colorPath, assetPath];
     const subscriptions = fields.map((path) => dataModel.subscribe(path, remember));
     return () => subscriptions.forEach((subscription) => subscription.unsubscribe());
-  }, [draftKey, motion, readOnly, surface]);
+  }, [draftKey, motion, readOnly, scenes, surface]);
 
   useEffect(() => {
     if (!readOnly) return;
-    if (draftKey && readCardDraft(draftKey).values) saveCardDraft(draftKey, { values: undefined });
+    if (draftKey && readCardDraft(draftKey).values)
+      saveCardDraft(draftKey, { values: undefined, sceneRemarks: undefined });
     if (surface && message.response) showResponse(surface, message.response);
     if (focusStatus.current) status.current?.focus({ preventScroll: true });
   }, [draftKey, message.response, readOnly, surface]);
@@ -199,16 +239,18 @@ export function InteractiveCard({
   useEffect(() => {
     if (!surface || disabled || readOnly || blocked) return;
     const subscription = surface.onAction.subscribe(async ({ name, context, userMessage }) => {
-      const values = motion
-        ? readAnimationValues(context)
-        : typeof context.choice === "string" && typeof context.comment === "string"
-          ? {
-              choice: context.choice,
-              comment: context.comment,
-              ...(typeof context.color === "string" && context.color && { color: context.color }),
-              ...(typeof context.asset === "string" && context.asset && { asset: context.asset }),
-            }
-          : undefined;
+      const values = scenes
+        ? readStoryboardValues(context)
+        : motion
+          ? readAnimationValues(context)
+          : typeof context.choice === "string" && typeof context.comment === "string"
+            ? {
+                choice: context.choice,
+                comment: context.comment,
+                ...(typeof context.color === "string" && context.color && { color: context.color }),
+                ...(typeof context.asset === "string" && context.asset && { asset: context.asset }),
+              }
+            : undefined;
       if (pending.current || !values) return;
       pending.current = true;
       focusStatus.current = true;
@@ -232,7 +274,7 @@ export function InteractiveCard({
       }
     });
     return () => subscription.unsubscribe();
-  }, [blocked, disabled, id, libraryFolder, motion, onReply, readOnly, surface]);
+  }, [blocked, disabled, id, libraryFolder, motion, onReply, readOnly, scenes, surface]);
 
   async function cancelDelivery(deliveryId: string) {
     if (pending.current || !onCancel) return;
@@ -364,6 +406,10 @@ export function InteractiveCard({
                 rich,
                 labels,
                 motion,
+                scenes,
+                project,
+                openScenePreview,
+                onOpenScenePreview: setOpenScenePreview,
                 variantName,
                 chatPath,
                 resources,

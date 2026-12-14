@@ -27,6 +27,8 @@ export const send = z.object({
     })
     .optional(),
 });
+import { maxSceneCommentLength, maxSceneIdLength } from "@bestgen/interactive-chat/storyboard";
+
 const choiceValues = z
   .strictObject({
     choice: z.string().regex(/^[A-Za-z0-9_-]{0,80}$/),
@@ -42,7 +44,13 @@ const animationValues = z
     smooth: z.boolean(),
   })
   .openapi("InteractiveAnimationValues");
-const interactiveValues = z.union([choiceValues, animationValues]);
+const storyboardValues = z
+  .strictObject({
+    sceneId: z.string().min(1).max(maxSceneIdLength),
+    comment: z.string().max(maxSceneCommentLength),
+  })
+  .openapi("InteractiveStoryboardValues");
+const interactiveValues = z.union([choiceValues, animationValues, storyboardValues]);
 export const interactiveAnswer = z.strictObject({
   messageId: z.uuid(),
   action: z.string().min(1).max(100),
@@ -74,6 +82,9 @@ const interactiveMessage = z
     response: interactiveValues.optional(),
     responseAction: z.string().optional(),
     responseAssetLabel: z.string().optional(),
+    scenes: z
+      .array(z.object({ id: z.string(), name: z.string(), position: z.number().int().positive() }))
+      .optional(),
     snapshots: z
       .record(
         z.string(),

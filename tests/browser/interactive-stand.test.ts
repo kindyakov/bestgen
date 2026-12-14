@@ -59,6 +59,27 @@ test.skipIf(!process.env.BESTGEN_TEST_STUDIO_URL || !process.env.BESTGEN_TEST_BR
       await page.waitForSelector('input[type="range"][aria-label="Сравнение титров"]', {
         timeout: 3000,
       });
+      for (const component of ["Tabs", "ScenePreview", "Video", "TextField", "Icon", "Progress"]) {
+        await page.select("select", component);
+        await page.waitForSelector('button[data-stand-example="Замечание к сцене"]', {
+          timeout: 3000,
+        });
+      }
+      await page.click('button[data-stand-example="Замечание к сцене"]');
+      const storyboard = '[data-surface-id="storyboard"]';
+      await page.waitForSelector(`${storyboard} [aria-valuenow="67"]`);
+      await page.waitForFunction(
+        (selector) =>
+          (document.querySelector<HTMLVideoElement>(selector + " video")?.readyState ?? 0) >= 1,
+        {},
+        storyboard,
+      );
+      await page.click(`${storyboard} [aria-label="Открыть превью 1. Заставка"]`);
+      await page.waitForFunction(
+        (selector) => document.querySelector(selector)?.textContent?.includes("Первый кадр"),
+        {},
+        storyboard,
+      );
       const editor = await page.$(
         'textarea[aria-label="\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 A2UI"]',
       );
