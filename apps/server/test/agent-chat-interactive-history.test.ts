@@ -43,6 +43,56 @@ test("a restored card delivers its choice and the original question to a replace
   }
 }, 25_000);
 
+test("a replacement session can update the continued card, while other cards stay scoped to their session", async () => {
+  const fixture = await chatFixture();
+  try {
+    const intermediate = interactiveCard
+      .replace("Button(label=", "Button(final=false, label=")
+      .replace("Text(text=", 'Text(id="heading", text=');
+    await fixture.send("Предложи варианты", async ({ workspace, prompt }) => {
+      for (const id of ["concepts", "captions"]) {
+        const published = await publishCard(
+          workspace,
+          prompt,
+          intermediate.replace('"concepts"', `"${id}"`),
+        );
+        assert.equal(published.status, 0, published.output);
+      }
+    });
+    const saved = await fixture.waitForIdle();
+    const [target, other] = saved.messages.filter((entry) => "role" in entry && entry.interactive);
+    assert.ok(target && other);
+    fixture.loseSession();
+    await fixture.restart();
+    fixture.onNextTurn(async ({ workspace, prompt }) => {
+      const updated = `<a2ui>
+surface("concepts", update=true)
+heading = Text(text="Выберите новое оформление", variant="heading")
+</a2ui>`;
+      const allowed = await publishCard(workspace, prompt, updated);
+      assert.equal(allowed.status, 0, allowed.output);
+      const refused = await publishCard(
+        workspace,
+        prompt,
+        updated.replace('"concepts"', '"captions"'),
+      );
+      expect(refused.status).not.toBe(0);
+    });
+    await fixture.request(`/projects/${fixture.projectId}/chat/codex/interactive`, {
+      messageId: target.id,
+      action: "submit",
+      values: { choice: "ink", comment: "Нужны ещё варианты." },
+    });
+    const updated = await fixture.waitForIdle();
+    expect(JSON.stringify(updated.messages.find(({ id }) => id === target.id))).toContain(
+      "Выберите новое оформление",
+    );
+    expect(updated.messages.find(({ id }) => id === other.id)).toEqual(other);
+  } finally {
+    await fixture.close();
+  }
+}, 25_000);
+
 test("the agent can close only the named card and it stays visible after restart", async () => {
   const fixture = await chatFixture();
   try {

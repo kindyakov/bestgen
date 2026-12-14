@@ -121,6 +121,7 @@ export function animationForm(nodes: ReturnType<typeof surfaceComponents>) {
   }
 
   return {
+    scene,
     validate,
     replyText(instruction: string, input: unknown) {
       const { values, option } = validate(input);

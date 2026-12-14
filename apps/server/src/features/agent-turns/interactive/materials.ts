@@ -82,6 +82,12 @@ export async function resolveInteractiveMaterial(folder: string, value: string, 
   };
 }
 
+export function interactiveReplyMaterial(folder: string, request: InteractiveRequest) {
+  return "asset" in request.values && request.values.asset
+    ? resolveInteractiveMaterial(folder, request.values.asset, request.libraryFolder)
+    : undefined;
+}
+
 export async function libraryMaterialCopy(
   folder: string,
   material: Awaited<ReturnType<typeof resolveInteractiveMaterial>>,
@@ -93,3 +99,4 @@ export async function libraryMaterialCopy(
     after: material.bytes.toString("base64"),
   };
 }
+import type { InteractiveRequest } from "@bestgen/interactive-chat/message";

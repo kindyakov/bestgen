@@ -1,6 +1,10 @@
 import { useSignalValue } from "@a2ui/react";
 import type { ComponentContext } from "@a2ui/web_core";
-import { applyStyleAction, components } from "@bestgen/interactive-chat/catalog";
+import {
+  applyStyleAction,
+  components,
+  type SurfaceAppearance,
+} from "@bestgen/interactive-chat/catalog";
 import { storyboardReplyText, storyboardSceneLabel } from "@bestgen/interactive-chat/storyboard";
 import { choiceReplyText } from "@bestgen/interactive-chat/message";
 import { voiceReplyText } from "@bestgen/interactive-chat/voice";
@@ -10,6 +14,7 @@ import { ActionButton } from "@/shared/ui/action-button";
 import { useStoryboardValues } from "./render-storyboard-catalog";
 import { useAnimationValues } from "./animation-components";
 import { SurfaceInteraction, useChoiceValues } from "./surface-interaction";
+import { buttonStyle } from "./surface-appearance";
 
 const icons = { send: Send, check: Check, "arrow-right": ArrowRight };
 
@@ -18,11 +23,13 @@ export function ReplyButton({
   final,
   context,
   icon,
+  appearance,
 }: {
   label: string;
   final?: boolean;
   context: ComponentContext;
   icon?: keyof typeof icons;
+  appearance: SurfaceAppearance;
 }) {
   const {
     disabled,
@@ -98,6 +105,7 @@ export function ReplyButton({
         <ActionButton
           className="w-fit max-w-full wrap-anywhere whitespace-normal"
           intent="primary"
+          style={buttonStyle(appearance)}
           aria-label={icon ? buttonLabel : undefined}
           title={icon ? buttonLabel : undefined}
           aria-describedby={previewId}

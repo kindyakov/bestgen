@@ -32,21 +32,24 @@ export async function captureInteractiveMedia(
   folder: string,
   directory: string,
   messages: InteractiveMessage["messages"],
+  addressedComponents: ReadonlySet<string>,
   previous?: InteractiveMessage["snapshots"],
 ) {
-  const sources = new Map<string, { kind: "image" | "html"; file: string }>();
-  function add(kind: "image" | "html", value: unknown) {
+  const sources = new Map<string, { kind: "image" | "html"; file: string; refresh: boolean }>();
+  function add(kind: "image" | "html", value: unknown, refresh: boolean) {
     if (typeof value !== "string") throw new Error("Укажи относительный путь к файлу макета.");
     if (!safeMediaPath(value)) throw new Error("Файл макета должен находиться внутри варианта.");
-    sources.set(interactiveMediaKey(kind, value), { kind, file: value });
+    const key = interactiveMediaKey(kind, value);
+    sources.set(key, { kind, file: value, refresh: refresh || Boolean(sources.get(key)?.refresh) });
   }
   const nodes = surfaceComponents(messages);
   for (const node of nodes) {
-    if (node.component === "Image") add("image", node.src);
-    if (node.component === "HtmlPreview") add("html", node.src);
+    const refresh = addressedComponents.has(node.id);
+    if (node.component === "Image") add("image", node.src, refresh);
+    if (node.component === "HtmlPreview") add("html", node.src, refresh);
     if (node.component === "BeforeAfter") {
-      add("image", node.before);
-      add("image", node.after);
+      add("image", node.before, refresh);
+      add("image", node.after, refresh);
     }
   }
   const voiceSamples = voiceSamplesIn(nodes);
@@ -57,9 +60,9 @@ export async function captureInteractiveMedia(
     voiceSamples,
     previous,
   );
-  for (const [key, { file, kind }] of sources) {
+  for (const [key, { file, kind, refresh }] of sources) {
     const captured = previous?.[key];
-    if (captured && "mediaId" in captured) {
+    if (captured && !refresh) {
       result[key] = captured;
       continue;
     }

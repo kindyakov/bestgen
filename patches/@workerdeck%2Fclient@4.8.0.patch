@@ -1,9 +1,10 @@
 diff --git a/build/index.mjs b/build/index.mjs
 --- a/build/index.mjs
 +++ b/build/index.mjs
-@@ -69,6 +69,15 @@
+@@ -69,6 +69,16 @@
  			clientId
  		}, clientId);
++		return clientId;
  	}
 +	compactContext(generation, expectedSdkSessionId) {
 +		if (this.#ws?.readyState !== 1 || !this.#attachedHere) throw new Error("session socket is not attached");
@@ -17,7 +18,7 @@ diff --git a/build/index.mjs b/build/index.mjs
  	approve(requestId, updatedInput) {
  		this.#sendFrame({
  			type: "permission_decision",
-@@ -259,6 +268,10 @@
+@@ -259,6 +269,10 @@
  				}
  				this.#flushOutbox(ws);
  				this.#events.emit("attached", frame);
@@ -28,10 +29,17 @@ diff --git a/build/index.mjs b/build/index.mjs
  			} else if (frame.type === "event") {
  				if (frame.event.seq <= this.#lastSeq) return;
  				this.#lastSeq = frame.event.seq;
+@@ -295,4 +309,6 @@
+ 						...frame.uncertain ? { uncertain: true } : {}
+ 					});
++				} else if (payload !== void 0) {
++					this.#events.emit("promptAccepted", frame.clientId);
+ 				}
+ 			} else if (frame.type === "protocol_error") this.#events.emit("protocolError", frame.message);
 diff --git a/build/index.d.mts b/build/index.d.mts
 --- a/build/index.d.mts
 +++ b/build/index.d.mts
-@@ -8,7 +8,9 @@
+@@ -8,7 +8,10 @@
    conversation?: number;
  };
  type SessionHandleEvents = {
@@ -39,13 +47,15 @@ diff --git a/build/index.d.mts b/build/index.d.mts
 +  attached: AttachedFrame & { compactContext?: true; steerOnly?: true };
 +  contextCompactionAccepted: void;
 +  steerResult: { id: string; outcome: "delivered" | "unavailable" | "unknown" };
++  promptAccepted: string;
    event: SessionEvent;
    protocolError: string;
    connectionChange: boolean;
-@@ -48,6 +50,8 @@
+@@ -48,6 +51,8 @@
    get everConnected(): boolean;
    on<K extends keyof SessionHandleEvents>(kind: K, listener: Listener<SessionHandleEvents[K]>): () => void;
-   send(text: string, attachmentIds?: string[]): void;
+-  send(text: string, attachmentIds?: string[]): void;
++  send(text: string, attachmentIds?: string[]): string;
 +  compactContext(generation: number, expectedSdkSessionId: string): void;
 +  steerOnly(generation: number, id: string, text: string): boolean;
    approve(requestId: string, updatedInput?: Record<string, unknown>): void;

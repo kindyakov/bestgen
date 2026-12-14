@@ -12,9 +12,27 @@ export { applyStyleAction, assetPath, colorPath, hexColor, hexPattern } from "./
 export const choicePath = "/choice";
 export const commentPath = "/comment";
 export const maxCommentLength = 2000;
+// Includes every permitted review item, its ID and the full instruction.
+export const maxInteractiveReplyLength = 20_000;
+
+const appearanceScale = z.enum(["small", "medium", "large"]);
+const surfaceAppearance = z.object({
+  color: z
+    .string()
+    .regex(/^(?:panel|raised|accent|#[0-9a-fA-F]{6})$/)
+    .optional()
+    .describe(
+      "Studio theme color (panel, raised, accent) or a six-digit HEX color. Studio picks a readable text color.",
+    ),
+  size: appearanceScale.optional().describe("Size of the button or maximum width of the card."),
+  padding: appearanceScale.optional().describe("Space inside the button or card."),
+  radius: z.enum(["none", "small", "medium", "large"]).optional().describe("Corner radius."),
+});
+export type SurfaceAppearance = z.infer<typeof surfaceAppearance>;
 
 const buttonSchema = z
   .object({
+    ...surfaceAppearance.shape,
     label,
     final: z.boolean().optional().describe("False leaves the card active for another reply."),
     action: z
@@ -64,7 +82,7 @@ export const components = {
   },
   Card: {
     name: "Card",
-    schema: z.object({ child: componentId() }).strict(),
+    schema: surfaceAppearance.extend({ child: componentId() }).strict(),
   },
   Text: {
     name: "Text",

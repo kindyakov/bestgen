@@ -1,5 +1,9 @@
 import { motionDirections } from "@bestgen/interactive-chat/animation";
-import { hexPattern, maxCommentLength } from "@bestgen/interactive-chat/catalog";
+import {
+  hexPattern,
+  maxCommentLength,
+  maxInteractiveReplyLength,
+} from "@bestgen/interactive-chat/catalog";
 import { z, type OpenAPIHono } from "@hono/zod-openapi";
 import { chatFileLimit } from "@bestgen/workerdeck/attachments";
 import { binary, jsonBody, jsonResponse, problem } from "../../../infrastructure/openapi";
@@ -61,7 +65,7 @@ export const interactiveAnswer = z.strictObject({
   action: z.string().min(1).max(100),
   values: interactiveValues,
   libraryFolder: z.string().min(1).max(2048).optional(),
-  shownText: z.string().max(8000).optional(),
+  shownText: z.string().max(maxInteractiveReplyLength).optional(),
   submissionId: z.uuid().optional(),
 });
 export const cancelInteractiveAnswer = z.strictObject({

@@ -28,6 +28,10 @@ const capabilities = { "1.0": { supportedCatalogIds: [catalog.id] } };
 type SurfaceContent = Pick<InteractiveMessage, "surfaceId" | "messages">;
 
 export function compileSurface(source: string, existing: SurfaceContent[] = []): SurfaceContent {
+  return compileSurfaceUpdate(source, existing).surface;
+}
+
+export function compileSurfaceUpdate(source: string, existing: SurfaceContent[]) {
   const processor = generator.createProcessor(capabilities, expressFormat);
   const state = processor.createState();
   for (const surface of existing) state.apply(surface.messages);
@@ -141,7 +145,18 @@ export function compileSurface(source: string, existing: SurfaceContent[] = []):
       ],
     };
     validatePayload([catalog], result.messages);
-    return result;
+    return {
+      surface: result,
+      addressedComponents: new Set(
+        messages.flatMap((message) => {
+          if ("createSurface" in message)
+            return message.createSurface.components?.map(({ id }) => id) ?? [];
+          if ("updateComponents" in message)
+            return message.updateComponents.components.map(({ id }) => id);
+          return [];
+        }),
+      ),
+    };
   } finally {
     renderer.dispose();
   }

@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type {
   CancelInteractiveRequest,
-  InteractiveDelivery,
   InteractiveRequest,
   InteractiveSession,
 } from "@bestgen/interactive-chat/message";
 import type { ChatState } from "@bestgen/workerdeck/chat";
 import type { SteerOutcome } from "@bestgen/workerdeck/steer";
-import { trackAppendedMessages, trackChangedMessages } from "../history/chat-history";
+import { errorKind, logger } from "@bestgen/logging";
+import type { SaveChatMessages } from "../history/chat-storage";
 import { prepareInteractiveReply } from "./reply";
+import { replyReceipt, withInteractiveDelivery } from "./reply-receipt";
 
 type PendingReply = {
   id: string;
@@ -18,19 +19,12 @@ type PendingReply = {
 type LiveTurn = {
   id: string;
   session: InteractiveSession;
-  steer: (id: string, text: string) => Promise<SteerOutcome>;
+  steer?: (id: string, text: string) => Promise<SteerOutcome>;
 };
 const queues = new WeakMap<ChatState, PendingReply[]>();
 const canceled = new WeakMap<ChatState, Set<string>>();
 const liveTurns = new WeakMap<ChatState, LiveTurn>();
-
-function showDelivery(chat: ChatState, messageId: string, delivery?: InteractiveDelivery) {
-  const index = chat.messages.findIndex(({ id }) => id === messageId);
-  const message = chat.messages[index];
-  if (!message || !("role" in message) || !message.interactive) return;
-  chat.messages[index] = { ...message, interactive: { ...message.interactive, delivery } };
-  trackChangedMessages(chat, [index]);
-}
+const log = logger("interactive-delivery");
 
 function remove(chat: ChatState, pending: PendingReply) {
   const queue = queues.get(chat);
@@ -38,9 +32,10 @@ function remove(chat: ChatState, pending: PendingReply) {
   if (index >= 0) queue?.splice(index, 1);
 }
 
-export function enqueueInteractiveReply(
+export async function enqueueInteractiveReply(
   chat: ChatState,
   request: InteractiveRequest,
+  save: SaveChatMessages,
   asset?: Parameters<typeof prepareInteractiveReply>[2],
 ) {
   if (
@@ -51,6 +46,8 @@ export function enqueueInteractiveReply(
   )
     throw new Error("Это поручение уже обработано.");
   const reply = prepareInteractiveReply(chat, request, asset);
+  if (queues.get(chat)?.some((pending) => pending.request.messageId === request.messageId))
+    throw new Error("Поручение для этой карточки уже принято.");
   const turn = liveTurns.get(chat);
   if (
     turn &&
@@ -66,50 +63,55 @@ export function enqueueInteractiveReply(
   const queue = queues.get(chat) ?? [];
   queue.push(pending);
   queues.set(chat, queue);
-  const base = { id: pending.id, text: reply.text };
-  showDelivery(chat, request.messageId, { ...base, status: "queued" });
-  if (!turn || queue.length > 1) return;
-  showDelivery(chat, request.messageId, { ...base, status: "sending" });
+  const receipt = replyReceipt(save, reply, pending.id);
+  const queued = Promise.withResolvers<void>();
+  const steer = queue.length === 1 ? turn?.steer : undefined;
   pending.attempt = (async () => {
-    const outcome = await turn.steer(pending.id, reply.agentText);
+    try {
+      await receipt.show("queued");
+    } catch (error) {
+      remove(chat, pending);
+      queued.reject(error);
+      return;
+    }
+    if (!turn || !steer || liveTurns.get(chat) !== turn) {
+      queued.resolve();
+      return;
+    }
+    try {
+      await receipt.show("sending");
+    } catch (error) {
+      queued.resolve();
+      log.warn({ errorType: errorKind(error) }, "steer.intent_failed");
+      return;
+    }
+    queued.resolve();
+    if (liveTurns.get(chat) !== turn) {
+      await receipt.show("queued");
+      return;
+    }
+    const outcome = await steer(pending.id, reply.agentText);
     if (outcome === "unavailable") {
-      showDelivery(chat, request.messageId, { ...base, status: "queued" });
+      await receipt.show("queued").catch((error: unknown) => {
+        remove(chat, pending);
+        throw error;
+      });
       return;
     }
-    remove(chat, pending);
-    if (outcome === "unknown") {
-      showDelivery(chat, request.messageId, { ...base, status: "unknown" });
-      return;
+    try {
+      if (outcome === "unknown") await receipt.show("unknown");
+      else await receipt.accept(turn.id, turn.session);
+    } finally {
+      remove(chat, pending);
     }
-    const index = chat.messages.findIndex(({ id }) => id === request.messageId);
-    const current = chat.messages[index];
-    const response = reply.entry?.interactive;
-    if (current && "role" in current && current.interactive) {
-      chat.messages[index] = {
-        ...current,
-        interactive: {
-          ...current.interactive,
-          delivery: undefined,
-          ...(response?.response && {
-            response: response.response,
-            responseAssetLabel: response.responseAssetLabel,
-          }),
-        },
-      };
-      trackChangedMessages(chat, [index]);
-    }
-    const previousLength = chat.messages.length;
-    chat.messages.push({
-      id: pending.id,
-      role: "author",
-      turn: turn.id,
-      text: reply.text,
-      createdAt: Date.now(),
+  })()
+    .catch((error: unknown) => {
+      log.warn({ errorType: errorKind(error) }, "steer.outcome_failed");
+    })
+    .finally(() => {
+      pending.attempt = undefined;
     });
-    trackAppendedMessages(chat, previousLength);
-  })().finally(() => {
-    pending.attempt = undefined;
-  });
+  await queued.promise;
 }
 
 export function startInteractiveSteering(chat: ChatState, turn: LiveTurn) {
@@ -121,7 +123,11 @@ export async function finishInteractiveSteering(chat: ChatState) {
   await Promise.all((queues.get(chat) ?? []).map(({ attempt }) => attempt));
 }
 
-export function cancelInteractiveReply(chat: ChatState, request: CancelInteractiveRequest) {
+export async function cancelInteractiveReply(
+  chat: ChatState,
+  request: CancelInteractiveRequest,
+  save: SaveChatMessages,
+) {
   const pending = queues
     .get(chat)
     ?.find(
@@ -129,11 +135,21 @@ export function cancelInteractiveReply(chat: ChatState, request: CancelInteracti
         id === request.deliveryId && original.messageId === request.messageId,
     );
   if (!pending || pending.attempt) throw new Error("Поручение уже вышло из очереди.");
+  const clear = save((messages) => {
+    const index = messages.findIndex(({ id }) => id === request.messageId);
+    const entry = messages[index];
+    if (!entry || !("role" in entry) || entry.interactive?.delivery?.id !== pending.id)
+      throw new Error("Поручение уже вышло из очереди.");
+    return { replace: { index, entry: withInteractiveDelivery(entry, undefined) } };
+  });
+  pending.attempt = clear;
+  await clear.finally(() => {
+    pending.attempt = undefined;
+  });
   remove(chat, pending);
   const ids = canceled.get(chat) ?? new Set<string>();
   ids.add(pending.id);
   canceled.set(chat, ids);
-  showDelivery(chat, request.messageId);
 }
 
 export function hasCanceledInteractiveReply(chat: ChatState, id: string) {
@@ -142,6 +158,7 @@ export function hasCanceledInteractiveReply(chat: ChatState, id: string) {
 
 export async function deliverNextInteractiveReply(
   chat: ChatState,
+  save: SaveChatMessages,
   send: (request: InteractiveRequest, deliveryId: string) => Promise<unknown>,
 ) {
   if (chat.running) return;
@@ -152,15 +169,21 @@ export async function deliverNextInteractiveReply(
     try {
       await send(request, id);
     } catch (error) {
-      showDelivery(chat, request.messageId, {
-        id,
-        status: "failed",
-        text: error instanceof Error ? error.message : "Не удалось отправить поручение из очереди.",
+      await save((messages) => {
+        const index = messages.findIndex((entry) => entry.id === request.messageId);
+        const entry = messages[index];
+        if (!entry || !("role" in entry) || entry.interactive?.delivery?.id !== id) return;
+        const text =
+          error instanceof Error ? error.message : "Не удалось отправить поручение из очереди.";
+        return {
+          replace: { index, entry: withInteractiveDelivery(entry, { id, status: "failed", text }) },
+        };
       });
     } finally {
       remove(chat, pending);
     }
   })();
   await pending.attempt;
-  if (!chat.running && queues.get(chat)?.length) await deliverNextInteractiveReply(chat, send);
+  if (!chat.running && queues.get(chat)?.length)
+    await deliverNextInteractiveReply(chat, save, send);
 }

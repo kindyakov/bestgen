@@ -10,7 +10,44 @@ diff --git a/build/index.mjs b/build/index.mjs
  		...shellPermitted(ctx.shells, runner, access.operator) ? { shell: true } : {},
  		...ctx.pricingOverrides ? { pricingOverrides: ctx.pricingOverrides } : {}
  	});
-@@ -6318,6 +6320,22 @@
+@@ -6181,6 +6183,15 @@
+ 				message: error instanceof Error ? error.message : "command failed"
+ 			});
+ 		};
++		if (frame?.type === "steer_only") {
++			if (typeof frame.id !== "string" || !frame.id || frame.id.length > CLIENT_ID_MAX) return;
++			const valid = frame.generation === conversation && typeof frame.text === "string" && frame.text.length > 0 && frame.text.length <= 20000;
++			const outcome = valid
++				? handleCommand(ctx, frame, bound).catch((error) => error instanceof NotDelivered ? "unavailable" : "unknown")
++				: Promise.resolve("unavailable");
++			void outcome.then((outcome) => send({ type: "steer_result", id: frame.id, outcome }));
++			return;
++		}
+ 		const clientId = frame?.type === "user_message" && typeof frame.clientId === "string" && frame.clientId.length <= CLIENT_ID_MAX ? frame.clientId : void 0;
+ 		const refused = tokenRefusal(ctx, frame, bound);
+ 		if (refused) {
+@@ -6207,16 +6218,16 @@
+ 				await clearWithAck(ctx, frame, bound, key, clientId, clears, report);
+ 				return;
+ 			}
+-			let unrun = false;
++			let failure;
+ 			await ctx.promptAcks.run(key, clientId, () => handleCommand(ctx, frame, bound)).catch((error) => {
+-				unrun = error instanceof NotDelivered;
+-				if (unrun) ctx.promptAcks.record(key, clientId, "notDelivered");
++				failure = error instanceof NotDelivered ? "notDelivered" : "uncertain";
++				if (failure === "notDelivered") ctx.promptAcks.record(key, clientId, "notDelivered");
+ 				report(error);
+ 			});
+ 			send({
+ 				type: "ack",
+ 				clientId,
+-				...unrun ? { notDelivered: true } : {}
++				...failure ? { [failure]: true } : {}
+ 			});
+ 		});
+ 	});
+@@ -6318,6 +6329,19 @@
  		return;
  	}
  	switch (frame.type) {
@@ -24,11 +61,8 @@ diff --git a/build/index.mjs b/build/index.mjs
 +			return;
 +		}
 +		case "steer_only": {
-+			if (typeof frame.id !== "string" || frame.id.length > CLIENT_ID_MAX || typeof frame.text !== "string" || frame.text.length > 5000) throw new NotDelivered("Invalid steer request");
 +			const locked = refuseJobInput(runner.info(), ctx.options.disableBypassPermissions);
-+			const outcome = !locked && typeof runner.trySteer === "function" ? await runner.trySteer(frame.text) : "unavailable";
-+			client.send({ type: "steer_result", id: frame.id, outcome });
-+			return;
++			return !locked && typeof runner.trySteer === "function" ? runner.trySteer(frame.text) : "unavailable";
 +		}
  		case "user_message": {
  			const locked = refuseJobInput(runner.info(), ctx.options.disableBypassPermissions);

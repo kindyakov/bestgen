@@ -3,6 +3,7 @@ import {
   applyStyleAction,
   components,
   interactiveButtons,
+  maxInteractiveReplyLength,
 } from "@bestgen/interactive-chat/catalog";
 import { reviewForm } from "@bestgen/interactive-chat/review";
 import {
@@ -68,6 +69,11 @@ export function prepareInteractiveReply(
               interactive.snapshots,
             );
   if (!text) throw new Error("Карточка анимации недоступна.");
+  if (
+    text.length + interactive.surfaceId.length + "\n\nКарточка A2UI: ".length >
+    maxInteractiveReplyLength
+  )
+    throw new Error("Поручение для Codex слишком длинное.");
   if (request.shownText !== undefined && request.shownText !== text)
     throw new Error("Поручение изменилось. Проверьте текст карточки перед отправкой.");
 
@@ -85,6 +91,7 @@ export function prepareInteractiveReply(
       : undefined;
   return {
     entry,
+    original,
     index,
     session: interactive.session,
     text,

@@ -1,10 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ChatState } from "@bestgen/workerdeck/chat";
+import type { ChatMessage, ChatState } from "@bestgen/workerdeck/chat";
 import { stateDirectory } from "@bestgen/workerdeck";
 import { writeProjectFile } from "../../projects/project-files";
 import { findExport } from "../../exports/export.service";
 import type { Engine } from "../session/chat-session";
+import { trackAppendedMessages, trackChangedMessages } from "./chat-history";
 
 type Compaction = { sessionId: string } | "unknown";
 // Keep receipts across state copies without publishing the request log in JSON responses.
@@ -52,9 +53,34 @@ type PendingWork = Pick<StoredChat, "pendingTurn" | "compaction">;
 const pendingWork = new Map<string, PendingWork>();
 const writes = new Map<string, Promise<void>>();
 
-export function checkpointChat(id: string, engine: Engine, chat: ChatWithReceipts) {
-  const pending = pendingWork.get(conversationDirectory(id, engine));
-  return persistChat(id, engine, chat, { ...pending, durable: true });
+type MessageChange = {
+  replace?: { index: number; entry: ChatMessage };
+  append?: ChatMessage;
+};
+export type SaveChatMessages = (
+  change: (messages: ChatState["messages"]) => MessageChange | undefined,
+) => Promise<void>;
+
+export function chatMessageWriter(id: string, engine: Engine, chat: ChatState): SaveChatMessages {
+  const directory = conversationDirectory(id, engine);
+  return (change) =>
+    queueChatWrite(directory, async () => {
+      const update = change(chat.messages);
+      if (!update) return;
+      const messages = chat.messages.slice();
+      if (update.replace) messages[update.replace.index] = update.replace.entry;
+      if (update.append) messages.push(update.append);
+      await writeChat(directory, { ...chat, messages }, pendingWork.get(directory), true);
+      if (update.replace) {
+        chat.messages[update.replace.index] = update.replace.entry;
+        trackChangedMessages(chat, [update.replace.index]);
+      }
+      if (update.append) {
+        const previousLength = chat.messages.length;
+        chat.messages.push(update.append);
+        trackAppendedMessages(chat, previousLength);
+      }
+    });
 }
 
 export function persistChat(
@@ -66,6 +92,17 @@ export function persistChat(
   const directory = conversationDirectory(id, engine);
   if (pendingTurn || compaction) pendingWork.set(directory, { pendingTurn, compaction });
   else pendingWork.delete(directory);
+  return queueChatWrite(directory, () =>
+    writeChat(directory, chat, { pendingTurn, compaction }, durable),
+  );
+}
+
+async function writeChat(
+  directory: string,
+  chat: ChatWithReceipts,
+  { pendingTurn, compaction }: PendingWork = {},
+  durable?: boolean,
+) {
   const { messages, undo, exportId, subagents } = chat;
   const value: StoredChat = {
     messages,
@@ -77,11 +114,13 @@ export function persistChat(
     failed: Boolean(chat.issue),
     compactionReceipts: chat[receipts],
   };
-  const serialized = JSON.stringify(value);
-  const write = async () => {
-    if (!(await writeProjectFile(directory, "messages.json", serialized, undefined, durable)))
-      throw new Error("История чата уже сохраняется.");
-  };
+  if (
+    !(await writeProjectFile(directory, "messages.json", JSON.stringify(value), undefined, durable))
+  )
+    throw new Error("История чата уже сохраняется.");
+}
+
+function queueChatWrite(directory: string, write: () => Promise<void>) {
   const pending = writes.get(directory);
   const current = (pending ? pending.then(write, write) : write()).finally(() => {
     if (writes.get(directory) === current) writes.delete(directory);

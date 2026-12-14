@@ -11,13 +11,16 @@ export async function prepareSession(
   workspace: string,
   chat: ChatState,
   options: { model?: string; reasoningEffort?: string | null; files?: File[] },
-  expectedSession?: InteractiveSession,
+  expectedSession?: InteractiveSession | null,
 ) {
   if (engine === "codex") await prepareCodexWorkspace(workspace);
   const client = await workerDeck();
   const sessions = await client.listSessions();
   const previous = agentSession(sessions, id, engine);
-  if (expectedSession && !sameInteractiveSession(previous, expectedSession))
+  if (
+    (expectedSession === null && previous) ||
+    (expectedSession && !sameInteractiveSession(previous, expectedSession))
+  )
     throw new Error("Контекст карточки изменился до отправки. Продолжите обсуждение текстом.");
   const settings =
     options.model || options.reasoningEffort || options.files?.length

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { InteractiveSession } from "@bestgen/interactive-chat/message";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { locateEditableScene } from "@bestgen/hyperframes/editing";
@@ -16,11 +15,11 @@ import { projectPath } from "../../projects/project-files";
 import { openProject, openSavedProject } from "../../projects/project.service";
 import { turnTranscript } from "./turn-transcript";
 import { trackAppendedMessages } from "../history/chat-history";
-import { conversationDirectory } from "../history/chat-storage";
+import { chatMessageWriter, conversationDirectory } from "../history/chat-storage";
 import { startAgentVoice } from "../narration/bridge";
 import { startAgentUi } from "../interactive/agent-ui";
-import { checkpointChat } from "../history/chat-storage";
 import { finishInteractiveSteering, startInteractiveSteering } from "../interactive/delivery";
+import type { InteractivePromptDelivery } from "../interactive/reply-receipt";
 import { startAgentMotion } from "../motion/agent-motion";
 import { applyCodexSettings } from "../session/codex-catalog";
 import { prepareSession } from "../session/prepare-session";
@@ -74,7 +73,7 @@ export async function runAgent(
   chat: Chat,
   text: string,
   options: SendOptions,
-  expectedSession?: InteractiveSession,
+  delivery?: InteractivePromptDelivery,
 ) {
   const workspace = agentWorkspace(id, engine);
   const operation = options.operation ?? (options.render ? "narrate-and-export" : "edit");
@@ -97,7 +96,9 @@ export async function runAgent(
   }
   await edit.prepareWorkspace();
   const { client, session, previous, chosenModel, model, reasoningEffort, attachmentIds } =
-    await prepareSession(id, engine, workspace, chat, options, expectedSession);
+    await prepareSession(id, engine, workspace, chat, options, delivery?.expectedSession);
+  const sessionIdentity = { sessionId: session.id, conversation: session.conversation ?? 1 };
+  const publicationReady = delivery && Promise.withResolvers<boolean>();
   const editIdentity = { engine, id: turn };
   const voice = voiceEnabled
     ? await startAgentVoice(workspace, turn, undefined, folder, {
@@ -117,13 +118,11 @@ export async function runAgent(
       ? await startAgentUi(
           workspace,
           turn,
-          {
-            sessionId: session.id,
-            conversation: session.conversation ?? 1,
-          },
+          sessionIdentity,
           chat,
           conversationDirectory(id, engine),
-          () => checkpointChat(id, engine, chat),
+          chatMessageWriter(id, engine, chat),
+          publicationReady?.promise,
         ).catch(async (error: unknown) => {
           await Promise.all([voice?.close(), motion?.close()]);
           throw error;
@@ -148,11 +147,18 @@ export async function runAgent(
     void finishInteractiveSteering(chat);
   };
 
+  let acceptance: Promise<void> | undefined;
   await new Promise<void>((resolve, reject) => {
     // A restored WorkerDeck runner can reuse sequence numbers from the previous process.
     const handle = client.attach(session.id, { afterSeq: 0, reconnect: true });
     const request = attachRequest(chat, handle, questions, stop);
     let sentAt: number | undefined;
+    let clientId: string | undefined;
+    let attaching = false;
+    let connected = false;
+    let deliveryProblem: string | undefined;
+    let acknowledgement: ReturnType<typeof setTimeout> | undefined;
+    let earlyResult: { error?: Error } | undefined;
     let completed = false;
     const timeout = setTimeout(() => {
       finish(
@@ -177,6 +183,7 @@ export async function runAgent(
       if (completed) return;
       completed = true;
       clearTimeout(timeout);
+      clearTimeout(acknowledgement);
       if (error) reject(error);
       else resolve();
     };
@@ -192,10 +199,33 @@ export async function runAgent(
       options,
       text,
     });
-    handle.on("protocolError", (message) => finish(new Error(message)));
-    handle.on("undeliveredPrompt", () =>
-      finish(new Error("WorkerDeck не подтвердил отправку сообщения.")),
-    );
+    handle.on("protocolError", (message) => {
+      if (delivery && clientId && !acceptance) {
+        deliveryProblem = message;
+        return;
+      }
+      finish(new Error(message));
+    });
+    handle.on("connectionChange", (state) => {
+      connected = state;
+    });
+    handle.on("promptAccepted", (acceptedId) => {
+      if (!delivery || clientId !== acceptedId || acceptance) return;
+      clearTimeout(acknowledgement);
+      acceptance = delivery.accept(sessionIdentity);
+      void acceptance.then(
+        () => publicationReady?.resolve(true),
+        () => publicationReady?.resolve(false),
+      );
+      void acceptance.catch((error: unknown) =>
+        finish(error instanceof Error ? error : new Error("Не удалось сохранить ответ автора.")),
+      );
+      if (earlyResult) finish(earlyResult.error);
+    });
+    handle.on("undeliveredPrompt", (result) => {
+      if (delivery && result.clientId === clientId && !result.uncertain) delivery.refused();
+      finish(new Error(deliveryProblem ?? "WorkerDeck не подтвердил отправку сообщения."));
+    });
     handle.on("event", (event) => {
       if (completed || sentAt === undefined || event.ts < sentAt) return;
       if (
@@ -243,39 +273,57 @@ export async function runAgent(
           finish(new Error("Запрос остановлен. Правки в проект не применены."));
           return;
         }
-        finish(
-          event.isError
-            ? new Error(
-                event.errors?.join("\n") || event.result || "Агент завершил запрос с ошибкой.",
-              )
-            : undefined,
-        );
+        const error = event.isError
+          ? new Error(
+              event.errors?.join("\n") || event.result || "Агент завершил запрос с ошибкой.",
+            )
+          : undefined;
+        if (delivery && !acceptance) earlyResult = { error };
+        else finish(error);
       }
     });
-    handle.on("attached", ({ session: attached, steerOnly }) => {
+    handle.on("attached", async ({ session: attached, steerOnly }) => {
       // A restored WorkerDeck session can open its socket before it accepts commands.
-      if (completed || sentAt !== undefined) return;
-      if (expectedSession && !sameInteractiveSession(attached, expectedSession)) {
+      if (completed || attaching || sentAt !== undefined) return;
+      if (delivery && !sameInteractiveSession(attached, sessionIdentity)) {
         finish(
           new Error("Контекст карточки изменился до отправки. Продолжите обсуждение текстом."),
         );
         return;
       }
-      if (engine === "codex" && previous) {
-        applyCodexSettings(handle, model, reasoningEffort);
+      attaching = true;
+      try {
+        await delivery?.start();
+        if (completed || request.interrupted || !connected) {
+          delivery?.refused();
+          finish(new Error("WorkerDeck отключился до отправки сообщения."));
+          return;
+        }
+        if (engine === "codex" && previous) {
+          applyCodexSettings(handle, model, reasoningEffort);
+        }
+        sentAt = Date.now();
+        timeout.refresh();
+        clientId = handle.send(prompt, attachmentIds);
+        if (delivery)
+          acknowledgement = setTimeout(
+            () =>
+              finish(new Error(deliveryProblem ?? "WorkerDeck не подтвердил отправку сообщения.")),
+            5000,
+          );
+        if (engine === "codex") {
+          startInteractiveSteering(chat, {
+            id: turn,
+            session: sessionIdentity,
+            steer: steerOnly
+              ? (id, text) => steerCodex(handle, sessionIdentity.conversation, id, text)
+              : undefined,
+          });
+        }
+        chat.canInterrupt = true;
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error("Не удалось отправить поручение."));
       }
-      sentAt = Date.now();
-      timeout.refresh();
-      handle.send(prompt, attachmentIds);
-      if (engine === "codex" && steerOnly) {
-        const session = { sessionId: attached.id, conversation: attached.conversation ?? 1 };
-        startInteractiveSteering(chat, {
-          id: turn,
-          session,
-          steer: (id, text) => steerCodex(handle, session.conversation, id, text),
-        });
-      }
-      chat.canInterrupt = true;
     });
   }).finally(async () => {
     transcript.finish();
@@ -285,7 +333,8 @@ export async function runAgent(
       questions.pending.clear();
       updateQuestion(chat, questions);
     }
-    await Promise.all([voice?.close(), motion?.close(), ui?.close()]);
+    if (!acceptance) publicationReady?.resolve(false);
+    await Promise.all([acceptance, voice?.close(), motion?.close(), ui?.close()]);
   });
 
   publication.signal.throwIfAborted();

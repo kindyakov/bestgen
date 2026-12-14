@@ -4,8 +4,46 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { surfaceComponents } from "@bestgen/interactive-chat/message";
 import { compileSurface } from "../src/features/agent-turns/interactive/compile-surface";
+import { uiAuthoringHelp } from "../src/features/agent-turns/interactive/authoring-help";
 import { chatFixture } from "./agent-chat-fixture";
 import { animationComposition } from "./interactive-card-fixture";
+import { interactiveCard } from "./interactive-card-fixture";
+
+test("the compiler and generated help expose Button and Card appearance", () => {
+  const source = interactiveCard
+    .replace(
+      "Card(child=",
+      'Card(color="#123456", size="small", padding="large", radius="none", child=',
+    )
+    .replace(
+      "Button(label=",
+      'Button(color="accent", size="large", padding="small", radius="large", label=',
+    );
+  const nodes = surfaceComponents(compileSurface(source).messages);
+  expect(nodes).toContainEqual(
+    expect.objectContaining({
+      component: "Card",
+      color: "#123456",
+      size: "small",
+      padding: "large",
+      radius: "none",
+    }),
+  );
+  expect(nodes).toContainEqual(
+    expect.objectContaining({
+      component: "Button",
+      color: "accent",
+      size: "large",
+      padding: "small",
+      radius: "large",
+    }),
+  );
+  expect(() => compileSurface(source.replace("#123456", "url(example.org)"))).toThrow();
+  for (const component of ["Button", "Card"]) {
+    const help = uiAuthoringHelp(JSON.stringify(["--catalog", component]));
+    for (const field of ["color", "size", "padding", "radius"]) expect(help).toContain(field);
+  }
+});
 
 test("Express macros render catalog components and preserve literal text and answer bindings", () => {
   const title = 'Тест с "кавычками", </a2ui> и ChoiceFields(';

@@ -48,8 +48,11 @@ export async function chatFixture(
   const questions = new Map<string, (answer: unknown) => void>();
   let canClearContext = true;
   let canCompactContext = true;
+  let canSteer = true;
+  let attachedConversation: number | undefined;
   let sessionsAvailable = true;
   let clearRefusal: string | undefined;
+  let refusePrompt = false;
   let steer: ((text: string) => Promise<"delivered" | "unavailable" | "unknown">) | undefined;
   let action: TurnAction | undefined;
   let finalUsage: ChatState["contextUsage"];
@@ -121,9 +124,12 @@ export async function chatFixture(
         socket.send(
           JSON.stringify({
             type: "attached",
-            session: socket.data.session,
+            session: {
+              ...socket.data.session,
+              conversation: attachedConversation ?? socket.data.session.conversation,
+            },
             compactContext: canCompactContext,
-            steerOnly: true,
+            ...(canSteer && { steerOnly: true }),
           }),
         );
       },
@@ -147,6 +153,13 @@ export async function chatFixture(
         }
         const compact = frame.type === "compact_context";
         if (!compact && frame.type !== "user_message") return;
+        if (!compact && refusePrompt) {
+          refusePrompt = false;
+          socket.send(
+            JSON.stringify({ type: "ack", clientId: frame.clientId, notDelivered: true }),
+          );
+          return;
+        }
         const { session } = socket.data;
         const prompt = compact ? "/compact" : frame.text;
         session.sdkSessionId ??= `${session.id}:${session.conversation}`;
@@ -343,6 +356,15 @@ export async function chatFixture(
     },
     onNextTurn(run: TurnAction) {
       action = run;
+    },
+    refuseNextPrompt() {
+      refusePrompt = true;
+    },
+    setSteerSupport(value: boolean) {
+      canSteer = value;
+    },
+    setAttachedConversation(value?: number) {
+      attachedConversation = value;
     },
     onSteer(run: typeof steer) {
       steer = run;

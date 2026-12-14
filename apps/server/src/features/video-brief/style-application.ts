@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   applyProjectFiles,
   fileContents,
@@ -17,15 +18,21 @@ export async function applyStyleDocument(
   material?: ProjectFileChange,
 ) {
   const receiptPath = `${receiptRoot}/${messageId}.json`;
-  const receipt = Buffer.from(receiptValue).toString("base64");
+  const design = Buffer.from(document).toString("base64");
+  const digest = createHash("sha256")
+    .update(JSON.stringify([receiptValue, document]))
+    .digest("hex");
+  const receipt = Buffer.from(JSON.stringify({ digest })).toString("base64");
   const previous = await fileContents(folder, receiptPath);
   if (previous === receipt) return;
+  const currentDesign = await fileContents(folder, briefFiles.design);
+  if (previous === Buffer.from(receiptValue).toString("base64") && currentDesign === design) return;
   if (previous !== null) throw new Error("Для этой карточки уже применён стиль.");
   const changes: ProjectFileChange[] = [
     {
       path: briefFiles.design,
-      before: await fileContents(folder, briefFiles.design),
-      after: Buffer.from(document).toString("base64"),
+      before: currentDesign,
+      after: design,
     },
     { path: receiptPath, before: null, after: receipt },
   ];

@@ -18,6 +18,7 @@ import { storyboardImplementations } from "./render-storyboard-catalog";
 import { styleImplementations } from "./render-style-catalog";
 import { reviewImplementations } from "./render-review-catalog";
 import { SurfaceInteraction } from "./surface-interaction";
+import { cardStyle } from "./surface-appearance";
 import { voiceImplementations } from "./voice-components";
 
 export { SurfaceInteraction } from "./surface-interaction";
@@ -38,7 +39,10 @@ const implementations = {
     </div>
   )),
   Card: createComponentImplementation(components.Card, ({ props, buildChild }) => (
-    <div className="min-w-0 rounded-xl border border-edge bg-panel p-3 sm:p-4">
+    <div
+      className="min-w-0 rounded-xl border border-edge bg-panel p-3 sm:p-4"
+      style={cardStyle(props)}
+    >
       {buildChild(props.child)}
     </div>
   )),
@@ -126,10 +130,16 @@ const implementations = {
     );
   }),
   Button: createComponentImplementation(components.Button, ({ props, context }) => (
-    <ReplyButton label={props.label} final={props.final} context={context} />
+    <ReplyButton label={props.label} final={props.final} context={context} appearance={props} />
   )),
   IconButton: createComponentImplementation(components.IconButton, ({ props, context }) => (
-    <ReplyButton label={props.label} final={props.final} context={context} icon={props.icon} />
+    <ReplyButton
+      label={props.label}
+      final={props.final}
+      context={context}
+      icon={props.icon}
+      appearance={props}
+    />
   )),
 } satisfies Record<keyof typeof components, ReturnType<typeof createComponentImplementation>>;
 
