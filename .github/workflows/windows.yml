@@ -64,6 +64,8 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      - run: bun run check:workflows
+        if: steps.verification.outputs.verified != 'true'
       - name: Check Windows scripts
         if: steps.verification.outputs.verified != 'true'
         run: ./scripts/check-powershell.ps1
@@ -160,6 +162,16 @@ jobs:
             $env:BESTGEN_DESKTOP_VERSION = $env:GITHUB_REF_NAME.Substring(1)
           }
           bun scripts/package-desktop.ts
+      - name: Exercise the interactive installer
+        id: installer-ui
+        run: bun run test:installer-ui
+      - name: Upload installer UI failure diagnostics
+        if: failure() && steps.installer-ui.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Bestgen-installer-ui
+          path: release/installer-ui/
+          retention-days: 7
       - name: Verify network installation, in-app update and WebView2 restart
         id: update
         env:

@@ -107,6 +107,7 @@ try {
                 @{tree=@{sha=$tree};parents=@(@{sha='base'},@{sha='tested'})} | ConvertTo-Json -Depth 4
             }
             'repos/owner/repo/actions/runs/123/jobs' {
+                if ($offline) { throw 'Simulated outage' }
                 @{jobs=@(@{name='build';conclusion='success'},$desktop)} | ConvertTo-Json -Depth 4
             }
             'repos/owner/repo/actions/runs/123/artifacts' { @{artifacts=@($marker)} | ConvertTo-Json -Depth 4 }
@@ -114,6 +115,12 @@ try {
         }
     }
     Assert-Equal (Test-VerifiedPreview) $true
+    $offline = $true
+    Assert-Equal (Test-VerifiedPreview) $false
+    $offline = $false
+    $desktop.conclusion = 'cancelled'
+    Assert-Equal (Test-VerifiedPreview) $false
+    $desktop.conclusion = 'success'
     $env:VERIFIED_RUN = ''
     Assert-Equal (Test-VerifiedPreview) $false
     $env:VERIFIED_RUN = '123'

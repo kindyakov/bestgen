@@ -22,20 +22,40 @@
   Pop $R0
 !macroend
 
+!define BestgenPowerShell '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\download-runtime.ps1"'
+
+!macro BestgenStage STAGE
+  nsExec::Exec '${BestgenPowerShell} -Stage ${STAGE}'
+  Pop $0
+!macroend
+
+!macro BestgenFailure MESSAGE DONE
+  ${IfNot} ${Silent}
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "${MESSAGE}$\r$\n$\r$\nCopy diagnostics to the clipboard? Only setup stages, timings, byte counts and error codes are included." IDNO ${DONE}
+    !insertmacro BestgenStage copy
+    ${If} $0 != 0
+      MessageBox MB_OK "Could not copy diagnostics. Check %LOCALAPPDATA%\Bestgen-Installer."
+    ${EndIf}
+  ${EndIf}
+  ${DONE}:
+  SetErrorLevel 1
+  Abort "${MESSAGE}"
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   InitPluginsDir
+  File "/oname=$PLUGINSDIR\download-runtime.ps1" "${BESTGEN_DOWNLOAD_SCRIPT}"
   File "/oname=$PLUGINSDIR\bestgen.exe" "${MAINBINARYSRCPATH}"
   ${If} ${FileExists} "$INSTDIR\runtime.installing\.bestgen-runtime"
     !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
     !insertmacro BestgenRun '"$PLUGINSDIR\bestgen.exe" --recover-runtime "$INSTDIR"'
     ${If} $0 != 0
-      SetErrorLevel 1
-      Abort "Could not recover the previous Bestgen installation."
+      !insertmacro BestgenStage recovery-failed
+      !insertmacro BestgenFailure "Could not recover the previous Bestgen installation." bestgen_recovery_error
     ${EndIf}
   ${EndIf}
-  File "/oname=$PLUGINSDIR\download-runtime.ps1" "${BESTGEN_DOWNLOAD_SCRIPT}"
   DetailPrint "Downloading and verifying Bestgen Studio..."
-  !define BestgenDownload '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\download-runtime.ps1" -Url "${BESTGEN_RUNTIME_URL}" -Sha256 "${BESTGEN_RUNTIME_SHA256}" -Archive "$PLUGINSDIR\bestgen-runtime.tar.gz" -ExpectedBytes ${BESTGEN_RUNTIME_BYTES}'
+  !define BestgenDownload '${BestgenPowerShell} -Setup -Url "${BESTGEN_RUNTIME_URL}" -Sha256 "${BESTGEN_RUNTIME_SHA256}" -Archive "$PLUGINSDIR\bestgen-runtime.tar.gz" -ExpectedBytes ${BESTGEN_RUNTIME_BYTES}'
   ${If} ${Silent}
     !insertmacro BestgenRun '${BestgenDownload}'
   ${Else}
@@ -45,19 +65,20 @@
   ${EndIf}
   !undef BestgenDownload
   ${If} $0 != 0
-    SetErrorLevel 1
-    Abort "Could not download or verify Bestgen Studio. See the installation details and try again."
+    !insertmacro BestgenFailure "Could not download or verify Bestgen Studio. See the installation details and try again." bestgen_download_error
   ${EndIf}
 !macroend
 
 ; Used in place of copying the main executable, before Tauri registers the app.
 !macro BestgenInstallPayload
   DetailPrint "Preparing and installing Bestgen Studio..."
+  !insertmacro BestgenStage installing
   !insertmacro BestgenRun '"$PLUGINSDIR\bestgen.exe" --install-runtime "$INSTDIR"'
   ${If} $0 != 0
-    SetErrorLevel 1
-    Abort "Could not install Bestgen Studio. See the installation details and try again."
+    !insertmacro BestgenStage install-failed
+    !insertmacro BestgenFailure "Could not install Bestgen Studio. See the installation details and try again." bestgen_install_error
   ${EndIf}
+  !insertmacro BestgenStage installed
   Delete "$PLUGINSDIR\bestgen-runtime.tar.gz"
 !macroend
 
