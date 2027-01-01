@@ -1,63 +1,61 @@
-**Русский** · [English](README.en.md)
+[Русский](README.ru.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [MPL 2.0](LICENSE)
 
 # Bestgen
 
-![Обложка Bestgen с фирменным знаком и лаймовыми диагоналями](docs/images/bestgen-cover.png)
+![Bestgen cover with its signature mark and lime diagonals](docs/images/bestgen-cover.png)
 
-Bestgen — видеостудия для Windows. Соберите ролик по сценарию, отредактируйте кадры и звук на таймлайне и экспортируйте MP4. Проект хранится в обычной папке на компьютере. В одной папке можно вести несколько вариантов ролика, например горизонтальную версию для презентации и вертикальную для телефона.
+Bestgen is a video studio for Windows. Start with a script, edit scenes and audio on the timeline, then export an MP4. Projects live in ordinary folders on your computer. Keep several versions together, such as a landscape video for a presentation and a portrait cut for mobile.
 
-[**Скачать для Windows x64**](https://github.com/kindyakov/bestgen/releases) · [Первый ролик](#первый-ролик) · [Установка](#запуск-готовой-сборки) · [Для разработчиков](#запуск-из-исходников)
+[**Download for Windows x64**](https://github.com/kindyakov/bestgen/releases) · [First video](#make-your-first-video) · [Installation](#run-a-windows-release) · [Development](#run-from-source)
 
-![Редактор Bestgen в тёмной теме. Открыт проект «Веломаршруты» с тремя вариантами, предпросмотром графика, таймлайном и чатом](docs/images/preview.png)
+![Bestgen in dark mode with three project variants, a chart preview, the timeline and agent chat](docs/images/preview.png)
 
-## Первый ролик
+## Make your first video
 
-### 1. Выберите формат и шаблон
+### 1. Choose a format and template
 
-На стартовом экране выберите **16:9** для горизонтального ролика или **9:16** для вертикального. Нажмите **«Выбрать шаблон»**. Для примера на скриншоте выше откройте **«Линейный график»**, измените заголовок и данные, проверьте анимацию и нажмите **«Использовать шаблон»**.
+On the start screen, choose **16:9** for landscape or **9:16** for portrait. Click **Выбрать шаблон** (Choose template). To recreate the example above, open **Линейный график** (Line chart), edit the title and data, preview the animation and click **Использовать шаблон** (Use template).
 
-Нажмите **«Выбрать папку»** и укажите пустую папку. Bestgen создаст в ней композицию и документы проекта. Чтобы продолжить работу над существующим роликом, откройте его папку с `index.html`.
+Click **Выбрать папку** (Choose folder) and select an empty folder. Bestgen creates the composition and project documents there. To resume an existing project, open the folder containing its `index.html`.
 
-![Галерея вертикальных шаблонов Bestgen с примерами титров, графика и типографики](docs/images/templates.png)
+![Portrait templates for titles, charts and typography in the Bestgen gallery](docs/images/templates.png)
 
-### 2. Отредактируйте сцену
+### 2. Edit a scene
 
-- **В кадре.** Дважды щёлкните по тексту в предпросмотре. Нажмите **Ctrl + Enter**, чтобы сохранить правку, или **Esc**, чтобы отменить. Для выбора элемента нажмите **«Править кадр»**.
-- **На таймлайне.** Выберите клип и откройте **«Свойства»**. Укажите начало и длительность в секундах, затем нажмите **«Применить»**.
-- **В чате.** Выберите клип и нажмите **«Править эту сцену»**. Например, попросите агента «Покажи подписи к точкам графика по очереди. Сохрани заголовок и длительность сцены». После ответа проверьте результат. Правку агента можно отменить целиком.
+- **In the preview**, double-click text to edit it. Press **Ctrl + Enter** to save or **Esc** to cancel. Use **Править кадр** (Edit frame) to select an element.
+- **On the timeline**, select a clip and open **Свойства** (Properties). Set the start time and duration in seconds, then click **Применить** (Apply).
+- **In chat**, select a clip and click **Править эту сцену** (Edit this scene). Try asking “Reveal each chart label in sequence. Keep the title and the scene duration.” Review the result in the preview. You can undo the entire agent edit.
 
-Для чата установите [Codex или Claude Code](apps/studio/README.md#чат-и-библиотека) и войдите в выбранный CLI. В **«Файлах проекта»** можно подготовить сценарий в `scenario.md` и описать визуальный стиль в `design.md`. Материалы для нескольких проектов удобно хранить в **«Библиотеке»**.
+For chat, install [Codex or Claude Code](apps/studio/README.md#чат-и-библиотека) separately and sign in to the CLI. Under **Файлы проекта** (Project files), write your script in `scenario.md` and describe the visual style in `design.md`. Use **Библиотека** (Library) to reuse assets across projects.
 
-### 3. Сравните варианты
+### 3. Compare variants
 
-В шапке нажмите **«+ Новый вариант»**, задайте название, формат и шаблон. В примере ниже для вертикальной версии выбран шаблон **«Швейцарская сетка»**. Чтобы сохранить текущий монтаж и попробовать другую правку, наведите курсор на вкладку и выберите **«…» → «Дублировать»**.
+Click **+ Новый вариант** (New variant) in the header and choose a name, format and template. The portrait version below uses **Швейцарская сетка** (Swiss grid). To try a change while keeping the current edit, hover over a tab and choose **… → Дублировать** (Duplicate).
 
-У каждого варианта свои монтаж, текст диктора, озвучка и чат. Галочка отмечает открытый вариант. Если вкладки не помещаются, прокручивайте их стрелками, перетягиванием или с помощью **Shift + колеса мыши**.
+Each variant has its own timeline, narration script, voice track and chat. A check mark identifies the open variant. Scroll through tabs using the arrows, dragging or **Shift + mouse wheel**.
 
-![Светлая тема Bestgen. Выбран вертикальный вариант ролика, над таймлайном открыты свойства клипа](docs/images/timeline.png)
+![Bestgen in light mode with a portrait variant selected and clip properties open above the timeline](docs/images/timeline.png)
 
-### 4. Добавьте голос и экспортируйте MP4
+### 4. Add narration and export
 
-Откройте **«Файлы проекта» → `narration.md`**. Импортируйте готовую запись WAV или MP3 либо сохраните текст диктора и нажмите **«Озвучить текст»**. Для синтеза сначала выберите RouterAI или PolzaAI, укажите ключ и голос в **«Настройки» → «Озвучка»**. [Подробнее об озвучке](apps/studio/README.md#экспорт-и-озвучка)
+Open **Файлы проекта** (Project files) and select `narration.md`. Import a WAV or MP3 recording, or save your narration script and click **Озвучить текст** (Generate speech). For synthesis, select RouterAI or PolzaAI, enter your API key and choose a voice under **Настройки → Озвучка** (Settings → Voice-over). [Voice-over setup in Russian](apps/studio/README.md#экспорт-и-озвучка)
 
-Выберите нужную вкладку, воспроизведите ролик и проверьте, как речь совпадает со сменой кадров. Нажмите **«Экспорт MP4»**. Рендер выполняется на компьютере.
+Select the version you want, play it back to check narration timing and click **Экспорт MP4** (Export MP4). Rendering runs on your computer.
 
-## Запуск готовой сборки
+## Run a Windows release
 
-Выберите выпуск и скачайте `Bestgen-windows-x64-setup.exe` из раздела **Assets**. [Официальные выпуски Bestgen на GitHub](https://github.com/kindyakov/bestgen/releases)
-
-При ошибке загрузки, проверки или распаковки установщик предложит скопировать диагностику. Кнопка «Да» помещает отчёт в буфер обмена. Вы сами решаете, кому его передать. В отчёте есть этапы, время, скорость, объём данных, попытки и коды ошибок. Журналы хранятся в `%LOCALAPPDATA%\Bestgen-Installer`. При следующей установке журналы старше семи дней удаляются.
+Choose a release and download `Bestgen-windows-x64-setup.exe` from **Assets**. [Official Bestgen releases on GitHub](https://github.com/kindyakov/bestgen/releases)
 
 <details>
-<summary>Как проверить установщик в PowerShell</summary>
+<summary>Verify the installer in PowerShell</summary>
 
-SmartScreen может показывать «Неизвестный издатель» для предварительных выпусков без цифровой подписи. Чтобы проверить скачанный файл, откройте PowerShell в папке с установщиком и выполните команду. Сравните значение `Hash` с первым значением в файле `Bestgen-windows-x64-setup.exe.sha256` из того же выпуска.
+SmartScreen may display “Unknown publisher” for unsigned preview releases. To verify the download, open PowerShell in the folder containing the installer and run the command below. Compare `Hash` with the first value in `Bestgen-windows-x64-setup.exe.sha256` from the same release.
 
 ```powershell
 Get-FileHash -LiteralPath .\Bestgen-windows-x64-setup.exe -Algorithm SHA256
 ```
 
-Если для выпуска есть аттестация GitHub, проверьте через GitHub CLI, что установщик собран workflow Bestgen.
+For releases with a GitHub attestation, use the GitHub CLI to verify that the Bestgen workflow built the installer.
 
 ```powershell
 gh attestation verify .\Bestgen-windows-x64-setup.exe --repo kindyakov/bestgen --signer-workflow kindyakov/bestgen/.github/workflows/windows.yml
@@ -65,31 +63,24 @@ gh attestation verify .\Bestgen-windows-x64-setup.exe --repo kindyakov/bestgen -
 
 </details>
 
-Запустите проверенный установщик и откройте Bestgen из меню «Пуск». Во время установки нужен интернет. Установщик сам скачает из выбранного выпуска комплект с Bun, FFmpeg, FFprobe и браузером для рендера.
+Run the verified installer and open Bestgen from the Start menu. Setup needs an internet connection to download Bun, FFmpeg, FFprobe and the rendering browser from that release.
 
-Чтобы обновить Bestgen, нажмите «Обновить» в уведомлении при запуске или в настройках. Во время загрузки можно продолжать работу. Сохраните изменения, дождитесь окончания экспорта и нажмите «Установить и перезапустить». Bestgen откроется из той же папки. В версиях до preview.8 включительно для перехода на версию со встроенным обновлением нужно один раз запустить новый установщик вручную.
+To update Bestgen, click **Обновить** (Update) in the startup notification or Settings. You can keep working during the download. Save changes, let any export finish and click **Установить и перезапустить** (Install and restart). Bestgen reopens from the same folder. Users on preview.8 or earlier need to run the new installer once to get in-app updates.
 
-Для чата установите Codex или Claude Code отдельно и войдите в аккаунт. Установщик Bestgen не включает эти CLI. Ключ облачной озвучки вводится в настройках Bestgen. [Чат и озвучка](apps/studio/README.md#экспорт-и-озвучка)
+### Run from the ZIP
 
-### Запуск из ZIP
-
-Скачайте `Bestgen-windows-x64.zip` из [GitHub Releases](https://github.com/kindyakov/bestgen/releases)
-и распакуйте архив. Откройте PowerShell в распакованной папке. Для первого запуска
-нужны Bun версии из `package.json` и доступ к реестру npm.
+Download `Bestgen-windows-x64.zip` from the release, extract it and open PowerShell in the extracted folder. Install the Bun version specified in the archive’s `package.json`. The first launch requires access to the npm registry.
 
 ```powershell
 bun install --frozen-lockfile
 bun scripts/start.ts
 ```
 
-Откройте [Bestgen](http://127.0.0.1:3030/). API работает на `127.0.0.1:4310`.
-Для экспорта MP4 добавьте FFmpeg и FFprobe в `PATH` или укажите папку с ним в
-`BESTGEN_FFMPEG_DIR`. Для чата нужна локальная авторизация в выбранном CLI.
-Настройки озвучки можно указать в `apps/server/.env.local`. См. [настройку RouterAI и PolzaAI](apps/studio/README.md#экспорт-и-озвучка).
+Open the [local studio](http://127.0.0.1:3030/). The API listens on `127.0.0.1:4310`. For MP4 export, add FFmpeg and FFprobe to `PATH` or set `BESTGEN_FFMPEG_DIR` to their folder.
 
-## Запуск из исходников
+## Run from source
 
-В Windows установите Git и Bun 1.4.5. В PowerShell выполните
+Install Git and Bun 1.4.5 on Windows, then run these commands in PowerShell.
 
 ```powershell
 git clone https://github.com/kindyakov/bestgen.git
@@ -98,50 +89,29 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Откройте [локальную студию](http://127.0.0.1:3030/). Подробности о предпросмотре, настройке чата, озвучке и диагностике собраны в [руководстве студии](apps/studio/README.md). Для работы с кодом см. [архитектуру](docs/architecture.md), [словарь проекта](GLOSSARY.md) и [правила ведения задач](docs/agents/issue-tracker.md).
+Open the [local studio](http://127.0.0.1:3030/). The [studio guide](apps/studio/README.md), [architecture](docs/architecture.md), [glossary](GLOSSARY.md) and [issue tracker guide](docs/agents/issue-tracker.md) are available in Russian.
 
-## Сборка и выпуск
+## Build and release
 
 <details>
-<summary>Сборка установщика, проверки Windows и публикация в GitHub Releases</summary>
+<summary>Installer builds, Windows checks and publishing to GitHub Releases</summary>
 
-Изменения накапливаем в `develop`. Для выпуска откройте PR из `develop` в `main` в этом же репозитории. Пока PR в статусе Draft, слияния не будет. После перевода в Ready for review GitHub Actions заново запускает проверки. Если `build` и `desktop` прошли, задание `preview` сливает проверенный коммит через Merge commit и запускает отдельную сборку по тегу. При ручном слиянии такого PR выпуск запускается после проверок в `main`. Другие PR не инициируют выпуск.
+Windows CI installs dependencies from `bun.lock`, runs `bun run verify` and builds the ZIP. It extracts the archive into a separate folder and checks API and studio startup, project opening and preview generation. Successful builds provide the archive and checksum as workflow artifacts.
 
-Для автоматического preview задание `preview` сохраняет идентификатор проверенного дерева Git. Сборка тега сверяет его с исходниками выпуска и проверяет результаты `build` и `desktop` исходного запуска. При совпадении пропускаются повторные проверки исходников, браузерные тесты и тесты Rust. Сборка ZIP и установщика с версией выпуска, проверка установки и обновления в WebView2, аттестация и проверка публичной загрузки сохраняются. Если подтверждение недоступно, исходники изменились или тег запущен вручную без `verified_run`, выполняется полный цикл проверок. Стабильные версии всегда проходят полный цикл.
+To build the desktop installer on Windows x64, install the pinned Bun version, Rust with the `x86_64-pc-windows-msvc` target and Microsoft C++ Build Tools, then run `bun scripts/package-desktop.ts`. The script checks project opening, preview, file upload and MP4 export with narration, then writes the installer and `Bestgen-windows-x64-runtime.tar.gz` to `release`. Run `bun .github/scripts/test-desktop-installer.ts` in a Windows profile without Bestgen to verify download, update and launch. Windows CI tests the installer with files downloaded from a draft release, publishes the release and repeats the test using its public URL.
 
-Номер preview увеличивается автоматически по тегам. Стабильный тег создаётся вручную и требует подписи. После `v0.1.0` начинается цикл `v0.2.0-preview.1`. При сбое повторите неудачное задание в Actions. Если тег уже создан для этого слияния, номер сохранится. Для ручной повторной сборки тега используйте `gh workflow run windows.yml --ref v0.1.0-preview.9`, подставив нужную версию. Опубликованные файлы повторная сборка не заменяет.
+Run `bun .github/scripts/test-desktop-installer.ts --update` in a clean Windows profile for the end-to-end update test. If you set `BESTGEN_DESKTOP_VERSION` when packaging, use the same value for the test. It builds a lower-version launcher from the current source, serves the release files locally, and clicks the update and restart buttons in WebView2. After restart it verifies the version, installation path, project files and settings. Windows CI runs this check before publishing.
 
-Для описания выпуска пишите заголовки коммитов по-русски с префиксом `feat:`, `fix:`, `perf:` или `refactor:`. Остальные попадут в «Другие изменения». Переводы и уточнения можно задать по полному SHA в `.github/release-notes.ru.json`. Автоматического перевода нет.
+To run locally, close Bestgen and use `bun run test:update:windows` with PowerShell 7.2 or newer, the Windows build tools, WebView2 and NSIS 3. Set `BESTGEN_MAKENSIS` to the full path of `makensis.exe` if installed outside `%LOCALAPPDATA%\tauri\NSIS-3.13`. The command builds Studio from this checkout, takes Chrome and FFmpeg from the SHA-256 verified preview.8 archive and tests an update in a temporary directory. The test NSIS runs the production installation hooks without registering an installation. Tools and Cargo builds are cached under `%LOCALAPPDATA%\BestgenTestCache\update`.
 
-#### Диагностика сборки
+To reuse a built runtime, append `-RuntimeArchive <path> -RuntimeSha256 <SHA-256>`. This tests Studio and the server from that archive. Use `-ProbeFailure` to fail intentionally at the first download checkpoint. Failure diagnostics go to `release/update-diagnostics/` and are retained for seven days in Windows CI.
 
-Проверка форматирования охватывает исходники и документацию. HTML-шаблоны проектов поставляются как исходные данные. Для них тесты сверяют разметку и контрольные суммы превью.
-
-| Команда в PowerShell 7.4+ | Что проверяет |
-|---|---|
-| `bun run release:status --pr 31` | Через авторизованный GitHub CLI читает проверки PR, тег, задания, первые ошибки и опубликованные файлы. Ничего не перезапускает. |
-| `bun run check:workflows` | Загружает закреплённую версию actionlint для Windows x64, проверяет SHA-256 и анализирует workflow. |
-| `bun run test:installer-ui` | Собирает отладочный лаунчер и тестовый NSIS с рабочими сценариями установки. Требуются Rust, MSVC и NSIS из сборки Tauri или путь к makensis.exe в `BESTGEN_MAKENSIS`. При сбое снимки окна и журналы сохраняются в `release/installer-ui`. |
-| `bun run test:stability` | Три раза запускает тесты заданий озвучки в разном порядке. Отчёт `release/stability.md` отмечает нестабильные, падающие и медленные тесты от двух секунд. Любой сбой сохраняет ошибку прогона. |
-
-Для другого набора тестов укажите путь и параметры, например `bun run test:stability --runs 5 --seed 1800 ./apps/server/test/narration-jobs`. Чтобы повторить один прогон, используйте команду с конкретным `--seed` из вывода. Workflow **Test stability** запускается по понедельникам в 03:17 UTC и вручную через Actions.
-
-Для проверки полного экспорта Clay задайте в Actions переменную `BESTGEN_CLAY_VARIANT` с путём к доступной на Windows runner папке варианта с `index.html` и `assets`. На тегах тест запускает установленную Studio и CLI при 24 FPS. Ошибка блокирует публикацию. Без переменной workflow выдаёт предупреждение и пропускает этот тест.
-
-GitHub Actions на Windows устанавливает зависимости из `bun.lock`, запускает
-`bun run verify` и собирает ZIP. Затем workflow извлекает ZIP в отдельную
-папку и проверяет запуск API и студии, открытие проекта и получение превью.
-Архив и контрольная сумма доступны в артефактах успешной сборки.
-
-Настольный установщик собирается на Windows x64 командой `bun scripts/package-desktop.ts`. Для сборки нужны Bun из `package.json`, Rust с целью `x86_64-pc-windows-msvc` и Microsoft C++ Build Tools. Команда проверяет открытие проекта, превью, загрузку файла и экспорт MP4 с озвучкой, затем сохраняет в `release` установщик и архив `Bestgen-windows-x64-runtime.tar.gz`. Команда `bun .github/scripts/test-desktop-installer.ts` проверяет скачивание, обновление и запуск в профиле Windows без установленного Bestgen. Windows CI проверяет установку на файлах, скачанных из черновика выпуска, публикует выпуск и повторяет проверку по публичному адресу.
-
-Для сквозной проверки обновления в чистом профиле выполните `bun .github/scripts/test-desktop-installer.ts --update`. Если сборка выпускалась с `BESTGEN_DESKTOP_VERSION`, передайте то же значение при проверке. Тест собирает предыдущую версию из текущих исходников с меньшим номером, отдаёт файлы сборки с локального сервера и нажимает кнопки в WebView2. После перезапуска он сверяет версию, папку установки, файлы проекта и настройки. В Windows CI эта проверка выполняется до публикации.
-
-На рабочем компьютере закройте Bestgen и выполните `bun run test:update:windows` в PowerShell 7.2 или новее. Нужны инструменты сборки Windows, WebView2 и NSIS 3. Если NSIS лежит вне `%LOCALAPPDATA%\tauri\NSIS-3.13`, задайте `BESTGEN_MAKENSIS` с полным путём к `makensis.exe`. Команда собирает Studio из текущего кода, берёт Chrome и FFmpeg из проверенного по SHA-256 архива preview.8 и запускает обновление во временной папке. Тестовый NSIS использует штатные шаги установки без записи в реестр. Кэш инструментов и Cargo остаётся в `%LOCALAPPDATA%\BestgenTestCache\update`.
-
-Для повторного прогона с готовым комплектом добавьте `-RuntimeArchive <путь> -RuntimeSha256 <SHA-256>`. В этом режиме тест использует Studio и сервер из переданного архива. `-ProbeFailure` намеренно прерывает загрузку на первой контрольной точке. Диагностика сбоев сохраняется в `release/update-diagnostics/`. В Windows CI она доступна семь дней.
-
-Тег версии вида `v0.1.0` публикует установщик, ZIP и их SHA-256 в GitHub Releases.
-Теги вида `v0.1.0-preview.1` публикуются как предварительные выпуски.
+Version tags such as `v0.1.0` publish release assets and SHA-256 checksums to GitHub Releases. Tags such as `v0.1.0-preview.1` mark prereleases.
 
 </details>
+
+## License
+
+Original Bestgen source code is covered by the [Mozilla Public License 2.0](LICENSE), except where otherwise indicated. This grant excludes third-party material, trademarks, branding and media assets. See [Third-party notices](THIRD_PARTY_NOTICES.md).
+
+> This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
