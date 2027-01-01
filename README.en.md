@@ -1,4 +1,4 @@
-[Русский](README.md) · **English**
+[Русский](README.ru.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [MPL 2.0](LICENSE)
 
 # Bestgen
 
@@ -109,3 +109,9 @@ To reuse a built runtime, append `-RuntimeArchive <path> -RuntimeSha256 <SHA-256
 Version tags such as `v0.1.0` publish release assets and SHA-256 checksums to GitHub Releases. Tags such as `v0.1.0-preview.1` mark prereleases.
 
 </details>
+
+## License
+
+Original Bestgen source code is covered by the [Mozilla Public License 2.0](LICENSE), except where otherwise indicated. This grant excludes third-party material, trademarks, branding and media assets. See [Third-party notices](THIRD_PARTY_NOTICES.md).
+
+> This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at http://mozilla.org/MPL/2.0/.
